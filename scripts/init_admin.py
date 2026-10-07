@@ -15,6 +15,7 @@
 
 说明：
     - 密码使用 bcrypt 加盐哈希，与后端登录校验方式一致，不存明文。
+    - 随机初始密码为 8 位、已剔除易混淆字符（0/O、1/l/I 等），方便手抄。
     - 随机密码会打印到终端，并写入 data/initial_password.txt
       （data/ 已在 .gitignore 中，不会进仓库）。
     - 重复运行且账号已存在时，默认不改动、直接提示，避免误重置线上密码；
@@ -36,6 +37,18 @@ INITIAL_PASSWORD_FILE = os.path.join(DATA_DIR, 'initial_password.txt')
 
 MIN_PASSWORD_LENGTH = 8
 
+# 初始密码由「启动工作台.bat」打印在命令行窗口里，用户要**手抄**到登录框，
+# 所以刻意剔除了一批看起来一样、抄起来必错的字符：
+#   0 O o（圆圈系）、1 l I（竖线系）、5 S、2 Z、8 B、9 g q（下伸/上钩系）
+# 剩下的字符集仍有 39 个（21 大写 + 18 小写），8 位 ≈ 1e12.7 组合。
+# 它是「首次登录必须改密」的临时口令，对本地单机场景足够；
+# 真正的长期密码由用户自己设置（受 MIN_PASSWORD_LENGTH 约束）。
+_PASSWORD_ALPHABET = (
+    'ACDEFGHJKLMNPQRTUVWXY'      # 21 个大写（去掉 B I O S Z）
+    'acdefhjkmnprtuvwxy'         # 18 个小写（去掉 b g i l o q s z）
+)
+PASSWORD_LENGTH = 8
+
 
 def parse_args(argv):
     """解析命令行参数，返回 (用户名, 密码, 是否强制重置)。"""
@@ -47,8 +60,16 @@ def parse_args(argv):
 
 
 def generate_password():
-    """生成随机初始密码。"""
-    return secrets.token_urlsafe(12)
+    """生成随机初始密码：8 位、无易混淆字符、便于手抄。
+
+    ⚠️ 不用 secrets.token_urlsafe()：它按 3 字节 → 4 字符的比例输出，
+    token_urlsafe(12) 必然得到 16 字符，且含 0/1/l/O 这类看不清的字符。
+    """
+    while True:
+        pwd = ''.join(secrets.choice(_PASSWORD_ALPHABET) for _ in range(PASSWORD_LENGTH))
+        # 避免全大写或全小写（虽然概率极低，但出现时更难读）
+        if any(c.islower() for c in pwd) and any(c.isupper() for c in pwd):
+            return pwd
 
 
 def save_initial_password(username, password):
