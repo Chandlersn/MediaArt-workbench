@@ -1,0 +1,87 @@
+# Event operations guide
+
+[Back to MediaArt Workbench](../README.en.md) · [简体中文](workflows.md) · **English**
+
+This guide follows an arts competition through a preliminary round and a final, from the first registration to the last certificate. For a first run, use a few fictional entries. Chinese labels in parentheses match the controls in the app.
+
+[Project setup](#project-setup) · [Registration and files](#registration-and-files) · [Event day](#event-day) · [Awards and printing](#awards-and-printing) · [Certificate delivery](#certificate-delivery) · [Project dashboard](#project-dashboard)
+
+## Project setup
+
+1. Create an event under Projects (项目). Enter the dates and the person in charge. Add the organizations sending participants, then specify the required files for each round under 资料配置.
+2. Use the project checklist (检查清单) to track preparations. The daily planner (每日工作中心) on the home page sorts your tasks by due date and shows project milestones and sessions for the next 14 days.
+3. Administrators can adjust role permissions under 用户管理. To view an event, staff need permission to view projects, participants and organizations. To record changes, they also need permission to edit projects and participants.
+
+Press `Ctrl+K` or `Command+K` to search by project, participant name or certificate number. Use the arrow keys to select a result, `Enter` to open it and `Esc` to close search. You can filter by module, type, associated record and date. Use the top bar to switch themes or collapse the sidebar. The app respects your system’s reduced motion setting.
+
+## Registration and files
+
+![Import preview showing a suspected duplicate left unchecked when merging Excel and CSV files](images/registration.png)
+
+1. Open 报名与资料 → 合并报名表. Download the template if needed, then select one or more Excel or CSV files, up to 16 MB each. Put the name column header in the first 20 rows. The importer skips hidden worksheets. Each row needs a name. Format identification numbers as text so the spreadsheet preserves every digit.
+2. Default values for the project, organization and round fill empty cells only. The importer can also match organizations by worksheet or file name. Review unmapped columns and suspected duplicates. The importer leaves entries unchecked if they share a name within the same project and organization, or an ID number within the same project.
+3. Confirm to add the selected entries. Existing records stay intact. If the roster changes while you review the preview, refresh it and check your selections again.
+4. Open 整理资料 and select documents, photos, audio or video. Include the participant’s name and file type in the filename, as in `陈云_报名表.pdf`. For ambiguous matches or shared names, confirm the participant and round. The app checks file contents for duplicates within each participant, round and file type.
+5. Before leaving the page, staff with delete permission can move unchanged archive copies to the recycle bin. After leaving, manage files from the participant’s profile.
+6. Under 机构催收, select the project, round and organization. Export a list of missing files or copy the message and contact the organization yourself. Check records separately if no file requirements were set, a scan failed or an older file matches several participants by name.
+
+Record the reply and a follow-up date to see a reminder on your home page. Each account keeps the latest reminder per organization, project and round, along with its full contact history. An administrator’s full data backup includes tasks and follow-ups for all accounts.
+
+## Event day
+
+### Scheduling and check-in
+
+1. Open 赛事现场 from the project details. Select a round, then enter the venue, start time, time per participant and break schedule. Each project has one running order per round.
+2. Group participants by category, by category and level, or keep everyone together. You can space out participants from the same organization, draw lots or sort by name. Adjust the order and save.
+3. Under 现场签到, enter a participant’s running number and press `Enter`. Check the organization and running number when names match. The bulk absence action covers pending check-ins on **all pages of the filtered results**. It skips entries with changed registration details.
+4. You can rearrange the schedule until the first check-in or absence. After that, append late entries under 出场编排 to keep existing numbers unchanged.
+
+### Scoring and advancement
+
+- **Enter scores** for checked-in participants from 0 to 100, with up to two decimal places. Zero counts as a score. Press `Enter` to move to the next participant or `Ctrl+Enter` to save. To undo a check-in, first clear the score and save.
+- **Paste from Excel** using either three columns (running number, name, score) or two (running number, score). Open 从 Excel 粘贴, review the matches, load the draft and save. The three-column format also checks names. Blank cells leave saved scores unchanged.
+- **Review rankings** by group in 排名与晋级. If two people tie for first, the next person ranks third. Selecting the top N includes everyone tied at the cutoff. Review the selection, choose the next round and confirm.
+- **Undo a batch** under 已晋级批次 → 撤销本批晋级. The entire batch stays in place if anyone in it has already been scheduled for the next round, had their advancement history edited or changed rounds. The original session retains its attendance and scores.
+- **Export saved results** to get group rankings and advancement status. The separate running order and check-in sheet omits scores, phone numbers and ID numbers. Both exports use saved data.
+
+If another window saves changes first, the app may reject your submission. Keep a copy of your draft before refreshing and reviewing the changes.
+
+## Awards and printing
+
+1. Save the scores and open 评奖与制证. Confirm whether the certificates are for the provincial or national showcase. Numbering follows the template in 证书管理.
+2. Set up to 10 award tiers by group rank or minimum score. For rank, enter the last qualifying place for each award. If gold goes to first place and silver extends through third, two people tied for first both receive gold and the third-place participant receives silver. Score thresholds apply from highest to lowest and include the cutoff score.
+3. For each participant, apply the rules (按规则), choose an award manually or defer the certificate (暂不发证). Add the work title and instructor, then refresh the preview (重新预览). Export the rules and individual results for a second reviewer.
+4. Confirm to create a new batch containing **every entry marked 待生成 across all pages**. Filters affect only what you see. The app skips participants who have yet to check in, are absent, lack a score, have changed registration details or already have a certificate. Manually check older certificates that match by name but lack a linked participant ID.
+5. The app saves the rules and deferrals when it successfully creates the batch. Leaving earlier discards unsaved changes. If scores, rankings, advancement or awards change after issuance, reopen the original session and review the 生成后有变化 flags.
+6. Open the batch and verify work titles and certificate numbers. Under 模板管理, upload the background, choose fields and arrange the layout. Fill in missing values or remove unused fields, then preview the result. Printing starts only when you request it.
+7. Use 打印中心 to preview and reprint archived documents. Before reprinting, confirm that you want the original roster and layout.
+
+## Certificate delivery
+
+![Certificate numbers and packing status grouped by recipient organization](images/delivery.png)
+
+1. Choose a batch in 证书管理 and open 证书交付. When the recipient is blank, the app uses the organization that submitted the entry. If both are blank, click the certificate number to correct the record. Viewing deliveries requires project view permission. Recording changes requires project edit permission.
+2. Enter the full certificate number and press `Enter`, or use a keyboard-style scanner configured to send Enter after each scan. You can also pack or unpack individual rows. Check any warnings about withdrawals, duplicates, previous deliveries or mismatched recipients. The batch distinguishes certificates with the same number.
+3. Open 登记交付 and verify the manifest. It includes **every packed certificate awaiting dispatch for this recipient in this batch**, across all pages and projects, including certificates marked packed in older records. Withdrawn entries are excluded. Unpacked certificates can go in a later delivery.
+4. For courier shipments, enter the carrier and tracking number. Record receipt manually once the recipient confirms delivery. For pickup, enter the collector’s name. The app marks the certificates received immediately. Staff arrange shipments, send notifications and track parcels separately.
+5. To correct a mistake, open 查看明细 and void the delivery. The original record stays in the history, and the certificates become available for another delivery. Handle any parcels already in transit separately.
+6. Search by organization, participant name, certificate number or tracking number. If the certificate records change, the original manifest remains available and the app flags differences. A data restore rebuilds links to active deliveries. Restoring an older backup that omits deliveries preserves the existing delivery history.
+
+> **Check the export before sharing.** The full batch workbook (导出本批清单) includes packing progress, delivery records, itemized manifests and voided deliveries, regardless of filters. It may contain names, tracking numbers and notes. For a progress update, use the dashboard’s Copy brief (复制简报) option.
+
+## Project dashboard
+
+Open 项目看板 from the sidebar, a project card, project details or the event screen. The dashboard loads data when you open it. If others are working on the same event, click 刷新 to refresh. Select a pending task to open the relevant round, certificate batch or participant list.
+
+| Metric | How to read it |
+| --- | --- |
+| Registrations and unscheduled participants | Each participant counts in their current round. After advancing, they count as unscheduled in the new round until assigned a slot. |
+| Attendance confirmed | The number of confirmed arrivals and absences divided by all scheduled appearances. Earlier rounds retain their attendance records. |
+| Organizations | Registrations use the current organization. Appearances count toward the organization recorded when the schedule was created. |
+| Certificates and awards | Counts include valid certificates across the project’s batches. Withdrawals appear separately. A missing work title can overlap with a packing or delivery status. |
+| Receipt rate | The number of certificates received divided by all valid certificates. The home page counts outstanding deliveries. One delivery can contain multiple certificates. |
+| Project finances | Staff with finance view permission can see records linked to this project with a valid transaction type and amount. |
+
+Copy brief (复制简报) creates a text summary. If clipboard access is unavailable, select and copy it manually. Export project report (导出项目报表) includes all pages regardless of the current search. Both omit personal details, tracking numbers and financial amounts.
+
+The dashboard requires project view permission. Round and organization statistics also require permission to view participants and organizations. The app omits restricted sections and their corresponding worksheets.

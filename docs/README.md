@@ -1,6 +1,6 @@
 # 项目文档目录
 
-本目录存放媒体艺术智能工作台的所有项目文档。
+[中文首页](../README.md) · [English](../README.en.md) · [展演操作手册](workflows.md) · [Event guide](workflows.en.md)
 
 ## 文档分类
 
@@ -19,8 +19,9 @@
 
 ### 4. 使用说明
 - [BUILD_README.md](../BUILD_README.md) — 应用安装与运行说明
-- [权限系统使用说明.md](../权限系统使用说明.md) — 权限验证系统使用文档
-- [问题修复记录.md](../问题修复记录.md) — 历史问题与解决方案记录
+- [展演操作手册](workflows.md) · [Event operations guide](workflows.en.md)
+- [示例报名表](examples/registration.csv) — 用三行模拟数据尝试报名查重
+- [更新日志](../CHANGELOG.md) — 版本变更与修复记录
 
 ### 5. 测试相关
 - [test_plan.md](../test_plan.md) — 测试计划

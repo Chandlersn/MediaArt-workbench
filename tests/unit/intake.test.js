@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { previewRegistration, readSheet, readRegistrations } from '../../src/utils/registration.js'
 import { groupReminders, guessType, nameMatcher, reminderText } from '../../src/utils/intake.js'
 
@@ -8,6 +9,18 @@ const context = {
 }
 
 describe('智能报名表', () => {
+  it('previews the README sample with two selected entries and one duplicate', async () => {
+    const data = await readFile(new URL('../../docs/examples/registration.csv', import.meta.url))
+    const file = { name: 'registration.csv', size: data.length, arrayBuffer: async () => Uint8Array.from(data).buffer }
+    const { entries, warnings } = await readRegistrations([file])
+    assert.deepEqual(warnings, [])
+    const rows = previewRegistration(entries, { ...context, players: [] }, { project: 'p', org: 'o2' })
+    assert.deepEqual(rows.map(r => [r.player.name, r.checked, r.duplicate]), [
+      ['李青', true, false], ['李青', false, true], ['陈云', true, false]
+    ])
+    assert.ok(rows.every(r => !r.error && r.player.project_id === 'p' && r.player.org_id === 'o2' && r.player.stage === '初赛'))
+  })
+
   it('finds headers and source lines and separates conflicting and invalid rows', () => {
     const data = readSheet([
       ['名单'], [], ['参赛者姓名', '所属机构', '所属项目', '联系电话', '其他'],
