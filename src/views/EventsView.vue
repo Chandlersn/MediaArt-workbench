@@ -54,6 +54,7 @@
           :busy="locked" :submit="submit" :editable="editable" @dirty="setDirty" />
         <CheckinPanel v-else-if="tab === 'attendance'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" />
         <ScorePanel v-else-if="tab === 'scores'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" @dirty="setDirty" />
+        <AwardPanel v-else-if="tab === 'awards'" :run="run" :editable="editable" @dirty="setDirty" @busy="setBusy" />
         <ResultsPanel v-else-if="tab === 'results'" :rows="rows" :run="run" :editable="editable" :busy="locked" :submit="submit" />
       </section>
     </template>
@@ -71,6 +72,7 @@ import { timetable, exportEvent } from '../utils/eventDay.js'
 import SchedulePanel from '../components/events/SchedulePanel.vue'
 import CheckinPanel from '../components/events/CheckinPanel.vue'
 import ScorePanel from '../components/events/ScorePanel.vue'
+import AwardPanel from '../components/events/AwardPanel.vue'
 import ResultsPanel from '../components/events/ResultsPanel.vue'
 import '../components/events/events.css'
 
@@ -79,7 +81,7 @@ const router = useRouter()
 const toast = useToast()
 const { confirm } = useConfirmDialog()
 const tabs = [{ id: 'plan', title: '出场编排' }, { id: 'attendance', title: '现场签到' },
-  { id: 'scores', title: '成绩录入' }, { id: 'results', title: '排名与晋级' }]
+  { id: 'scores', title: '成绩录入' }, { id: 'results', title: '排名与晋级' }, { id: 'awards', title: '评奖与制证' }]
 const tab = ref('plan')
 const overview = shallowRef(null)
 const projectId = ref('')
@@ -109,6 +111,7 @@ const counts = computed(() => {
   return stats
 })
 const percent = n => n * 100 / (rows.value.length || 1) + '%'
+const setBusy = value => { busy.value = value }
 const setDirty = value => { dirty.value = value }
 const session = getAuthSession()
 let generation = 0
@@ -159,7 +162,8 @@ async function load(preferred) {
     if (!current() || generation !== request) return
     if (data.run) data.entries = timetable(data.entries, data.run)
     detail.value = data
-    tab.value = data.run ? (preferred || 'attendance') : 'plan'
+    const requested = route.query.tab === 'awards' && projectId.value === route.query.project && stage.value === route.query.stage
+    tab.value = data.run ? (preferred || (requested ? 'awards' : 'attendance')) : 'plan'
   } catch (e) { if (request === generation) problem.value = e.message }
   finally { if (request === generation) loading.value = false }
 }

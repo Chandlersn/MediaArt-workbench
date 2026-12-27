@@ -178,6 +178,13 @@
       </div>
     </div>
 
+    <div v-if="eventSource?.projectId && eventSource?.stage" class="event-origin">
+      <RouterLink :to="{ path: '/events', query: { project: eventSource.projectId, stage: eventSource.stage, tab: 'awards' } }">
+        返回{{ eventSource.stage }}评奖名单
+      </RouterLink>
+      <span>来自赛事现场，{{ eventSource.awardPolicy?.mode === 'score' ? '按分数' : '按组内名次' }}评奖</span>
+    </div>
+
     <!-- 来源上下文：从机构 / 项目详情页的「关联证书」跳转带入 -->
     <div v-if="ctxActive" class="ctx-bar">
       <span class="ctx-label">已限定来源：{{ ctxLabel }}</span>
@@ -532,6 +539,10 @@ const certificates = computed(() => certStore.certificates)
 const visibleCertificates = computed(() => certStore.visibleCertificates)
 const sessions = computed(() => certStore.sessions)
 const activeSessionId = computed(() => certStore.activeSessionId)
+const eventSource = computed(() => {
+  const meta = certStore.certSettings?.sessionMeta?.[activeSessionId.value]
+  return meta?.kind === 'event' ? meta : null
+})
 const fileInput = ref(null)
 const preview = shallowRef(null)
 const importing = ref(false)
@@ -1366,6 +1377,8 @@ watch(() => route.query, () => applyRouteQuery())
 </script>
 
 <style scoped>
+.event-origin { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin:8px 0 14px; color:var(--text-secondary,#576374); font-size:13px; }
+.event-origin a { color:var(--accent,#285eb8); font-weight:600; }
 .certificates-page { padding: 24px; }
 
 /* 拖拽导入遮罩：把 Excel 拖到页面任意处即可导入台账 */

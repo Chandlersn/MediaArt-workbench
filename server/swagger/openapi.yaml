@@ -353,6 +353,79 @@ paths:
                     example: true
 
   # ==================== 数据管理接口 ====================
+  /api/data/event-awards:
+    post:
+      tags:
+        - 数据管理
+      summary: 预览现场评奖或向新证书批次写入核对后的名单
+      description: 按组内名次或百分制成绩分档。提交时重新计算预览并校验版本，保留原有证书。生成批次需要项目和选手编辑权限。
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, runId, revision]
+              properties:
+                action:
+                  type: string
+                  enum: [preview, issue]
+                runId:
+                  type: string
+                revision:
+                  type: string
+                previewVersion:
+                  type: string
+                  description: issue 操作必须传入上次预览返回的值
+                policy:
+                  type: object
+                  required: [mode, round, tiers]
+                  properties:
+                    mode:
+                      type: string
+                      enum: [rank, score]
+                    round:
+                      type: string
+                      enum: [省级展演, 全国展演]
+                    tiers:
+                      type: array
+                      minItems: 1
+                      maxItems: 10
+                      items:
+                        type: object
+                        required: [name, limit]
+                        properties:
+                          name:
+                            type: string
+                          limit:
+                            type: integer
+                            description: 名次上限递增，分数下限递减。100 分对应整数 10000。
+                overrides:
+                  type: object
+                  description: 按场次名单条目编号提交单人调整。award 为空字符串表示暂不发证，null 表示恢复按规则评奖。
+                  additionalProperties:
+                    type: object
+                    properties:
+                      award:
+                        type: string
+                        nullable: true
+                      workName:
+                        type: string
+                      instructor:
+                        type: string
+      responses:
+        '200':
+          description: 预览返回 policy、rows 和 previewVersion，生成返回 sessionId、created 和 missing
+        '400':
+          description: 评奖规则或补录内容无效
+        '401':
+          description: 请先登录
+        '403':
+          description: 缺少查看或生成证书权限
+        '409':
+          description: 场次、名单或编号发生变化，或当前无可新增证书
   /api/data/dashboard:
     get:
       tags:
