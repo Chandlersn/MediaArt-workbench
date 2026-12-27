@@ -75,6 +75,12 @@ def test_identity_accepts_actual_status_and_homepage(launcher, monkeypatch):
     assert launcher.homepage_matches('http://127.0.0.1:1234', require_built=True)
 
 
+def test_identity_accepts_previous_built_title(launcher, monkeypatch):
+    previous = '<title>媒体艺术项目管理工作台</title><div id="app"></div><script type="module" src="./js/main-old.js"></script>'
+    mock_http(monkeypatch, launcher, {'http://127.0.0.1:1234/': ('text/html', previous, 200)})
+    assert launcher.homepage_matches('http://127.0.0.1:1234', require_built=True)
+
+
 @pytest.mark.parametrize('content_type,body,status', [
     ('text/html', '<html>Different service</html>', 200),
     ('application/json', '{"success":true,"status":"ok"}', 200),

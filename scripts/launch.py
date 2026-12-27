@@ -41,7 +41,8 @@ DEV_PORT = int(os.environ.get('VITE_DEV_SERVER_PORT', 3004))
 
 REQUIRED_MODULES = [('bcrypt', 'bcrypt'), ('jwt', 'PyJWT')]
 MIN_PYTHON = (3, 8)
-HOME_TITLE = '媒体艺术项目管理工作台'
+# 兼容升级前尚在运行的 2.6 及更早版本，仍要求同时匹配 Vue 根节点和模块入口。
+HOME_TITLES = {'媒体艺术智能工作台', '媒体艺术项目管理工作台'}
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -167,7 +168,7 @@ def homepage_matches(base_url: str, require_built: bool = False) -> bool:
         if not body:
             return False
         title = re.search(r'<title\b[^>]*>(.*?)</title>', body, re.I | re.S)
-        if not title or html.unescape(title.group(1)).strip() != HOME_TITLE:
+        if not title or html.unescape(title.group(1)).strip() not in HOME_TITLES:
             return False
         if not re.search(r'<div\b[^>]*\bid\s*=\s*[\"\']app[\"\']', body, re.I):
             return False

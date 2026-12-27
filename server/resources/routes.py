@@ -419,6 +419,12 @@ class ResourcesRouter:
                     return a
                 return self.dashboard_data(request_context)
 
+            if norm == '/api/data/delivery' and method in ('GET', 'POST'):
+                if (a := _auth(request_context)):
+                    return a
+                from server.resources.delivery import delivery
+                return delivery(request_context)
+
             if norm == '/api/data/event-awards' and method == 'POST':
                 if (a := _auth(request_context)):
                     return a

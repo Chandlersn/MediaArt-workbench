@@ -373,6 +373,37 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
 INSERT OR IGNORE INTO data_version (id, version, schema_version)
 VALUES (1, '2.3', '1.0');
 
+-- 交付单独立保存当时的证书清单，避免台账后续修改影响已交付凭据。
+CREATE TABLE IF NOT EXISTS deliveries (
+    id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL,
+    session_name TEXT NOT NULL,
+    receiving_org TEXT NOT NULL,
+    method TEXT NOT NULL CHECK (method IN ('courier', 'pickup')),
+    carrier TEXT NOT NULL DEFAULT '',
+    tracking TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL CHECK (status IN ('sent', 'received', 'cancelled')),
+    manifest TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    received_at TEXT NOT NULL DEFAULT '',
+    cancelled_at TEXT NOT NULL DEFAULT '',
+    actor TEXT NOT NULL,
+    revision TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_session ON deliveries(session_id, sent_at DESC);
+CREATE INDEX IF NOT EXISTS idx_deliveries_status ON deliveries(status, session_id);
+
+-- 仅索引未作废的清单，恢复备份时重建。逐份核对无需遍历交付历史。
+CREATE TABLE IF NOT EXISTS delivery_claims (
+    session_id TEXT NOT NULL,
+    cert_number TEXT NOT NULL,
+    delivery_id TEXT NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
+    PRIMARY KEY (session_id, cert_number)
+);
+CREATE INDEX IF NOT EXISTS idx_delivery_claims_id ON delivery_claims(delivery_id);
+
 -- 每个账号独立的待办和机构跟进。保留历史名称，删除业务对象不会丢失记录。
 CREATE TABLE IF NOT EXISTS work_items (
     id TEXT PRIMARY KEY,

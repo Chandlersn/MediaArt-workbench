@@ -1,9 +1,16 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import WorkspaceIcon from './WorkspaceIcon.vue'
+import { destinations } from '../utils/navigation.js'
 import { get } from '../services/http.js'
 
 const router = useRouter()
+const input = ref(null)
+const panel = ref(null)
+const selected = ref(-1)
+const filterOpen = ref(false)
+const error = ref('')
 const keyword = ref('')
 const results = ref({})
 const total = ref(0)
@@ -30,21 +37,38 @@ const hasAnyFilter = () =>
   !!typeFilter.value.trim() || !!entityFilter.value.trim() ||
   !!dateFrom.value || !!dateTo.value || modules.value.length < ALL_MODULES.length
 
+const empty = computed(() => !keyword.value.trim() && !hasAnyFilter())
+const links = computed(() => {
+  if (empty.value) return destinations.filter(item => ['/projects', '/players', '/events', '/delivery', '/print', '/settings'].includes(item.route))
+  if (hasAnyFilter() || !keyword.value.trim()) return []
+  return destinations.filter(item => item.title.includes(keyword.value.trim()))
+})
+const items = computed(() => {
+  if (loading.value) return []
+  const rows = [...links.value]
+  if (!empty.value) {
+    for (const [type, list] of Object.entries(results.value)) {
+      rows.push(...list.slice(0, 6).map(item => ({ ...item, section: TYPE_LABELS[type] || type })))
+    }
+  }
+  return rows
+})
+function resetResults() {
+  results.value = {}
+  total.value = 0
+  facets.value = { modules: {}, types: {} }
+  selected.value = -1
+  error.value = ''
+}
 const search = async () => {
   clearTimeout(timer)
   const id = ++sequence
   const q = keyword.value.trim()
-  if (!modules.value.length) {
+  resetResults()
+  open.value = true
+  if (!modules.value.length || empty.value) {
     loading.value = false
-    results.value = {}
-    total.value = 0
-    facets.value = { modules: {}, types: {} }
-    open.value = true
     return
-  }
-  if (!q && !hasAnyFilter()) {
-    loading.value = false
-    results.value = {}; total.value = 0; open.value = false; return
   }
   loading.value = true
   try {
@@ -63,7 +87,7 @@ const search = async () => {
     open.value = true
   } catch (e) {
     if (id !== sequence) return
-    console.error('全局搜索失败:', e)
+    error.value = e.message || '搜索失败，请重试'
     results.value = {}
     total.value = 0
   } finally {
@@ -74,6 +98,10 @@ const search = async () => {
 const onInput = () => {
   sequence++
   clearTimeout(timer)
+  open.value = true
+  selected.value = -1
+  if (empty.value) return search()
+  loading.value = true
   timer = setTimeout(search, 180)
 }
 
@@ -109,11 +137,13 @@ const close = () => {
   clearTimeout(timer)
   open.value = false
   loading.value = false
+  selected.value = -1
 }
 
 const go = (item) => {
   if (item && item.route) router.push(item.route)
   close()
+  input.value?.blur()
   keyword.value = ''
 }
 
@@ -123,78 +153,140 @@ const onClickOutside = (e) => {
 
 const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
-onMounted(() => document.addEventListener('click', onClickOutside))
+function resetFilters() {
+  modules.value = [...ALL_MODULES]
+  typeFilter.value = entityFilter.value = dateFrom.value = dateTo.value = ''
+  search()
+}
+function shortcut(event) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
+      !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') return
+  if (!input.value || input.value.closest('[inert]') || document.querySelector('.modal-overlay.active, [aria-modal="true"], .confirm-dialog')) return
+  event.preventDefault()
+  input.value.focus()
+  input.value.select()
+  if (!open.value) onInput()
+}
+function keyboard(event) {
+  if (event.isComposing) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    close()
+    input.value?.blur()
+  } else if (event.target === input.value && event.key === 'Enter' && open.value) {
+    event.preventDefault()
+    if (items.value.length) go(items.value[Math.max(0, selected.value)])
+  } else if (event.target === input.value && ['ArrowUp', 'ArrowDown'].includes(event.key)) {
+    event.preventDefault()
+    if (!open.value) onInput()
+    const n = items.value.length
+    if (!n) return
+    const down = event.key === 'ArrowDown'
+    selected.value = selected.value < 0 ? (down ? 0 : n - 1) : (selected.value + (down ? 1 : -1) + n) % n
+    nextTick(() => panel.value?.querySelector('.gs-chosen')?.scrollIntoView({ block: 'nearest' }))
+  }
+}
+function focusLeft(event) {
+  if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close()
+}
+watch(() => router.currentRoute.value.fullPath, close)
+onMounted(() => {
+  document.addEventListener('click', onClickOutside)
+  document.addEventListener('keydown', shortcut)
+})
 onUnmounted(() => {
   document.removeEventListener('click', onClickOutside)
+  document.removeEventListener('keydown', shortcut)
   close()
 })
 </script>
 
 <template>
-  <div class="global-search">
-    <input
-      v-model="keyword"
-      type="text"
-      class="gs-input"
-      placeholder="全局搜索 项目 / 选手 / 机构 / 证书 / 财务 / 知识 / 打印记录 / 文件"
-      @input="onInput"
-      @focus="onInput"
-    />
-    <div v-if="open" class="gs-panel">
-      <!-- 多维筛选 -->
-      <div class="gs-filters">
+  <div class="global-search" @keydown="keyboard" @focusout="focusLeft">
+    <WorkspaceIcon name="search" class="gs-lens" />
+    <input ref="input" v-model="keyword" type="text" class="gs-input" autocomplete="off" placeholder="搜索项目、选手、证书…"
+      aria-label="全局搜索" role="combobox" aria-autocomplete="list" :aria-expanded="open" aria-controls="gs-options"
+      :aria-activedescendant="selected >= 0 ? 'gs-option-' + selected : undefined" @input="onInput" @focus="onInput" />
+    <kbd v-if="!open && !keyword">Ctrl K</kbd>
+    <button v-else-if="keyword" aria-label="清空搜索" class="gs-clear" @click="keyword = ''; input.focus(); onInput()">
+      <WorkspaceIcon name="close" :size="16" />
+    </button>
+    <div v-if="open" ref="panel" class="gs-panel">
+      <div class="gs-heading">
+        <strong>{{ empty ? '快捷前往' : '搜索结果 · ' + (total + links.length) }}</strong>
+        <button v-if="hasAnyFilter()" @click="resetFilters">重置筛选</button>
+        <button :aria-expanded="filterOpen" @click="filterOpen = !filterOpen">
+          <WorkspaceIcon name="sliders" :size="15" />{{ filterOpen ? '收起筛选' : hasAnyFilter() ? '已筛选' : '筛选' }}
+        </button>
+      </div>
+      <div v-if="filterOpen" class="gs-filters">
         <div class="gs-filter-row">
           <button
             v-for="m in ALL_MODULES"
             :key="m"
             class="gs-chip"
-            :class="{ active: modules.includes(m) }"
+            :class="{ active: modules.includes(m) }" :aria-pressed="modules.includes(m)"
             @click="toggleModule(m)"
           >{{ TYPE_LABELS[m] }}<span v-if="facets.modules[m]" class="gs-chip-count">{{ facets.modules[m] }}</span></button>
         </div>
         <div class="gs-filter-row">
-          <input v-model="typeFilter" class="gs-field" type="text" placeholder="类型" @input="onFilterChange" />
-          <input v-model="entityFilter" class="gs-field" type="text" placeholder="归属实体" @input="onFilterChange" />
+          <input v-model="typeFilter" class="gs-field" type="text" placeholder="类型" aria-label="搜索类型" @input="onFilterChange" />
+          <input v-model="entityFilter" class="gs-field" type="text" placeholder="归属实体" aria-label="归属实体" @input="onFilterChange" />
         </div>
         <div class="gs-filter-row">
-          <input v-model="dateFrom" class="gs-field" type="date" @change="onFilterChange" />
+          <input v-model="dateFrom" aria-label="搜索起始日期" class="gs-field" type="date" @change="onFilterChange" />
           <span class="gs-tilde">~</span>
-          <input v-model="dateTo" class="gs-field" type="date" @change="onFilterChange" />
+          <input v-model="dateTo" aria-label="搜索截止日期" class="gs-field" type="date" @change="onFilterChange" />
         </div>
       </div>
 
-      <div v-if="loading" class="gs-empty">搜索中…</div>
-      <template v-else-if="total > 0">
-        <div v-for="(list, type) in results" :key="type" class="gs-group">
-          <div class="gs-group-title">{{ TYPE_LABELS[type] || type }}（{{ list.length }}）</div>
-          <div
-            v-for="item in list.slice(0, 6)"
-            :key="type + item.id"
-            class="gs-item"
-            @click="go(item)"
-          >
-            <span v-html="highlight(item.title)"></span>
-            <span class="gs-sub" v-if="item.sub">{{ item.sub }}</span>
-            <span class="gs-meta" v-if="item.kind === 'file' && item.size">{{ formatSize(item.size) }}</span>
-          </div>
+      <div v-if="loading" class="gs-empty" role="status">搜索中…</div>
+      <div v-else-if="error" class="gs-empty" role="alert">{{ error }} <button @click="search">重试</button></div>
+      <div v-else-if="!items.length" class="gs-empty">{{ modules.length ? '未找到相关结果' : '请选择搜索范围' }}</div>
+      <div id="gs-options" role="listbox" aria-label="搜索结果">
+        <div v-for="(item, index) in items" :id="'gs-option-' + index" :key="item.section + item.route + index"
+          class="gs-item" role="option" :aria-selected="selected === index" :class="{ 'gs-chosen': selected === index }"
+          @click="go(item)">
+          <WorkspaceIcon v-if="item.icon" :name="item.icon" :size="16" />
+          <span class="gs-name" v-html="highlight(item.title)"></span>
+          <span class="gs-sub" v-if="item.sub">{{ item.sub }}</span>
+          <span class="gs-meta">{{ item.section }} {{ item.kind === 'file' && item.size ? formatSize(item.size) : '' }}</span>
         </div>
-      </template>
-      <div v-else class="gs-empty">未找到相关结果</div>
+      </div>
+      <div class="gs-help">↑ ↓ 选择 &nbsp; Enter 打开 &nbsp; Esc 关闭</div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.global-search { position: relative; }
+.global-search { position:relative; width:clamp(210px,27vw,390px); margin-right:8px; }
 .gs-input {
-  width: 260px; padding: 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-md);
-  background: var(--surface); color: var(--text-primary); font-size: 13px;
+  width:100%; height:38px; padding:8px 55px 8px 38px; border:1px solid var(--border); border-radius:10px;
+  background:var(--bg-primary); color:var(--text-primary); font:inherit; font-size:13px; box-sizing:border-box;
+  transition:box-shadow .16s,background .16s,border-color .16s;
 }
-.gs-input:focus { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-light); }
+.gs-input:focus { outline:none; border-color:var(--border-focus); box-shadow:var(--wb-outline); background:var(--surface); }
+.gs-lens,kbd,.gs-clear { position:absolute; top:50%; transform:translateY(-50%); color:var(--text-secondary); }
+.gs-lens { left:12px; pointer-events:none; }
+kbd { right:10px; background:var(--surface); border:1px solid var(--border); padding:2px 6px; font:12px "Segoe UI",sans-serif; border-radius:5px; pointer-events:none; }
+.gs-clear,.gs-panel button { background:none; border:0; color:var(--accent); cursor:pointer; padding:4px 6px; }
+.gs-clear { right:6px; }
 .gs-panel {
-  position: absolute; top: calc(100% + 8px); right: 0; width: 440px; max-height: 540px; overflow-y: auto;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md); z-index: 1000; padding: 10px;
+  position:absolute; top:calc(100% + 10px); right:0; width:480px; max-height:min(590px,calc(100vh - 96px)); overflow-y:auto;
+  overscroll-behavior:contain; background:var(--surface); border:1px solid var(--border); border-radius:14px;
+  box-shadow:var(--shadow-lg); z-index:1000; padding:10px; animation:wb-rise .17s var(--wb-ease);
+}
+.gs-heading { display:flex; align-items:center; gap:8px; padding:2px 6px 8px; font-size:13px; }
+.gs-heading strong { margin-right:auto; }
+.gs-heading button { display:inline-flex; align-items:center; gap:5px; }
+.gs-help { padding:10px 6px 0; border-top:1px solid var(--border); margin-top:7px; font-size:12px; color:var(--text-secondary); }
+@media(max-width:900px) {
+  .global-search { flex:1; min-width:0; }
+  .gs-panel { position:fixed; inset:60px 12px auto; width:auto; }
+}
+@media(max-width:580px) {
+  kbd { display:none; }
+  .gs-input { padding-right:25px; }
 }
 .gs-filters { border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 8px; }
 .gs-filter-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
@@ -212,13 +304,14 @@ onUnmounted(() => {
 }
 .gs-field:focus { outline: none; border-color: var(--border-focus); }
 .gs-tilde { color: var(--text-tertiary); }
-.gs-group { margin-bottom: 8px; }
-.gs-group-title { font-size: 12px; color: var(--text-tertiary); padding: 4px 8px; }
 .gs-item {
-  display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border-radius: var(--radius-sm);
+  display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--radius-sm);
   font-size: 14px; color: var(--text-primary); cursor: pointer; transition: background var(--transition-fast);
 }
-.gs-item:hover { background: var(--bg-hover); }
+.gs-item:hover,.gs-chosen { background:var(--accent-light); color:var(--accent); }
+.gs-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:20%; }
+.gs-meta { white-space:nowrap; }
+.gs-item svg { color:var(--accent); }
 .gs-item :deep(mark) { background: var(--accent-light); color: var(--accent); padding: 0 2px; border-radius: 2px; }
 .gs-sub { font-size: 12px; color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gs-meta { margin-left: auto; font-size: 11px; color: var(--text-tertiary); }

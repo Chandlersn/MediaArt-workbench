@@ -86,6 +86,14 @@ describe('Electron Python process ownership', () => {
 })
 
 describe('Desktop readiness', () => {
+  it('resolves the window logo in both development and the packaged distribution', () => {
+    const dev = loadMain()
+    assert.equal(dev.context.getWindowIcon(), path.resolve('public/images/mediaart.png'))
+    const app = loadMain('win32', true)
+    app.context.process.resourcesPath = path.resolve('安装 目录', 'resources')
+    assert.equal(app.context.getWindowIcon(), path.join(app.context.process.resourcesPath, 'dist/images/mediaart.png'))
+  })
+
   it('always uses the isolated packaged interpreter for Windows shortcuts', () => {
     const { context } = loadMain('win32', true)
     const base = path.resolve('安装 目录', 'resources')

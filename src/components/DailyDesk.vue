@@ -1,28 +1,28 @@
 <template>
   <section class="daily" aria-label="每日工作中心">
-    <header>
-      <h3>每日工作中心 <small>{{ day?.today }}</small></h3>
-      <nav v-if="day">
-        <RouterLink v-if="day.canImport" to="/intake">合并报名表</RouterLink>
-        <RouterLink v-if="day.canUpload" to="/intake?tab=files">整理资料</RouterLink>
-        <RouterLink v-if="day.canFollow" to="/intake?tab=reminders">机构催收</RouterLink>
-        <RouterLink v-if="day.canViewEvents" to="/events">赛事现场</RouterLink>
-      </nav>
-    </header>
+    <nav v-if="day" aria-label="日常操作">
+      <RouterLink v-for="item in shortcuts" :key="item.route" :to="item.route">
+        <WorkspaceIcon :name="item.icon" :size="19" />
+        <span>{{ item.label }}</span>
+        <small v-if="item.count" class="notice"> · {{ item.count }} 单待签收</small>
+        <WorkspaceIcon name="next" :size="14" />
+      </RouterLink>
+    </nav>
+    <div class="desk-loading" v-else-if="!failure" role="status">正在加载待办和日程…</div>
     <p v-if="failure" role="alert">{{ failure }} <button class="btn-secondary btn-sm" @click="refresh">重试</button></p>
     <div v-if="day" class="desk-body">
-      <div>
+      <section>
         <div class="line">
-          <strong>个人待办</strong>
+          <h3>个人待办</h3>
           <span class="overdue" v-if="late">{{ late }} 项逾期</span>
           <span>今日 {{ todayCount }} 项 · 待处理 {{ pending.length }} 项</span>
         </div>
         <form @submit.prevent="add">
           <input v-model.trim="title" maxlength="300" required placeholder="新增一条待办" aria-label="待办内容">
           <input v-model="dueDate" type="date" aria-label="待办日期">
-          <button class="btn-primary btn-sm" :disabled="busy || !title">添加</button>
+          <button class="btn-primary btn-sm" :disabled="busy || !title"><WorkspaceIcon name="plus" :size="15" />添加</button>
         </form>
-        <div class="scroll">
+        <TransitionGroup name="task" class="scroll" tag="div">
           <div class="item" v-for="item in shown" :key="item.id">
             <input type="checkbox" :disabled="busy" :checked="!!item.done" :aria-label="'完成 ' + item.title"
               @click.prevent="change({ action: 'toggle', id: item.id, done: !item.done })">
@@ -32,32 +32,30 @@
             <time :class="{ overdue: !item.done && item.dueDate && item.dueDate < day.today }">{{ item.dueDate || '未定' }}</time>
             <button v-if="item.kind === 'task'" :disabled="busy" class="remove" title="删除待办" @click="remove(item)">删除</button>
           </div>
-        </div>
-        <p v-if="!shown.length">待办已清空。安排下次机构跟进后，提醒会出现在这里。</p>
+        </TransitionGroup>
+        <p class="desk-empty" v-if="!shown.length"><WorkspaceIcon name="check" :size="20" />暂无待办，机构跟进提醒也会显示在这里。</p>
         <button v-if="finished.length" class="remove" @click="expanded = !expanded">
           {{ expanded ? '收起' : '查看' }}已完成待办（{{ finished.length }}）
         </button>
-      </div>
-      <div>
-        <strong>项目日程 · 未来 14 天</strong>
-        <div class="scroll">
-          <RouterLink class="item" v-for="event in day.sessions" :key="JSON.stringify([event.projectId,event.stage])"
-            :to="{ path: '/events', query: { project: event.projectId, stage: event.stage } }">
-            <time>{{ event.startsAt.slice(0, 10) === day.today ? '今天' : event.startsAt.slice(5, 10) }} {{ event.startsAt.slice(11) }}</time>
-            <span>{{ event.name }} · {{ event.stage }} · {{ event.venue }}</span><small>签到</small>
-          </RouterLink>
-          <RouterLink class="item" v-for="event in day.upcoming" :key="event.id + event.label" :to="'/projects/' + encodeURIComponent(event.id)">
-            <time>{{ event.date === day.today ? '今天' : event.date.slice(5) }}</time>
-            <span>{{ event.name }}</span><small>{{ event.label }}</small>
+      </section>
+      <section>
+        <div class="line"><h3>项目日程</h3><span>未来 14 天</span></div>
+        <div class="scroll agenda">
+          <RouterLink class="item" v-for="event in agenda" :key="event.key" :to="event.to">
+            <time :class="{ today: event.date === day.today }">{{ event.date === day.today ? '今天' : event.date.slice(5) }} {{ event.time }}</time>
+            <span>{{ event.title }}</span>
+            <small>{{ event.label }}</small>
+            <WorkspaceIcon name="next" :size="14" />
           </RouterLink>
         </div>
-        <p v-if="!day.upcoming.length && !day.sessions?.length">近期没有项目开始或截止。</p>
-      </div>
+        <p class="desk-empty" v-if="!agenda.length"><WorkspaceIcon name="calendar" :size="20" />近期没有场次或项目日程。</p>
+      </section>
     </div>
   </section>
 </template>
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import { get, post } from '../services/http.js'
 import { useConfirmDialog } from '../composables/useConfirmDialog.js'
 import { useToast } from '../composables/useToast.js'
@@ -65,6 +63,27 @@ import { useToast } from '../composables/useToast.js'
 const { confirm } = useConfirmDialog()
 const toast = useToast()
 const day = ref(null)
+const shortcuts = computed(() => {
+  const { canImport, canUpload, canFollow, canViewEvents, pendingDeliveries: count } = day.value
+  return [
+    canImport && { route: '/intake', label: '合并报名表', icon: 'upload' },
+    canUpload && { route: '/intake?tab=files', label: '整理资料', icon: 'archive' },
+    canFollow && { route: '/intake?tab=reminders', label: '机构催收', icon: 'bell' },
+    canViewEvents && { route: '/events', label: '赛事现场', icon: 'stage' },
+    count != null && { route: count ? '/delivery?pending=1' : '/delivery', label: '证书交付', icon: 'parcel', count }
+  ].filter(Boolean)
+})
+const agenda = computed(() => [
+  ...day.value.sessions.map(s => ({
+    key: JSON.stringify([s.projectId, s.stage]), date: s.startsAt.slice(0, 10), time: s.startsAt.slice(11),
+    title: [s.name, s.stage, s.venue].join(' · '), label: '签到',
+    to: { path: '/events', query: { project: s.projectId, stage: s.stage } }
+  })),
+  ...day.value.upcoming.map(e => ({
+    key: e.id + e.label, date: e.date, time: '', title: e.name,
+    label: e.label, to: '/projects/' + encodeURIComponent(e.id)
+  }))
+].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time)))
 const title = ref('')
 const dueDate = ref('')
 const busy = ref(false)
@@ -106,28 +125,59 @@ async function remove(item) {
 onMounted(refresh)
 </script>
 <style scoped>
-.daily { background: var(--bg-primary,white); padding: 20px 22px; border: 1px solid var(--border-color,#ddd); border-radius: 12px; margin-bottom: 28px; font-size: 14px; color: var(--text-primary,#222); }
-header, nav, .line, .item, form { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
-header { justify-content:space-between; margin-bottom:18px; }
+.daily { margin-bottom:var(--desk-gap); }
+nav,section:not(.daily),.desk-loading {
+  border:1px solid var(--border); border-radius:16px; background:var(--surface);
+  box-shadow:var(--shadow-sm); min-width:0;
+}
+nav,.line,.item,form,nav a,.desk-empty { display:flex; align-items:center; gap:10px; }
+nav { margin-bottom:var(--desk-gap); padding:10px; flex-wrap:wrap; gap:0; }
+nav:empty { display:none; }
+nav a { flex:1 1 auto; padding:9px 14px; color:var(--text-primary); font-weight:500; transition:background .15s; border-radius:9px; }
+nav a:hover { color:var(--accent); background:var(--accent-light); }
+nav a svg:first-child { color:var(--accent); }
+nav a svg:last-child { margin-left:auto; color:var(--text-tertiary); transition:transform .2s; }
+nav a:hover svg:last-child { transform:translateX(3px); color:var(--accent); }
+a { text-decoration:none; color:var(--accent); }
+.desk-body { display:grid; grid-template-columns:minmax(0,1.14fr) minmax(0,1fr); gap:var(--desk-gap); }
+.desk-body section,.desk-loading { padding:18px 22px; }
+.line,form { flex-wrap:wrap; }
+.line span:last-child { margin-left:auto; }
 h3 { font-size:17px; margin:0; }
-small, time, p, .line span, .remove { color:var(--text-secondary,#686d77); font-size:13px; font-weight:400; }
-small { margin-left:6px; }
-a, .remove:hover { color:var(--accent,#3263ad); text-decoration:none; }
-a:hover { text-decoration:underline; }
-.desk-body { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:26px; }
-.desk-body>div+div { border-left:1px solid var(--border-color,#ddd); padding-left:24px; }
-form { margin:12px 0; gap:8px; }
-form input { min-width:0; border-radius:7px; padding:8px; border:1px solid var(--border-color,#ddd); color:inherit; background:var(--bg-primary,white); font:inherit; }
-form input:first-child { flex:1 1 160px; }
-.scroll { max-height:222px; overflow:auto; margin-top:8px; }
-.item { flex-wrap:nowrap; border-bottom:1px solid var(--border-color,#ddd); padding:10px 0; }
+small,time,.line span,.remove,.desk-empty,.desk-loading { color:var(--text-secondary); font-size:13px; font-weight:400; }
+form { margin-top:14px; gap:8px; }
+form input { min-width:0; border-radius:8px; padding:8px 10px; border:1px solid var(--border); color:inherit; background:var(--surface); font:inherit; height:37px; box-sizing:border-box; }
+form input:focus-visible { outline:none; box-shadow:var(--wb-outline); border-color:var(--accent); }
+form input:first-child { flex:1 1 140px; }
+form button { height:37px; gap:5px; }
+.scroll { max-height:208px; overflow:auto; margin-top:10px; }
+.item { padding:12px 3px; line-height:1.5; border-bottom:1px solid var(--border); }
+.item:last-child { border:0; }
+.item input { width:16px; height:16px; accent-color:var(--accent); cursor:pointer; flex-shrink:0; }
 .item span,.item a { flex:1; overflow-wrap:anywhere; }
-time, .remove { white-space:nowrap; }
+.agenda .item { color:var(--text-primary); }
+.agenda .item:hover,.item a:hover { color:var(--accent); }
+.agenda .item svg { color:var(--text-tertiary); }
+.agenda time { background:var(--bg-secondary); padding:4px 7px; font-size:12px; border-radius:6px; font-variant-numeric:tabular-nums; }
+.agenda time.today { color:var(--accent); background:var(--accent-light); }
+time,.remove { white-space:nowrap; }
 .remove { background:none; border:0; padding:4px; cursor:pointer; }
-.overdue, .line .overdue { color:var(--danger,#c24130); }
+.overdue,.line .overdue,.remove:hover,.notice { color:var(--danger); }
 .done { opacity:.65; text-decoration:line-through; }
-@media(max-width:1000px) {
-  .desk-body { grid-template-columns:1fr; gap:16px; }
-  .desk-body>div+div { border:0; padding:0; }
+.desk-empty { text-align:center; justify-content:center; padding:20px 0; }
+.task-enter-active,.task-leave-active,.task-move { transition:opacity .15s,transform .2s var(--wb-ease); }
+.task-enter-from,.task-leave-to { opacity:0; transform:translateY(-5px); }
+@media(max-width:1050px) {
+  .desk-body { grid-template-columns:1fr; }
+  nav a { padding:9px; }
+}
+@media(max-width:720px) {
+  .desk-body section { padding:16px; }
+  nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  nav a { font-size:13px; gap:6px; }
+  nav a:last-child { grid-column:1/-1; }
+  form input:first-child { flex-basis:100%; }
+  form input[type=date] { flex:1; }
+  .item { gap:6px; }
 }
 </style>

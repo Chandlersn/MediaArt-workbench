@@ -4,6 +4,7 @@ import { trackSessionStore } from './stores/session.js'
 import App from './App.vue'
 import router from './router'
 import '../style.css'
+import './components/workspace.css'
 
 const app = createApp(App)
 const pinia = createPinia()

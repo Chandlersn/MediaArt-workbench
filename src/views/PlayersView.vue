@@ -1,14 +1,14 @@
 <template>
   <div class="players-page">
     <div class="page-header">
-      <h2>选手</h2>
+      <h2>选手 <span class="wb-count" v-if="!loading">{{ totalCount }}</span></h2>
       <div class="header-buttons">
         <button class="btn-secondary" @click="$router.push('/intake')">合并报名表</button>
         <button class="btn-secondary" @click="showImportModal = true">
-          批量导入
+          <WorkspaceIcon name="upload" :size="16" />批量导入
         </button>
         <button class="btn-primary" @click="$router.push('/players/new')">
-          添加选手
+          <WorkspaceIcon name="plus" :size="16" />添加选手
         </button>
       </div>
     </div>
@@ -26,7 +26,7 @@
         v-model="searchKeyword"
         type="text"
         class="search-input"
-        placeholder="搜索选手..."
+        placeholder="搜索选手..." aria-label="搜索选手" @keydown.esc="searchKeyword = ''"
       />
       <CustomSelect v-model="filterCategory">
         <option value="all">全部类别</option>
@@ -59,11 +59,11 @@
           <div class="player-header-left">
             <input
               type="checkbox"
-              class="card-checkbox"
+              class="card-checkbox" :aria-label="'选择 ' + player.name"
               :checked="selectedIds.has(player.id)"
               @click.stop="toggleSelect(player.id)"
             />
-            <h3 class="player-name">{{ player.name }}</h3>
+            <h3 class="player-name"><RouterLink :to="'/players/' + encodeURIComponent(player.id)" @click.stop>{{ player.name }}</RouterLink></h3>
           </div>
           <span :class="['player-gender', `gender-${player.gender}`]">{{ player.gender }}</span>
         </div>
@@ -157,6 +157,7 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, shallowRef, computed, toRaw, onMounted, onBeforeUnmount, watch } from 'vue'
 import { parseCsv, newImportId } from '../utils/importCsv.js'
 import { usePlayerStore } from '../stores'
@@ -420,9 +421,9 @@ const batchDelete = async () => {
 <style scoped>
 .players-page {
   padding: 24px;
-  max-width: 900px;
+  max-width: 1460px;
   width: 100%;
-  margin: 0;
+  margin: 0 auto;
 }
 
 .page-header {
@@ -454,7 +455,7 @@ const batchDelete = async () => {
   border: 1px solid var(--border-color, #ddd);
   border-radius: 8px;
   font-size: 14px;
-  background: var(--bg-primary, #fff);
+  background: var(--surface);
   color: var(--text-primary, #333);
 }
 
@@ -470,21 +471,24 @@ const batchDelete = async () => {
 
 .player-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 16px;
 }
 
 .player-card {
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  background: var(--surface);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  min-width: 0;
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: transform .18s var(--wb-ease), box-shadow .18s, border-color .18s;
 }
 
 .player-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
   transform: translateY(-2px);
 }
 

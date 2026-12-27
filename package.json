@@ -1,10 +1,11 @@
 {
   "name": "media-art-workbench",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "媒体艺术智能工作台 - 项目全生命周期管理工具",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:icons": "node scripts/build_icons.mjs",
     "build": "vite build",
     "preview": "vite preview",
     "start": "electron .",
@@ -108,6 +109,7 @@
       }
     ],
     "win": {
+      "icon": "favicon.ico",
       "target": [
         {
           "target": "nsis",
@@ -118,6 +120,8 @@
       ]
     },
     "nsis": {
+      "installerIcon": "favicon.ico",
+      "uninstallerIcon": "favicon.ico",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

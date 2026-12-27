@@ -9,6 +9,7 @@
       <strong>已新增 {{ receipt.created }} 份证书</strong>
       <RouterLink :to="batchUrl(receipt.sessionId)">打开本批证书</RouterLink>
       <RouterLink v-if="receipt.missing" :to="batchUrl(receipt.sessionId, true)">补录 {{ receipt.missing }} 份作品名</RouterLink>
+      <RouterLink :to="{ path: '/delivery', query: { sessionId: receipt.sessionId } }">核对交付</RouterLink>
       <span>核对后可在证书管理中选择打印模板。</span>
     </div>
     <div v-if="error" class="ev-warn" role="alert">{{ error }}</div>

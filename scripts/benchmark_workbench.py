@@ -103,6 +103,54 @@ def benchmark_edits(store, router, token, args):
         assert search(store.db, ['players'], note)[0]['doc_id'] == original['id']
 
 
+def benchmark_packing(store, router, token, args):
+    """Toggle the same certificate through the ledger and delivery APIs."""
+    from math import ceil
+
+    headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+    conn = store.db.get_connection()
+    for mode in ('snapshot', 'pack'):
+        rows = [{'sessionId': 'batch', 'certNumber': f'ZS-{i:05}', 'playerName': f'选手{i}',
+                 'orgName': '青禾艺术', 'award': '金奖', 'packed': '未打包'} for i in range(args.rows)]
+        assert store.save_all_data({'certificates': rows})
+        path = '/api/data/save' if mode == 'snapshot' else '/api/data/delivery'
+        if mode == 'snapshot':
+            payload = store.load_all_data({'certificates'})
+            payload['_snapshot'] = True
+        else:
+            state = router.route_request({'method': 'GET', 'path': path, 'headers': headers})
+            assert state['status'] == 200 and len(state['body']['certificates']) == args.rows
+            version = state['body']['certificates'][0]['version']
+        samples = []
+        for i in range(args.runs + 1):
+            packed = i % 2 == 0
+            label = '已打包' if packed else '未打包'
+            if mode == 'snapshot':
+                payload['certificates'][0]['packed'] = label
+            else:
+                payload = {'action': 'pack', 'sessionId': 'batch', 'certNumber': 'ZS-00000',
+                           'receivingOrg': '青禾艺术', 'packed': packed, 'version': version}
+            body = json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode()
+            ctx = {'path': path, 'method': 'POST', 'body': body, 'headers': headers}
+            baseline = conn.total_changes
+            start = perf_counter()
+            result = router.route_request(ctx)
+            elapsed = (perf_counter() - start) * 1000
+            assert result['status'] == 200 and result['body']['success'], result
+            if mode == 'snapshot':
+                payload['_revisions'] = result['body']['_revisions']
+            else:
+                version = result['body']['certificate']['version']
+            assert store.db.fetchval("SELECT packed FROM certificates WHERE cert_number='ZS-00000'") == label
+            if i:
+                samples.append((len(body), conn.total_changes - baseline, elapsed))
+        assert store.db.fetchval('SELECT COUNT(*) FROM certificates') == args.rows
+        print(f'{mode}  median / p95', flush=True)
+        for label, values in zip(('bytes', 'total_changes', 'save ms'), zip(*samples)):
+            print(f'  {label:16} {statistics.median(values):12.3f} / '
+                  f'{sorted(values)[ceil(0.95 * len(values)) - 1]:12.3f}', flush=True)
+
+
 def benchmark(root, args):
     sys.path.insert(0, str(root))
     os.environ['WORKBENCH_HOME'] = str(root)
@@ -137,6 +185,8 @@ def benchmark(root, args):
         return result
 
     try:
+        if args.packing:
+            return benchmark_packing(store, router, token, args)
         if args.edits:
             return benchmark_edits(store, router, token, args)
         n = args.rows
@@ -215,6 +265,7 @@ def benchmark(root, args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--packing', action='store_true', help='Compare snapshot vs individual certificate packing')
     mode.add_argument('--edits', action='store_true', help='Compare snapshot vs single player edit')
     mode.add_argument('--http', action='store_true', help='Compare read requests over HTTP on 127.0.0.1')
     parser.add_argument('--root', type=Path, default=Path(__file__).resolve().parents[1])
@@ -222,10 +273,12 @@ if __name__ == '__main__':
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--scans', type=int, default=200)
     options = parser.parse_args()
-    if options.runs < 1 or options.rows < 50 or (not options.edits and not 1 <= options.scans <= min(options.rows, 500)):
+    if options.runs < 1 or options.rows < 50 or (not options.edits and not options.packing and not 1 <= options.scans <= min(options.rows, 500)):
         parser.error('Use rows >= 50, runs >= 1, and 1 <= scans <= min(rows, 500)')
     scans = '' if options.http else f'{options.scans} scans, '
-    if options.edits:
+    if options.packing:
+        print(f'{options.rows} certificates, {options.runs} changes after one warm-up per mode')
+    elif options.edits:
         print(f'{options.rows} players, {options.runs} edits after one warm-up per mode')
     else:
         print(f'{options.rows} projects and players each, {scans}median of {options.runs}')

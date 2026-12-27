@@ -1,13 +1,13 @@
 <template>
   <div class="organizations-page">
     <div class="page-header">
-      <h2>机构管理</h2>
+      <h2>机构管理 <span class="wb-count" v-if="!loading">{{ totalCount }}</span></h2>
       <div class="header-buttons">
         <button class="btn-secondary" @click="showImportModal = true">
-          批量导入
+          <WorkspaceIcon name="upload" :size="16" />批量导入
         </button>
         <button class="btn-primary" @click="$router.push('/organizations/new')">
-          添加机构
+          <WorkspaceIcon name="plus" :size="16" />添加机构
         </button>
       </div>
     </div>
@@ -17,7 +17,7 @@
         v-model="searchKeyword"
         type="text"
         class="search-input"
-        placeholder="搜索机构..."
+        placeholder="搜索机构..." aria-label="搜索机构" @keydown.esc="searchKeyword = ''"
       />
       <CustomSelect v-model="filterType">
         <option value="all">全部类型</option>
@@ -52,12 +52,12 @@
           <div class="org-header-left">
             <input
               type="checkbox"
-              class="card-checkbox"
+              class="card-checkbox" :aria-label="'选择 ' + org.name"
               :disabled="deleting"
               :checked="selectedIds.has(org.id)"
               @click.stop="toggleSelect(org)"
             />
-            <h3 class="org-name">{{ org.name }}</h3>
+            <h3 class="org-name"><RouterLink :to="'/organizations/' + encodeURIComponent(org.id)" @click.stop>{{ org.name }}</RouterLink></h3>
           </div>
           <span class="org-level" :class="getLevelClass(org.level)">
             {{ org.level || '待评估' }}
@@ -93,6 +93,7 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref } from 'vue'
 import { useOrganizationStore } from '../stores'
 import { useEntityList } from '../composables/useEntityList'
@@ -135,9 +136,9 @@ const getLevelClass = (level) => {
 <style scoped>
 .organizations-page {
   padding: 24px;
-  max-width: 900px;
+  max-width: 1460px;
   width: 100%;
-  margin: 0;
+  margin: 0 auto;
 }
 
 .page-header {
@@ -175,7 +176,7 @@ const getLevelClass = (level) => {
   border: 1px solid var(--border-color, #ddd);
   border-radius: 8px;
   font-size: 14px;
-  background: var(--bg-primary, #fff);
+  background: var(--surface);
   color: var(--text-primary, #333);
 }
 
@@ -191,21 +192,24 @@ const getLevelClass = (level) => {
 
 .org-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: 16px;
 }
 
 .org-card {
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  background: var(--surface);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  min-width: 0;
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: transform .18s var(--wb-ease), box-shadow .18s, border-color .18s;
 }
 
 .org-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
   transform: translateY(-2px);
 }
 

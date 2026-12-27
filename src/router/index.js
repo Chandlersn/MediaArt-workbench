@@ -115,6 +115,12 @@ const routes = [
     meta: { title: '财务管理', requiresAuth: true }
   },
   {
+    path: '/delivery',
+    name: 'Delivery',
+    component: () => import('../views/DeliveryView.vue'),
+    meta: { title: '证书交付', requiresAuth: true }
+  },
+  {
     path: '/certificates',
     name: 'Certificates',
     component: () => import('../views/CertificatesView.vue'),
@@ -218,6 +224,10 @@ const routes = [
 
 const router = createRouter({
   history: createWebHashHistory(),
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved
+    return to.path === from.path ? false : { top: 0, left: 0 }
+  },
   routes
 })
 

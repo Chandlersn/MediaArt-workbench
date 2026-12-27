@@ -1,10 +1,12 @@
 <template>
   <Teleport to="body">
     <div v-if="show" class="modal-overlay" :class="{ active: show }" @click.self="handleClose">
-      <div class="modal login-modal">
+      <div v-dialog-focus class="modal login-modal" @keydown.tab="trapDialogTab"
+        @keydown.esc.stop="!loading && !isChangePassword && handleClose()" role="dialog" aria-modal="true" aria-labelledby="signin-title">
         <div class="modal-header">
-          <h3>{{ isChangePassword ? '修改密码' : '用户登录' }}</h3>
-          <button v-if="!isChangePassword" class="modal-close" @click="handleClose">&times;</button>
+          <img src="/images/mediaart.png" alt="" width="38" height="38">
+          <h3 id="signin-title">{{ isChangePassword ? '修改密码' : '用户登录' }}</h3>
+          <button v-if="!isChangePassword" class="modal-close" aria-label="关闭登录" @click="handleClose">&times;</button>
         </div>
         <div class="modal-body">
           <form v-if="!isChangePassword" @submit.prevent="handleLogin">
@@ -13,23 +15,23 @@
               <input
                 type="text"
                 class="form-input"
-                v-model="username"
+                v-model="username" aria-label="用户名" autocomplete="username"
                 placeholder="请输入用户名"
                 required
               />
             </div>
             <div class="form-group">
               <label class="form-label">密码 <span class="required">*</span></label>
-              <input
-                type="password"
-                class="form-input"
-                v-model="password"
+              <div class="password-field">
+                <input :type="showPassword ? 'text' : 'password'" class="form-input"
+                v-model="password" aria-label="密码"
                 placeholder="请输入密码"
-                autocomplete="current-password"
-                required
-              />
+                autocomplete="current-password" required>
+                <button type="button" :aria-label="showPassword ? '隐藏密码' : '显示密码'" :aria-pressed="showPassword"
+                  class="wb-control" @click="showPassword = !showPassword"><WorkspaceIcon name="eye" /></button>
+              </div>
             </div>
-            <div v-if="errorMessage" class="form-error">{{ errorMessage }}</div>
+            <div v-if="errorMessage" role="alert" class="form-error">{{ errorMessage }}</div>
             <div class="form-actions">
               <button type="submit" class="btn-primary" :disabled="loading">
                 {{ loading ? '登录中...' : '登录' }}
@@ -63,7 +65,7 @@
                 required
               />
             </div>
-            <div v-if="errorMessage" class="form-error">{{ errorMessage }}</div>
+            <div v-if="errorMessage" role="alert" class="form-error">{{ errorMessage }}</div>
             <div class="form-actions">
               <button type="submit" class="btn-primary" :disabled="loading">
                 {{ loading ? '修改中...' : '确认修改' }}
@@ -85,6 +87,8 @@
 
 <script setup>
 import { ref, watch } from 'vue'
+import { vDialogFocus, trapDialogTab } from '../utils/dialogFocus.js'
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import { login } from '../services/auth'
 // 修复：下面调用了 post('/api/users/change-password')，但从未导入 post，
 // 导致"首次登录强制改密"这条路一进就抛 ReferenceError
@@ -101,6 +105,7 @@ const emit = defineEmits(['update:modelValue', 'login-success'])
 
 const username = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const loading = ref(false)
 const errorMessage = ref('')
 const isChangePassword = ref(false)
@@ -122,6 +127,7 @@ const handleClose = () => {
 }
 
 const resetForm = () => {
+  showPassword.value = false
   username.value = ''
   password.value = ''
   errorMessage.value = ''
@@ -308,7 +314,7 @@ const handleChangePassword = async () => {
   width: 100%;
   padding: 12px 24px;
   background: var(--accent);
-  color: white;
+  color: var(--text-inverse);
   border: none;
   border-radius: var(--radius-md);
   font-size: 14px;
@@ -359,4 +365,13 @@ const handleChangePassword = async () => {
 .notice-icon {
   font-size: 18px;
 }
+
+.login-modal { animation:wb-rise .2s ease-out; }
+.password-field { position:relative; }
+.password-field input { padding-right:45px; }
+.password-field button { position:absolute; top:50%; right:4px; margin-top:-18px; }
+.password-field button[aria-pressed=true] { color:var(--accent); background:var(--accent-light); }
+.login-modal .modal-header { display:flex; align-items:center; gap:12px; }
+.login-modal .modal-header h3 { flex:1; text-align:left; }
+.login-modal .form-actions .btn-primary { width:100%; min-height:42px; }
 </style>

@@ -6,9 +6,9 @@ import { useToast } from './useToast'
 // 列表额外的选手统计不属于项目记录。仅为已选记录保存勾选时的内容。
 const selectedVersion = row => JSON.stringify(row, (key, value) => key === 'playerCount' ? undefined : value)
 
-export function useEntityList({ endpoint, label, filterKey, remove }) {
+export function useEntityList({ endpoint, label, filterKey, remove, initialFilter = 'all' }) {
   const searchKeyword = ref('')
-  const filter = ref('all')
+  const filter = ref(initialFilter)
   const currentPage = ref(1)
   const pageSize = ref(10)
   const totalCount = ref(0)

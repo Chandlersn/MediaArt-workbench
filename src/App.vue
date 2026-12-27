@@ -1,196 +1,12 @@
 <template>
-  <div class="app-container" :class="{ 'public-route': isPublicRoute }">
-    <header class="app-header" v-if="!isPublicRoute">
-      <div class="logo">
-        <div class="logo-icon">M</div>
-        <h1>媒体艺术智能工作台</h1>
-      </div>
-      <div class="header-actions">
-        <GlobalSearch :key="sessionId" />
-        <span class="current-date">{{ currentDateStr }}</span>
-        <button class="theme-toggle" @click="toggleTheme" title="切换主题">
-          <span class="theme-icon-light">☀️</span>
-          <span class="theme-icon-dark">🌙</span>
-        </button>
-        <div class="notification-bell" @click="toggleNotifications">
-          🔔
-          <span class="notification-badge" v-if="notificationCount > 0">{{ notificationCount }}</span>
-        </div>
-        <div class="user-info">
-          <span id="currentUsername">{{ currentUsername }}</span>
-          <button
-            v-if="!loggedIn"
-            class="btn-secondary btn-sm"
-            @click="showLogin = true"
-          >登录</button>
-          <button
-            v-else
-            class="btn-secondary btn-sm"
-            @click="handleLogout"
-          >退出</button>
-        </div>
-      </div>
-    </header>
-
-    <nav class="sidebar" v-if="!isPublicRoute">
-      <div class="nav-section">
-        <div class="nav-title">核心功能</div>
-        <ul class="nav-menu">
-          <li
-            class="nav-item"
-            :class="{ active: $route.path === '/' }"
-            @click="navigateTo('/')"
-          >
-            <span>概览</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/projects') }"
-            @click="navigateTo('/projects')"
-          >
-            <span>项目</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/organizations') }"
-            @click="navigateTo('/organizations')"
-          >
-            <span>机构</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/players') }"
-            @click="navigateTo('/players')"
-          >
-            <span>选手</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path === '/intake' }"
-            @click="navigateTo('/intake')"
-          >
-            <span>报名与资料</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path === '/events' }"
-            @click="navigateTo('/events')"
-          >
-            <span>赛事现场</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/finance') }"
-            @click="navigateTo('/finance')"
-          >
-            <span>运营</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/certificates') }"
-            @click="navigateTo('/certificates')"
-          >
-            <span>证书管理</span>
-          </li>
-        </ul>
-      </div>
-      <div class="nav-section">
-        <div class="nav-title">资源中心</div>
-        <ul class="nav-menu">
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/knowledge') }"
-            @click="navigateTo('/knowledge')"
-          >
-            <span>知识库</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/resources') }"
-            @click="navigateTo('/resources')"
-          >
-            <span>资源中心</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/templates') }"
-            @click="navigateTo('/templates')"
-          >
-            <span>模板管理</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/print') }"
-            @click="navigateTo('/print')"
-          >
-            <span>打印中心</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/archive') }"
-            @click="navigateTo('/archive')"
-          >
-            <span>归档管理</span>
-          </li>
-        </ul>
-      </div>
-      <div class="nav-section">
-        <div class="nav-title">工具</div>
-        <ul class="nav-menu">
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/checklists') }"
-            @click="navigateTo('/checklists')"
-          >
-            <span>检查清单</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/material-config') }"
-            @click="navigateTo('/material-config')"
-          >
-            <span>资料配置</span>
-          </li>
-        </ul>
-      </div>
-      <div class="nav-section">
-        <div class="nav-title">系统</div>
-        <ul class="nav-menu">
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/users') }"
-            @click="navigateTo('/users')"
-          >
-            <span>用户管理</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/audit-logs') }"
-            @click="navigateTo('/audit-logs')"
-          >
-            <span>操作日志</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/settings') }"
-            @click="navigateTo('/settings')"
-          >
-            <span>设置</span>
-          </li>
-          <li
-            class="nav-item"
-            :class="{ active: $route.path.startsWith('/guide') }"
-            @click="navigateTo('/guide')"
-          >
-            <span>使用说明</span>
-          </li>
-        </ul>
-      </div>
-    </nav>
-
-    <main class="main-content">
+  <div class="app-container" :class="{ 'public-route': isPublicRoute, 'wb-compact': compact, 'wb-mobile-open': drawer }">
+    <WorkspaceShell v-if="!isPublicRoute" :key="sessionId" v-model:drawer="drawer" v-model:compact="compact"
+      :logged-in="loggedIn" :username="currentUsername" :date="currentDateStr"
+      :count="notificationCount" :notifications="showNotifications"
+      @notifications="toggleNotifications" @login="showLogin = true" @logout="handleLogout" />
+    <main class="main-content" :inert="drawer && !isPublicRoute">
       <router-view v-slot="{ Component }">
-        <transition name="fade" mode="out-in">
+        <transition name="wb-page" mode="out-in">
           <component v-if="loggedIn || !route.meta.requiresAuth" :is="Component" :key="sessionId" />
         </transition>
       </router-view>
@@ -220,7 +36,7 @@ import { cancelSessionDialogs } from './composables/useConfirmDialog.js'
 import { STORAGE_KEYS, getAuthSession } from './utils/auth-constants.js'
 import { clearSessionStores } from './stores/session.js'
 import { clearData } from './services/dataService.js'
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, provide } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import LoginModal from './components/LoginModal.vue'
 import OnboardingGuide from './components/OnboardingGuide.vue'
@@ -229,7 +45,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import Message from './components/Message.vue'
 import NotificationPanel from './components/NotificationPanel.vue'
 import { notificationService } from './services/notificationService.js'
-import GlobalSearch from './components/GlobalSearch.vue'
+import WorkspaceShell from './components/WorkspaceShell.vue'
 import { useToast } from './composables/useToast'
 
 import { getCurrentUser, isAuthenticated, logout } from './services/auth'
@@ -237,6 +53,8 @@ import { setLoginCallback } from './router'
 
 const pinia = getActivePinia()
 const sessionId = ref(0)
+const drawer = ref(false)
+const compact = ref(localStorage.getItem('workbench_compact_nav') === '1')
 let activeSession = getAuthSession()
 const resetSession = () => {
   activeSession = getAuthSession()
@@ -244,6 +62,7 @@ const resetSession = () => {
   toasts.value = []
   clearData()
   clearSessionStores(pinia)
+  drawer.value = false
   sessionId.value++
   showNotifications.value = false
   notificationCount.value = 0
@@ -268,17 +87,6 @@ const notificationPanelRef = ref(null)
 setLoginCallback(() => {
   showLogin.value = true
 })
-
-const navigateTo = (path) => {
-  router.push(path)
-}
-
-const toggleTheme = () => {
-  const current = document.documentElement.getAttribute('data-theme')
-  const newTheme = current === 'dark' ? 'light' : 'dark'
-  document.documentElement.setAttribute('data-theme', newTheme)
-  localStorage.setItem('theme', newTheme)
-}
 
 const toggleNotifications = () => {
   if (!loggedIn.value) { showLogin.value = true; return }
@@ -345,6 +153,7 @@ const handleLoginSuccess = (user) => {
 }
 
 const currentDateStr = ref('')
+provide('workspaceDate', currentDateStr)
 
 const updateCurrentDate = () => {
   const now = new Date()
@@ -452,14 +261,3 @@ onUnmounted(() => {
   window.removeEventListener('auth:required', handleAuthRequired)
 })
 </script>
-
-<style>
-.fade-enter-active,
-.fade-leave-active {
-  transition: opacity 0.2s ease;
-}
-.fade-enter-from,
-.fade-leave-to {
-  opacity: 0;
-}
-</style>

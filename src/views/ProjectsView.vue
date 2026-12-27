@@ -2,14 +2,14 @@
   <div class="projects-page">
     <div class="page-header">
       <div class="page-header-left">
-        <h2>项目管理</h2>
+        <h2>项目管理 <span class="wb-count" v-if="!loading">{{ totalCount }}</span></h2>
       </div>
       <div class="page-header-right">
         <button class="btn-secondary" @click="showImportModal = true">
-          批量导入
+          <WorkspaceIcon name="upload" :size="16" />批量导入
         </button>
         <button class="btn-primary" @click="$router.push('/projects/new')">
-          新建项目
+          <WorkspaceIcon name="plus" :size="16" />新建项目
         </button>
       </div>
     </div>
@@ -19,7 +19,7 @@
         v-model="searchKeyword"
         type="text"
         class="search-input"
-        placeholder="搜索项目..."
+        placeholder="搜索项目..." aria-label="搜索项目" @keydown.esc="searchKeyword = ''"
       />
       <CustomSelect v-model="filterStatus">
         <option value="all">全部状态</option>
@@ -53,12 +53,12 @@
           <div class="project-header-left">
             <input
               type="checkbox"
-              class="card-checkbox"
+              class="card-checkbox" :aria-label="'选择 ' + project.name"
               :disabled="deleting"
               :checked="selectedIds.has(project.id)"
               @click.stop="toggleSelect(project)"
             />
-            <h3 class="project-name">{{ project.name }}</h3>
+            <h3 class="project-name"><RouterLink :to="'/projects/' + encodeURIComponent(project.id)" @click.stop>{{ project.name }}</RouterLink></h3>
           </div>
           <span class="status-badge" :class="getStatusClass(project.status)">
             {{ project.status }}
@@ -106,7 +106,9 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useProjectStore } from '../stores'
 import { useEntityList } from '../composables/useEntityList'
 import { parseOrgIds } from '../utils/dataHelpers'
@@ -130,6 +132,7 @@ const {
   currentPage, pageSize, totalCount, handlePageChange, handlePageSizeChange, selectedIds,
   isAllSelected, toggleSelect, toggleSelectAll, clearSelection, deleting, batchDelete
 } = useEntityList({
+  initialFilter: useRoute().query.status === '筹备中' ? '筹备中' : 'all',
   endpoint: '/api/projects/list', label: '项目', filterKey: 'status',
   remove: (ids, verify) => projectStore.deleteProjects(ids, { refresh: true, verify })
 })
@@ -159,9 +162,9 @@ const getOrgCount = (project) => {
 <style scoped>
 .projects-page {
   padding: 24px;
-  max-width: 900px;
+  max-width: 1460px;
   width: 100%;
-  margin: 0;
+  margin: 0 auto;
 }
 
 .page-header {
@@ -193,7 +196,7 @@ const getOrgCount = (project) => {
   border: 1px solid var(--border-color, #ddd);
   border-radius: 8px;
   font-size: 14px;
-  background: var(--bg-primary, #fff);
+  background: var(--surface);
   color: var(--text-primary, #333);
 }
 
@@ -214,6 +217,7 @@ const getOrgCount = (project) => {
 
 .project-list {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 350px), 1fr));
   gap: 16px;
 }
 
@@ -223,16 +227,19 @@ const getOrgCount = (project) => {
      本组件不覆盖的话，header/body/footer 三个子块会被排成一行并两端撑开
      （原意是纵向堆叠——三者都带 margin-bottom）。 */
   display: block;
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-  padding: 20px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  background: var(--surface);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  min-width: 0;
+  padding: 18px;
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: transform .18s var(--wb-ease), box-shadow .18s, border-color .18s;
 }
 
 .project-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-md);
+  border-color: var(--accent);
   transform: translateY(-2px);
 }
 

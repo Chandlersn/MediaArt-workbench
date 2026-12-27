@@ -47,6 +47,9 @@ def _read(owner, role, can_follow, history):
         'tasks': [r for r in rows if r['kind'] == 'task'],
         'followups': [r for r in rows if r['kind'] == 'followup'] if can_follow else [],
         'upcoming': _milestones(today) if has_permission(role, 'projects', 'view') else [],
+        'pendingDeliveries': data_store.db.fetchval(
+            "SELECT COUNT(*) FROM deliveries WHERE status='sent'")
+            if has_permission(role, 'projects', 'view') else None,
         'canImport': has_permission(role, 'players', 'edit'),
         'canUpload': has_permission(role, 'players', 'edit') and has_permission(role, 'resources', 'edit'),
         'canUndo': has_permission(role, 'players', 'edit') and has_permission(role, 'resources', 'delete'),

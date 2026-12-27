@@ -1,5 +1,5 @@
 .events {
-  --ev-bg: var(--bg-primary, #fff);
+  --ev-bg: var(--surface, #fff);
   --ev-tint: var(--bg-secondary,#f4f7fb);
   --ev-line: var(--border-color,#dce3ee);
   --ev-text: var(--text-primary,#162438);

@@ -43,10 +43,16 @@ function getBasePath() {
     return path.join(__dirname, '..');
 }
 
+function getWindowIcon() {
+    return path.join(getBasePath(), isDev ? 'public' : 'dist', 'images', 'mediaart.png');
+}
+
 function createLoadingWindow() {
+    const icon = require('electron').nativeImage.createFromPath(getWindowIcon());
     loadingWindow = new BrowserWindow({
-        width: 400,
-        height: 220,
+        width: 420,
+        height: 252,
+        icon,
         frame: false,
         transparent: true,
         resizable: false,
@@ -58,53 +64,26 @@ function createLoadingWindow() {
         }
     });
 
-    loadingWindow.loadURL(`data:text/html,
-        <html>
-        <head>
-            <meta charset="UTF-8">
-            <style>
-                body {
-                    margin: 0;
-                    padding: 0;
-                    display: flex;
-                    justify-content: center;
-                    align-items: center;
-                    height: 100vh;
-                    background: linear-gradient(135deg, #3b82f6 0%, #1e40af 100%);
-                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-                    border-radius: 12px;
-                }
-                .container {
-                    text-align: center;
-                    color: white;
-                }
-                .spinner {
-                    width: 36px;
-                    height: 36px;
-                    border: 3px solid rgba(255,255,255,0.3);
-                    border-top-color: white;
-                    border-radius: 50%;
-                    animation: spin 0.8s linear infinite;
-                    margin: 0 auto 16px;
-                }
-                @keyframes spin {
-                    to { transform: rotate(360deg); }
-                }
-                h2 { margin: 0 0 8px; font-weight: 600; font-size: 18px; }
-                p { margin: 0; opacity: 0.9; font-size: 13px; }
-                .status { margin-top: 12px; font-size: 11px; opacity: 0.7; }
-            </style>
-        </head>
-        <body>
-            <div class="container">
-                <div class="spinner"></div>
-                <h2>媒体艺术展览工作台</h2>
-                <p>正在启动服务...</p>
-                <p class="status" id="status">初始化中</p>
-            </div>
-        </body>
-        </html>
-    `);
+    const page = `<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8">
+        <style>
+            body { margin:0; display:grid; place-items:center; height:100vh; background:#151f38;
+                   font:14px "Segoe UI","Microsoft YaHei",sans-serif; border-radius:18px; color:#fff; }
+            main { text-align:center; }
+            h2 { font-weight:600; font-size:20px; margin:12px 0 16px; }
+            p { margin:13px 0 0; font-size:13px; color:#c4d2eb; }
+            .track { height:4px; border-radius:8px; width:224px; background:#334367; overflow:hidden; margin:auto; }
+            .track::after { content:""; display:block; width:45%; height:100%; border-radius:8px; background:#61e2d4;
+                            animation:progress 1.4s ease-in-out infinite alternate; }
+            @keyframes progress { to { transform:translateX(125%); } }
+            @media(prefers-reduced-motion:reduce) { .track::after { animation:none; width:100%; } }
+        </style></head>
+        <body><main>
+            <img width="68" height="68" alt="" src="${icon.toDataURL()}">
+            <h2>媒体艺术智能工作台</h2>
+            <div class="track"></div>
+            <p id="status">正在启动本地服务…</p>
+        </main></body></html>`;
+    loadingWindow.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
 
     loadingWindow.on('closed', () => {
         loadingWindow = null;
@@ -123,9 +102,10 @@ function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1400,
         height: 900,
-        minWidth: 1200,
-        minHeight: 700,
-        title: '媒体艺术展览工作台',
+        minWidth: 900,
+        minHeight: 620,
+        title: '媒体艺术智能工作台',
+        icon: getWindowIcon(),
         show: false,
         webPreferences: {
             nodeIntegration: false,      // 禁止渲染进程访问 Node.js
@@ -354,6 +334,7 @@ function stopPythonServer() {
 }
 
 app.on('ready', async () => {
+    if (process.platform === 'win32') app.setAppUserModelId('com.mediaart.workbench');
     createLoadingWindow();
 
     // 若后端已在运行（开发时手动启动），跳过 Python 启动

@@ -1,113 +1,85 @@
 <template>
   <div id="dashboard" class="dashboard-page">
-    <div class="page-header">
-      <div class="page-header-left">
-        <h2>概览</h2>
-        <p class="page-desc">项目与数据一览</p>
+    <header class="desk-banner">
+      <DashboardArt />
+      <div class="desk-intro">
+        <div class="desk-day"><WorkspaceIcon name="calendar" :size="16" />{{ today }}</div>
+        <h2>{{ authenticated ? '工作概览' : '媒体艺术智能工作台' }}</h2>
+        <div class="desk-actions" v-if="authenticated">
+          <RouterLink v-for="item in actions" :key="item.path" :to="item.path"
+            :class="item.icon === 'plus' ? 'btn-primary' : 'btn-secondary'">
+            <WorkspaceIcon :name="item.icon" :size="16" />{{ item.label }}
+          </RouterLink>
+        </div>
+        <p v-else>登录后查看项目、选手和待办数据。请点击右上角“登录”。</p>
       </div>
-    </div>
+    </header>
 
-    <p v-if="!authenticated" class="empty-state">登录后查看项目、选手和待办数据。请点击右上角“登录”。</p>
-    <template v-else>
-    <p v-if="failed" role="alert">
-      概览数据加载失败
-      <button class="btn-secondary btn-sm" @click="loadDashboardData">重试</button>
-    </p>
-    <div class="stats-grid" :aria-busy="!summary && !failed">
-      <div class="stat-card">
-        <div class="stat-icon">◈</div>
-        <div class="stat-info">
-          <div class="stat-value">{{ summary?.projectCount ?? '—' }}</div>
-          <div class="stat-label">项目总数</div>
-        </div>
+    <template v-if="authenticated">
+      <p v-if="failed" role="alert">
+        概览数据加载失败
+        <button class="btn-secondary btn-sm" @click="loadDashboardData">重试</button>
+      </p>
+      <div class="stats-grid" :aria-busy="!summary && !failed">
+        <RouterLink v-for="metric in metrics" :key="metric.key" class="desk-metric" :to="metric.path">
+          <span class="metric-icon"><WorkspaceIcon :name="metric.icon" :size="23" /></span>
+          <span>
+            <span class="metric-label">{{ metric.label }}</span>
+            <b class="stat-value">{{ summary?.[metric.key] ?? '—' }}</b>
+          </span>
+          <WorkspaceIcon class="metric-go" name="next" :size="15" />
+        </RouterLink>
       </div>
-      <div class="stat-card">
-        <div class="stat-icon">◇</div>
-        <div class="stat-info">
-          <div class="stat-value">{{ summary?.organizationCount ?? '—' }}</div>
-          <div class="stat-label">合作机构</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon">◉</div>
-        <div class="stat-info">
-          <div class="stat-value">{{ summary?.playerCount ?? '—' }}</div>
-          <div class="stat-label">人才资源</div>
-        </div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-icon">☑</div>
-        <div class="stat-info">
-          <div class="stat-value">{{ summary?.preparingCount ?? '—' }}</div>
-          <div class="stat-label">筹备中</div>
-        </div>
-      </div>
-    </div>
 
-    <DailyDesk v-if="authenticated" />
-
-    <div class="quick-actions">
-      <h3>快捷操作</h3>
-      <div class="action-buttons">
-        <button class="action-btn primary" @click="$router.push('/projects/new')">
-          新建项目
-        </button>
-        <button class="action-btn" @click="$router.push('/organizations/new')">
-          添加机构
-        </button>
-        <button class="action-btn" @click="$router.push('/players/new')">
-          添加选手
-        </button>
-        <button class="action-btn" @click="$router.push('/material-config')">
-          资料配置
-        </button>
-      </div>
-    </div>
-
-    <div v-if="summary?.recentProjects" class="recent-section">
-      <h3>最近项目</h3>
-      <div class="recent-list">
-        <div v-if="summary.recentProjects.length === 0" class="empty-state">
-          暂无项目
-        </div>
-        <div
-          v-for="project in summary.recentProjects"
-          :key="project.id"
-          class="recent-item"
-          @click="$router.push(`/projects/${project.id}`)"
-        >
-          <div class="recent-item-info">
-            <span class="recent-item-name">{{ project.name }}</span>
-            <span class="recent-item-meta">{{ project.type }} · {{ project.status }}</span>
-          </div>
-          <div class="recent-item-arrow">›</div>
-        </div>
-      </div>
-    </div>
+      <DailyDesk />
+      <section v-if="summary?.recentProjects" class="recent-section">
+        <header>
+          <h3>最近项目</h3>
+          <RouterLink to="/projects">全部项目 <WorkspaceIcon name="arrow" :size="16" /></RouterLink>
+        </header>
+        <p v-if="summary.recentProjects.length === 0">暂无项目。点击上方「新建项目」开始安排活动。</p>
+        <RouterLink v-for="project in summary.recentProjects" :key="project.id" class="desk-project"
+          :to="'/projects/' + encodeURIComponent(project.id)">
+          <WorkspaceIcon name="folder" />
+          <strong>{{ project.name }}</strong>
+          <span>{{ project.type }}</span>
+          <span class="project-state" :class="{ live: project.status === '进行中' }">{{ project.status || '未设置状态' }}</span>
+          <WorkspaceIcon name="next" :size="15" />
+        </RouterLink>
+      </section>
     </template>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, inject } from 'vue'
 import DailyDesk from '../components/DailyDesk.vue'
+import DashboardArt from '../components/DashboardArt.vue'
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { loadDashboard } from '../services/dashboard'
 import { isAuthenticated } from '../services/auth'
 
-// App 在登录状态变化时重新挂载当前页面，避免访客请求受保护的数据。
+const actions = [
+  { path: '/projects/new', icon: 'plus', label: '新建项目' },
+  { path: '/players/new', icon: 'team', label: '添加选手' },
+  { path: '/organizations/new', icon: 'building', label: '添加机构' },
+  { path: '/material-config', icon: 'sliders', label: '资料配置' }
+]
+const metrics = [
+  { path: '/projects', icon: 'folder', key: 'projectCount', label: '项目总数' },
+  { path: '/organizations', icon: 'building', key: 'organizationCount', label: '合作机构' },
+  { path: '/players', icon: 'team', key: 'playerCount', label: '选手总数' },
+  { path: '/projects?status=筹备中', icon: 'clock', key: 'preparingCount', label: '筹备中' }
+]
 const authenticated = isAuthenticated()
-
 const summary = ref(null)
 const failed = ref(false)
-
-const loadDashboardData = async () => {
+const today = inject('workspaceDate')
+async function loadDashboardData() {
   if (!authenticated) return
   failed.value = false
-  try {
-    summary.value = await loadDashboard()
-  } catch {
-    failed.value = true
-  }
+  try { summary.value = await loadDashboard() }
+  catch { failed.value = true }
 }
 
 onMounted(loadDashboardData)
@@ -115,182 +87,69 @@ onMounted(loadDashboardData)
 
 <style scoped>
 .dashboard-page {
-  padding: 24px;
-  max-width: 1400px;
-  margin: 0 auto;
+  max-width:1460px; margin:auto; padding:22px 24px 36px; font-size:14px;
+  --desk-gap:18px;
 }
-
+.dashboard-page a { text-decoration:none; }
+.desk-banner,.recent-section,.desk-metric { border:1px solid var(--border); border-radius:16px; background:var(--surface); }
+.desk-banner {
+  position:relative; overflow:hidden; padding:22px 28px 24px; isolation:isolate;
+  background:linear-gradient(107deg,#edf2ff 0%,#e6f1ff 59%,#dce6ff 100%);
+  border-color:#d9e4fa;
+}
+[data-theme="dark"] .desk-banner { background:linear-gradient(118deg,#1a2a4a,#243769 75%,#283967); border-color:#304671; }
+.desk-intro { position:relative; }
+.desk-day,.desk-actions,.recent-section header,.desk-project,.recent-section header a { display:flex; align-items:center; gap:10px; }
+.desk-day { font-weight:500; font-size:13px; color:var(--text-secondary); gap:7px; }
+.desk-intro h2 { font-size:28px; line-height:1.35; margin:6px 0 16px; letter-spacing:.01em; }
+.desk-actions { flex-wrap:wrap; }
+.desk-actions a { height:37px; padding:0 15px; font-weight:500; gap:7px; }
 .stats-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 20px;
-  margin-bottom: 32px;
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--desk-gap);
+  margin:var(--desk-gap) 0;
 }
-
-@media (max-width: 1024px) {
-  .stats-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
+.desk-metric {
+  display:flex; gap:15px; align-items:center; padding:16px 20px; min-height:94px;
+  color:var(--text-primary); --metric:#365ad4; box-shadow:var(--shadow-sm);
+  transition:transform .2s var(--wb-ease),box-shadow .2s,border-color .2s;
 }
-
-@media (max-width: 600px) {
-  .stats-grid {
-    grid-template-columns: 1fr;
-  }
+.desk-metric:nth-child(2) { --metric:#128775; }
+.desk-metric:nth-child(3) { --metric:#7855c6; }
+.desk-metric:nth-child(4) { --metric:#c27012; }
+.metric-icon {
+  display:grid; place-items:center; flex-shrink:0; width:46px; height:46px; border-radius:14px;
+  color:var(--metric); background:color-mix(in srgb,var(--metric) 10%,var(--surface));
 }
-
-.stat-card {
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-  padding: 20px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-  transition: transform 0.2s, box-shadow 0.2s;
+[data-theme="dark"] .metric-icon { color:color-mix(in srgb,var(--metric) 44%,white); background:color-mix(in srgb,var(--metric) 20%,var(--surface)); }
+.stat-value { display:block; font-size:26px; font-weight:650; line-height:1.25; font-variant-numeric:tabular-nums; margin-top:3px; }
+.metric-label,.recent-section p { color:var(--text-secondary); font-size:13px; }
+.metric-go { margin-left:auto; color:var(--text-tertiary); transition:transform .2s; }
+.desk-metric:hover { border-color:color-mix(in srgb,var(--metric) 38%,var(--border)); transform:translateY(-2px); box-shadow:var(--shadow-md); }
+.desk-metric:hover .metric-go { transform:translateX(2px); color:var(--accent); }
+.desk-metric:active { transform:none; }
+.recent-section { padding:18px 22px 10px; box-shadow:var(--shadow-sm); }
+.recent-section header { justify-content:space-between; margin-bottom:10px; }
+.recent-section h3 { font-size:17px; margin:0; }
+.recent-section header a { font-size:13px; color:var(--accent); gap:5px; }
+.desk-project { border-top:1px solid var(--border); padding:13px 4px; gap:14px; color:var(--text-secondary); font-size:13px; }
+.desk-project strong { flex:1; font-weight:500; color:var(--text-primary); font-size:14px; overflow-wrap:anywhere; }
+.desk-project:hover strong,.desk-project svg:first-child { color:var(--accent); }
+.project-state { color:var(--accent); background:var(--accent-light); border-radius:6px; padding:3px 10px; }
+.project-state.live { color:var(--success); background:var(--success-light); }
+@media(max-width:1140px) {
+  .dashboard-page { --desk-gap:12px; }
+  .desk-metric { padding:14px; gap:10px; }
+  .metric-icon { width:38px; height:38px; }
+  .desk-actions a { padding:0 10px; }
 }
-
-.stat-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+@media(max-width:780px) {
+  .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .desk-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .desk-banner { padding:18px; }
+  .desk-intro h2 { font-size:23px; }
+  .desk-day { font-size:12px; }
+  .desk-metric { min-height:75px; padding:10px; }
+  .stat-value { font-size:21px; }
+  .metric-go,.desk-project span:not(.project-state) { display:none; }
 }
-
-.stat-icon {
-  font-size: 24px;
-  color: var(--accent);
-}
-
-.stat-info {
-  flex: 1;
-}
-
-.stat-value {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary, #333);
-  line-height: 1.2;
-}
-
-.stat-label {
-  font-size: 14px;
-  color: var(--text-secondary, #666);
-  margin-top: 4px;
-}
-
-.section-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-color, #eee);
-}
-
-.quick-actions {
-  margin-bottom: 32px;
-}
-
-.quick-actions h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary, #333);
-  margin: 0 0 16px;
-}
-
-.action-buttons {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.action-btn {
-  padding: 10px 20px;
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 8px;
-  background: var(--bg-primary, #fff);
-  color: var(--text-primary, #333);
-  font-size: 14px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.action-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.action-btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
-}
-
-.action-btn.primary:hover {
-  background: #40a9ff;
-  border-color: #40a9ff;
-  color: #fff;
-}
-
-.recent-section h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary, #333);
-  margin: 0 0 16px;
-}
-
-.recent-list {
-  background: var(--bg-primary);
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.recent-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-light);
-  cursor: pointer;
-  transition: background 0.2s;
-}
-
-.recent-item:last-child {
-  border-bottom: none;
-}
-
-.recent-item:hover {
-  background: var(--bg-hover, #f5f5f5);
-}
-
-.recent-item-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.recent-item-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary, #333);
-}
-
-.recent-item-meta {
-  font-size: 12px;
-  color: var(--text-secondary, #999);
-}
-
-.recent-item-arrow {
-  font-size: 20px;
-  color: var(--text-secondary, #ccc);
-}
-
-.empty-state {
-  padding: 40px;
-  text-align: center;
-  color: var(--text-secondary, #999);
-  font-size: 14px;
-}
-
-[data-theme="dark"] .action-btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 </style>

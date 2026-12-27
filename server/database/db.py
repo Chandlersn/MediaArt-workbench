@@ -28,7 +28,7 @@ _local = threading.local()
 # HTTP routes and backup restoration share this definition. Authentication and
 # permissions remain the responsibility of the caller.
 WRITABLE_SECTIONS = frozenset({
-    'eventRuns', 'eventEntries', 'workItems', 'projects', 'organizations', 'players', 'finances', 'users', 'config',
+    'eventRuns', 'eventEntries', 'workItems', 'deliveries', 'projects', 'organizations', 'players', 'finances', 'users', 'config',
     'materialTypes', 'knowledge', 'notifications', 'templates', 'auditLogs',
     'checklistState', 'checklists', 'certificates', 'certSettings',
     'printTemplates', 'projectChecklists', 'archiveConfig', 'archiveMappings',
@@ -369,6 +369,19 @@ class EventEntryModel(Model):
     table_name = 'event_entries'
 
 
+class DeliveryModel(Model):
+    table_name = 'deliveries'
+
+    def _deserialize(self, data):
+        # 姓名、单号等即使看似 JSON，也应作为文本原样返回。
+        return {**data, 'manifest': json.loads(data['manifest'])}
+
+    def for_session(self, session):
+        rows = self.db.fetchall('SELECT * FROM deliveries WHERE session_id=? ORDER BY sent_at DESC, rowid DESC',
+                                (session,))
+        return [self._deserialize(self._convert_from_db(row)) for row in rows]
+
+
 class WorkItemModel(Model):
     table_name = 'work_items'
     primary_key = 'id'
@@ -463,6 +476,7 @@ class DataStore:
         self.event_runs = EventRunModel(self.db)
         self.event_entries = EventEntryModel(self.db)
         self.work_items = WorkItemModel(self.db)
+        self.deliveries = DeliveryModel(self.db)
         self.organizations = OrganizationModel(self.db)
         self.players = PlayerModel(self.db)
         self.finances = FinanceModel(self.db)
@@ -664,6 +678,7 @@ class DataStore:
             'eventRuns': self.event_runs.get_all,
             'eventEntries': self.event_entries.get_all,
             'workItems': self.work_items.get_all,
+            'deliveries': self.deliveries.get_all,
             'organizations': lambda: self.organizations.get_all(order_by='created_at DESC'),
             'players': lambda: self.players.get_all(order_by='created_at DESC'),
             'finances': lambda: self.finances.get_all(order_by='date DESC'),
@@ -718,7 +733,7 @@ class DataStore:
             raise ValueError('保存数据必须是对象')
         json.dumps(data, allow_nan=False)
         list_sections = {
-            'eventRuns', 'eventEntries', 'workItems', 'projects', 'organizations', 'players', 'finances', 'users',
+            'eventRuns', 'eventEntries', 'workItems', 'deliveries', 'projects', 'organizations', 'players', 'finances', 'users',
             'materialTypes', 'notifications', 'auditLogs', 'checklists',
             'certificates', 'printTemplates',
         }
@@ -868,6 +883,7 @@ class DataStore:
                     ('eventRuns', self._save_event_runs, 'eventRuns', 'event_runs'),
                     ('eventEntries', self._save_event_entries, 'eventEntries', 'event_entries'),
                     ('workItems', self._save_work_items, 'workItems', 'work_items'),
+                    ('deliveries', self._save_deliveries, 'deliveries', 'deliveries'),
                     ('projects', self._save_projects, 'projects', 'projects'),
                     ('organizations', self._save_organizations, 'organizations', 'organizations'),
                     ('users', self._save_users, 'users', None),
@@ -894,6 +910,9 @@ class DataStore:
                     payload = data[key]
                     if clear_table and not payload and not data.get('_snapshot') and '_revisions' not in data:
                         continue
+                    if key == 'deliveries':
+                        # 含项目等数据的整库恢复期间，外键级联临时关闭。
+                        conn.execute('DELETE FROM delivery_claims')
                     if clear_table:
                         conn.execute(f"DELETE FROM {clear_table}")
                     if save_fn(payload, conn) is False:
@@ -957,6 +976,22 @@ class DataStore:
 
     def _save_event_entries(self, rows, conn):
         self._insert_rows(self.event_entries, rows, conn)
+
+    def _save_deliveries(self, rows, conn):
+        self._insert_rows(self.deliveries, rows, conn)
+        for row in rows:
+            manifest = row.get('manifest')
+            if not isinstance(manifest, list) or not manifest:
+                raise ValueError('交付单缺少清单')
+            numbers = set()
+            for item in manifest:
+                number = item.get('certNumber') if isinstance(item, dict) else None
+                if not isinstance(number, str) or not number or number in numbers:
+                    raise ValueError('无效或重复的交付证书编号')
+                numbers.add(number)
+            if row['status'] != 'cancelled':
+                conn.executemany('INSERT INTO delivery_claims(session_id,cert_number,delivery_id) VALUES (?,?,?)',
+                                 ((row['sessionId'], number, row['id']) for number in numbers))
 
     def _save_work_items(self, rows, conn):
         self._insert_rows(self.work_items, rows, conn)

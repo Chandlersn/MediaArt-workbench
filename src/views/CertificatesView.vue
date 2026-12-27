@@ -11,6 +11,8 @@
     <div class="page-header">
       <h2>证书管理</h2>
       <div class="header-actions">
+        <button class="btn-secondary" :disabled="!!quickDraft || saving"
+          @click="router.push({ path: '/delivery', query: { sessionId: activeSessionId || undefined } })"><WorkspaceIcon name="parcel" :size="16" />证书交付</button>
         <CertificateActions :selected="selectedCount" :filtered="filtered.length" :total="visibleCertificates.length"
           :disabled="!!quickDraft || saving" :print-busy="openingPrint || printing"
           @sync="toggleSync" @import="triggerFile" @rules="showRules = !showRules"
@@ -505,6 +507,7 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, shallowRef, computed, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useToast } from '../composables/useToast'
@@ -1417,7 +1420,7 @@ watch(() => route.query, () => applyRouteQuery())
 .warn-text { font-size: 12px; color: var(--text-secondary); }
 
 .stat-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
-.stat-card { background: var(--bg-secondary); border-radius: 12px; padding: 16px; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; text-align: center; box-shadow: var(--shadow-sm); }
 .stat-card .num { display: block; font-size: 26px; font-weight: 700; color: var(--text-primary); }
 .stat-card .lbl { font-size: 13px; color: var(--text-secondary); }
 
@@ -1426,11 +1429,16 @@ watch(() => route.query, () => applyRouteQuery())
 .ctx-label { font-size: 13px; font-weight: 600; color: var(--cinnabar, #b0392b); }
 
 .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
-.chart-card { background: var(--bg-secondary); border-radius: 12px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.chart-card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: var(--shadow-sm); }
+@media (max-width: 820px) {
+  .charts { grid-template-columns: minmax(0,1fr); }
+  .stat-cards { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
+  .stat-card { gap: 8px; padding: 10px; flex-wrap: wrap; }
+}
 .chart-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text-primary); }
 .chart-card canvas { max-height: 280px; }
 
-.cert-table-wrap { background: var(--bg-secondary); border-radius: 12px; padding: 8px 16px 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); overflow-x: auto; }
+.cert-table-wrap { background: var(--surface); border-radius: 12px; padding: 8px 16px 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); overflow-x: auto; }
 .cert-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cert-table th, .cert-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
 .cert-table th { color: var(--text-secondary); font-weight: 600; }

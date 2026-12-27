@@ -1,9 +1,10 @@
 <template>
   <Teleport to="body">
     <div v-for="dialog in dialogs" :key="dialog.id" class="confirm-dialog-overlay" @click.self="dialog.onCancel && dialog.onCancel()">
-      <div class="confirm-dialog" :class="`confirm-dialog-${dialog.type}`">
+      <div v-dialog-focus role="dialog" aria-modal="true" :aria-label="dialog.title" @keydown.tab="trapDialogTab"
+        @keydown.esc.stop="dialog.onCancel()" class="confirm-dialog" :class="`confirm-dialog-${dialog.type}`">
         <div class="confirm-dialog-header">
-          <span class="confirm-dialog-icon">{{ getIcon(dialog.type) }}</span>
+          <span class="confirm-dialog-icon"><WorkspaceIcon :name="getIcon(dialog.type)" :size="19" /></span>
           <h3 class="confirm-dialog-title">{{ dialog.title }}</h3>
         </div>
         <div class="confirm-dialog-body">
@@ -13,7 +14,6 @@
             v-model="dialog.inputValue"
             class="confirm-dialog-input"
             :placeholder="dialog.inputPlaceholder"
-            :ref="el => { if (el) el.focus() }"
             @keyup.enter="dialog.onConfirm"
           />
         </div>
@@ -39,17 +39,14 @@
 </template>
 
 <script setup>
+import { vDialogFocus, trapDialogTab } from '../utils/dialogFocus.js'
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
 
 const { dialogs } = useConfirmDialog()
 
 const getIcon = (type) => {
-  const icons = {
-    warning: '⚠️',
-    danger: '❌',
-    info: 'ℹ️',
-    success: '✅'
-  }
+  const icons = { warning: 'help', danger: 'close', info: 'help', success: 'done' }
   return icons[type] || icons.info
 }
 </script>
@@ -69,6 +66,7 @@ const getIcon = (type) => {
 }
 
 .confirm-dialog {
+  animation:wb-rise .18s ease-out;
   background: var(--surface);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
@@ -86,7 +84,17 @@ const getIcon = (type) => {
 }
 
 .confirm-dialog-icon {
-  font-size: 24px;
+  display:grid;
+  place-items:center;
+  width:34px;
+  height:34px;
+  color:var(--accent);
+  background:var(--accent-light);
+  border-radius:50%;
+}
+.confirm-dialog-danger .confirm-dialog-icon,.confirm-dialog-warning .confirm-dialog-icon {
+  color:var(--danger);
+  background:var(--danger-light);
 }
 
 .confirm-dialog-title {
@@ -104,6 +112,7 @@ const getIcon = (type) => {
   margin: 0;
   font-size: 14px;
   color: var(--text-secondary);
+  overflow-wrap:anywhere;
   line-height: 1.6;
 }
 
@@ -138,7 +147,7 @@ const getIcon = (type) => {
 .btn-primary {
   padding: 10px 20px;
   background: var(--accent);
-  color: white;
+  color: var(--text-inverse);
   border: none;
   border-radius: var(--radius-md);
   font-size: 14px;
@@ -153,10 +162,12 @@ const getIcon = (type) => {
 
 .btn-primary.btn-danger {
   background: var(--danger);
+  color: var(--text-inverse);
 }
 
 .btn-primary.btn-danger:hover {
   background: #dc2626;
+  color: white;
 }
 
 .btn-secondary {
