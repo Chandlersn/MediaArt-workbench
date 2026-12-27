@@ -20,7 +20,8 @@ test('现场评奖、手工补录、核对表、生成新批次、跳转证书�
   const sample = {
     projects: [{ id: projectId, name: '冬季艺术展演' }], organizations: [{ id: 'org', name: '青禾艺术' }],
     players: ['周林', '周林', '乔安', '方明'].map((name, i) => ({
-      ...scope, id: 'a' + i, name, orgId: 'org', category: '钢琴', level: '少年组'
+      ...scope, id: 'a' + i, name, orgId: 'org', category: '钢琴', level: '少年组',
+      customFields: i === 0 ? { workName: '晨曦', instructor: '夏老师', registrationScope: scope } : {}
     })),
     finances: [], eventEntries: [], eventRuns: [],
     certificates: [{ sessionId: 'preserved', certNumber: 'ZS-0008', playerName: '保留原记录', award: '已复核' }],
@@ -58,6 +59,9 @@ test('现场评奖、手工补录、核对表、生成新批次、跳转证书�
     await expect(rows.nth(1)).toContainText('拟发 金奖')
     await expect(rows.nth(2)).toContainText('拟发 银奖')
     await expect(rows.nth(3)).toContainText('缺席')
+    await expect(page.getByLabel('001 号作品名称')).toHaveValue('晨曦')
+    await expect(page.getByLabel('001 号指导老师')).toHaveValue('夏老师')
+    await expect(page.getByLabel('002 号作品名称')).toHaveValue('')
     await page.getByLabel('评奖方式').selectOption('score')
     await page.getByLabel('第 1 档分界').fill('96.25')
     await page.getByLabel('001 号作品名称').fill('晨光')
@@ -87,6 +91,7 @@ test('现场评奖、手工补录、核对表、生成新批次、跳转证书�
     expect(cert.workName).toBe('晨光')
     expect(cert.instructor).toBe('刘老师')
     expect(data.certificates.find(c => c.sessionId === 'preserved').award).toBe('已复核')
+    const handoff = await page.getByRole('link', { name: '核对批印坊名单' }).getAttribute('href')
     await page.getByText('补录 1 份作品名').click()
     await expect(page.locator('.session-chip.active')).toContainText('现场评奖')
     const missing = page.locator('.cert-table tbody tr')
@@ -100,6 +105,12 @@ test('现场评奖、手工补录、核对表、生成新批次、跳转证书�
     await rows.first().getByText('ZS-0009').click()
     await expect(page.locator('.cert-table tbody tr')).toHaveCount(1)
     await expect(page.locator('.cert-table tbody tr')).toContainText('晨光')
+    await page.goto(new URL(handoff, page.url()).href)
+    const dialog = page.getByRole('dialog', { name: '批印坊名单' })
+    await expect(dialog).toContainText('本次 2 份')
+    await expect(dialog).toContainText('晨光')
+    await expect(dialog).toContainText('刘老师')
+    await expect(dialog).not.toContainText('保留原记录')
     expect(errors).toEqual([])
   } finally {
     await send('/api/data/import', { data: Object.fromEntries(Object.keys(sample).map(key => [key, saved[key]])) })

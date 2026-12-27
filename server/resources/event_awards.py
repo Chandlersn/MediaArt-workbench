@@ -122,7 +122,7 @@ def _entries(conn, run):
     rows = [dict(row) for row in conn.execute("""
         SELECT e.*, p.id AS live_id, p.name AS live_name, p.stage AS live_stage, p.project_id AS project,
                COALESCE(p.org_id,'') AS live_org, COALESCE(p.category,'') AS live_category,
-               COALESCE(p.level,'') AS live_level
+               COALESCE(p.level,'') AS live_level, p.custom_fields AS registration
         FROM event_entries e LEFT JOIN players p ON e.player_id=p.id
         WHERE e.run_id=? ORDER BY e.position""", (run['id'],))]
     groups = defaultdict(list)
@@ -154,6 +154,27 @@ def _state(row, run):
     if row['attendance'] != 'present':
         return row['attendance']
     return 'unscored' if row['score'] is None else 'eligible'
+
+
+def _registration_defaults(row, run):
+    """Called only for eligible, unissued entries matched by player ID and project."""
+    if not row['registration']:
+        return {}
+    try:
+        fields = json.loads(row['registration'])
+    except (TypeError, ValueError):
+        return {}
+    if not isinstance(fields, dict):
+        return {}
+    scope = fields.get('registrationScope')
+    if scope is None:
+        # Older records have no saved origin. Never borrow data from a later round.
+        if row['live_stage'] != run['stage']:
+            return {}
+    elif scope != {'projectId': run['project_id'], 'stage': run['stage']}:
+        return {}
+    return {key: fields[key].strip() for key in ('workName', 'instructor')
+            if isinstance(fields.get(key), str) and len(fields[key].strip()) <= 200}
 
 
 def _suggest(row, policy):
@@ -194,7 +215,7 @@ def _preview(conn, run, data, settings):
                 'playerId': row['player_id'], 'orgId': row['org_id'], 'orgName': row['org_name'],
                 'group': row['group'], 'score': row['score'], 'rank': row['rank'],
                 'advancedTo': row['advanced_to'], 'suggested': suggestion, 'certNumber': '',
-                'workName': edit.get('workName', ''), 'instructor': edit.get('instructor', ''),
+                'workName': '', 'instructor': '',
                 'sessionId': '', 'review': False}
         if old or ambiguous:
             changed = state == 'changed'
@@ -208,6 +229,10 @@ def _preview(conn, run, data, settings):
                 item['review'] = (changed or not receipt or receipt != _receipt(item, award)
                                   or row['name'] != cert['player_name'])
         elif state == 'eligible':
+            defaults = _registration_defaults(row, run)
+            # An explicit empty string clears the imported value.
+            for field in ('workName', 'instructor'):
+                item[field] = edit.get(field, defaults.get(field, ''))
             state = 'ready' if award else 'skip'
             if award:
                 item['certNumber'] = next(numbers)

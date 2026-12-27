@@ -1,0 +1,140 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
+import bridge from '../../electron/printpress.cjs'
+
+const { transfer, validPayload } = bridge
+const fields = ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构']
+const batch = {
+  sessionId: 'winter', title: '冬季展演',
+  rows: [
+    ['0001', '江晓', '', '金奖', '初赛', '晨光,"雾"', '', '青禾'],
+    ['0002', '方可', ' ', '银奖', '初赛', '海岸\n剪影', '许老师', '青禾']
+  ]
+}
+
+// Record every request, including commands whose errors the bridge can recover from.
+function mockPress({ failAt, message = 'CLI', templates = [] } = {}) {
+  const calls = []
+  const datasets = []
+  const imports = []
+  const run = async args => {
+    calls.push(args)
+    const action = args.slice(0, 2).join(' ')
+    if (action === 'dataset import') {
+      imports.push({ file: args[2], csv: readFileSync(args[2], 'utf8') })
+    }
+    if (action === failAt) throw new Error(message)
+    switch (action) {
+      case 'dataset list': return datasets
+      case 'dataset import': {
+        const item = {
+          id: `ds_${datasets.length}`, name: args[4], source: { fileName: basename(args[2]) },
+          rows: batch.rows.map(row => Object.fromEntries(fields.map((label, i) => [label, row[i]])))
+        }
+        datasets.push(item)
+        return item
+      }
+      case 'dataset get': return datasets.find(d => d.id === args[2])
+      case 'dataset set-column-print': return {}
+      case 'template list': return templates
+      case 'template match': return { ok: args[2] === 'tpl_good' }
+      default: throw new Error(`Unexpected command ${action}`)
+    }
+  }
+  return { run, calls, datasets, imports }
+}
+
+describe('批印坊本地交接', () => {
+  it('保留编号、双引号和换行，核对后仅启用有内容的列，离开时清理临时目录', async () => {
+    const { run, imports, calls } = mockPress()
+    const result = await transfer(batch, run)
+    assert.equal(result.state, 'imported')
+    assert.match(result.name, /冬季展演 · 2份/)
+    const [{ file, csv }] = imports
+    assert.equal(csv, '\uFEFF"证书编号","姓名","组别","奖项","赛段","作品名称","指导老师","选送机构"\r\n' +
+      '"0001","江晓","","金奖","初赛","晨光,""雾""","","青禾"\r\n' +
+      '"0002","方可"," ","银奖","初赛","海岸\n剪影","许老师","青禾"\r\n')
+    assert.equal(existsSync(dirname(file)), false)
+    assert.deepEqual(calls, [
+      ['dataset', 'list'], ['dataset', 'import', file, '--name', result.name, '--allow-write'],
+      ['dataset', 'get', 'ds_0'],
+      ...fields.filter(f => f !== '组别').map(f => ['dataset', 'set-column-print', 'ds_0', f, 'on', '--allow-write']),
+      ['template', 'list']
+    ])
+  })
+
+  it('同批复用保留已改名称和列设置，模板仅只读匹配兼容字段', async () => {
+    const { run, datasets, calls } = mockPress({ templates: [
+      { id: 'tpl_photo', fieldCount: 8, photoCount: 1, bundleFields: fields },
+      { id: 'tpl_unknown', fieldCount: 9, bundleFields: [...fields, '电话'] },
+      { id: 'tpl_good', name: '横版', fieldCount: 2, bundleFields: ['姓名', '奖项'] },
+      { id: 'tpl_other', fieldCount: 8, bundleFields: fields }
+    ] })
+    await transfer(batch, run)
+    datasets[0].name = '已校对'
+    calls.length = 0
+    assert.deepEqual(await transfer(batch, run), { state: 'reused', name: '已校对', template: '横版' })
+    assert.deepEqual(calls, [
+      ['dataset', 'list'], ['dataset', 'get', 'ds_0'], ['template', 'list'],
+      ['template', 'match', 'tpl_other', 'ds_0'], ['template', 'match', 'tpl_good', 'ds_0']
+    ])
+    assert.equal((await transfer({ ...batch, sessionId: 'spring' }, run)).state, 'imported')
+    assert.equal(datasets.length, 2)
+  })
+
+  it('本地数据已更改或存在多个同源名单时停止，不覆盖也不追加', async () => {
+    const { run, datasets, calls } = mockPress()
+    await transfer(batch, run)
+    datasets[0].rows[1].作品名称 = '已修订'
+    calls.length = 0
+    assert.equal((await transfer(batch, run)).state, 'conflict')
+    assert.deepEqual(calls, [['dataset', 'list'], ['dataset', 'get', 'ds_0']])
+    datasets.push({ ...datasets[0], id: 'ds_copy' })
+    calls.length = 0
+    assert.equal((await transfer(batch, run)).state, 'conflict')
+    assert.deepEqual(calls, [['dataset', 'list']])
+  })
+
+  it('导入成功后启用列中断，再交接时不重复导入或改写列设置', async () => {
+    const { run, calls, imports } = mockPress({ failAt: 'dataset set-column-print', message: 'BUSY' })
+    assert.equal((await transfer(batch, run)).state, 'partial')
+    calls.length = 0
+    assert.equal((await transfer(batch, run)).state, 'reused')
+    assert.equal(imports.length, 1)
+    assert.deepEqual(calls, [['dataset', 'list'], ['dataset', 'get', 'ds_0'], ['template', 'list']])
+  })
+
+  it('资料库占用、读取异常和写入状态不明分开处理，导入异常也清理文件', async () => {
+    for (const [failAt, message, state] of [
+      ['dataset list', 'BUSY', 'busy'], ['dataset list', 'CLI', 'failed'],
+      ['dataset import', 'BUSY', 'busy'], ['dataset import', 'CLI', 'check'],
+      ['dataset get', 'CLI', 'partial'], ['dataset set-column-print', 'BUSY', 'partial'],
+      ['template list', 'CLI', 'imported']
+    ]) {
+      const { run, calls, imports } = mockPress({ failAt, message })
+      assert.equal((await transfer(batch, run)).state, state, failAt)
+      assert.equal(calls.at(-1).slice(0, 2).join(' '), failAt)
+      assert.equal(imports.length, failAt === 'dataset list' ? 0 : 1)
+      if (imports.length) assert.equal(existsSync(dirname(imports[0].file)), false)
+    }
+  })
+
+  it('无效、重号、退赛及超限名单在任何命令执行前拒绝', async () => {
+    const { run, calls } = mockPress()
+    const [row] = batch.rows
+    const long = '文'.repeat(32767)
+    const large = Array.from({ length: 130 }, (_, i) => [String(i), '人', '', '', '', long, '', ''])
+    const invalidRows = [
+      [], [null], [row, row], [row.slice(1)], [[...row, '电话']], [Array(8)],
+      [row.with(0, ' ')], [row.with(1, '')], [row.with(3, '已退赛')], [row.with(5, 42)],
+      [row.with(5, '含\0字符')], [row.with(5, `${long}数`)], Array(10001).fill(row), large
+    ]
+    assert.equal(validPayload(batch), true)
+    for (const data of [null, { ...batch, title: 1 }, { ...batch, sessionId: ' ' },
+      ...invalidRows.map(rows => ({ ...batch, rows }))]) {
+      assert.equal(validPayload(data), false)
+      assert.deepEqual(await transfer(data, run), { state: 'invalid' })
+    }
+    assert.deepEqual(calls, [])
+  })
+})

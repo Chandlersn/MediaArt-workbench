@@ -23,7 +23,8 @@
           </select>
         </label>
         <span v-if="run" class="ev-right ev-location">{{ run.startsAt.replace('T', ' ') }} · {{ run.venue }}</span>
-        <RouterLink v-else class="ev-right" to="/intake">合并报名表</RouterLink>
+        <RouterLink v-if="!loading && (project ? !project.removed : !route.query.project) && (!run || editable)"
+          :class="{ 'ev-right': !run }" :to="intakeTarget">合并报名表</RouterLink>
       </div>
       <div v-if="run" class="ev-metrics">
         <div><small>出场人数</small><b>{{ rows.length }}</b></div>
@@ -37,9 +38,9 @@
     </section>
     <p v-if="problem" class="ev-warn" role="alert">{{ problem }}</p>
     <p v-if="loading" role="status">正在核对本场名单…</p>
-    <div v-else-if="overview && !stage" class="ev-box">
+    <div v-else-if="overview && !stage && !problem" class="ev-box">
       <h3>当前项目还没有带赛段的选手</h3>
-      <p>先在 <RouterLink to="/projects">项目</RouterLink> 中建好活动，再到 <RouterLink to="/intake">报名与资料</RouterLink> 导入选手并指定项目和赛段。</p>
+      <p>先在 <RouterLink to="/projects">项目</RouterLink> 中建好活动，再到 <RouterLink :to="intakeTarget">报名与资料</RouterLink> 导入选手并指定项目和赛段。</p>
     </div>
     <template v-else-if="detail && project">
       <nav v-if="run" class="ev-tabs">
@@ -93,6 +94,14 @@ const busy = ref(false)
 const dirty = ref(false)
 const problem = ref('')
 const project = computed(() => overview.value?.projects.find(p => p.id === projectId.value))
+const intakeTarget = computed(() => ({
+  path: '/intake',
+  query: {
+    project: projectId.value || undefined,
+    stage: stage.value || (projectId.value === route.query.project ? route.query.stage : undefined),
+    org: route.query.org
+  }
+}))
 const run = computed(() => detail.value?.run)
 const editable = computed(() => detail.value?.canEdit && !project.value?.removed)
 const locked = computed(() => busy.value || loading.value)
@@ -150,13 +159,17 @@ async function load(preferred) {
     const menu = await get('/api/data/events')
     if (!current() || generation !== request) return
     overview.value = menu
-    const selected = menu.projects.find(p => p.id === (preferred ? projectId.value : route.query.project)) ||
+    const targetProject = (preferred && projectId.value) || route.query.project
+    const targetStage = (preferred && stage.value) || route.query.stage
+    const selected = targetProject ? menu.projects.find(p => p.id === targetProject) :
       menu.projects.find(p => p.stages.some(s => s.startsAt?.startsWith(menu.today))) ||
       menu.projects.find(p => p.stages.length) || menu.projects[0]
     projectId.value = selected?.id || ''
     const stages = selected?.stages || []
-    stage.value = (stages.find(s => s.name === (preferred ? stage.value : route.query.stage)) ||
+    stage.value = (targetStage ? stages.find(s => s.name === targetStage) :
       stages.find(s => s.startsAt?.startsWith(menu.today)) || stages.find(s => s.startsAt) || stages[0])?.name || ''
+    if (targetProject && !selected) problem.value = '指定项目已不可用，请重新选择项目。'
+    else if (targetStage && !stage.value) problem.value = '本项目暂无该赛段的名单，请重新选择赛段或合并报名表。'
     if (!stage.value) return
     const query = new URLSearchParams({ projectId: projectId.value, stage: stage.value })
     const data = await get('/api/data/events?' + query)

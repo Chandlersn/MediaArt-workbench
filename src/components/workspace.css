@@ -46,6 +46,18 @@
 .wb-brand h1 { color:#fff; font-size:16px; font-weight:600; letter-spacing:.01em; }
 .wb-brand .wb-control { color:#fff; margin-left:auto; }
 .wb-brand .wb-control:hover { background:#ffffff14; }
+.wb-nav-mode {
+  display:flex; flex-shrink:0; gap:3px; margin:12px 12px 0; padding:3px;
+  border-radius:10px; background:#0b152a; box-shadow:inset 0 0 0 1px #ffffff0e;
+}
+.wb-nav-mode button {
+  flex:1; padding:6px 0; border:0; border-radius:7px; background:transparent; cursor:pointer;
+  font:inherit; font-size:13px; font-weight:500; line-height:18px; color:#b3c4de; white-space:nowrap;
+  transition:background-color .18s,color .18s;
+}
+.wb-nav-mode button:hover { color:#fff; background:#ffffff10; }
+.wb-nav-mode button[aria-pressed=true] { background:#304464; color:#fff; font-weight:600; }
+.app-container .wb-nav-mode button:focus-visible { outline-color:#a5e9ff; outline-offset:0; }
 .wb-nav-scroll { overflow:auto; overscroll-behavior:contain; flex:1; padding:0 12px 14px; scrollbar-width:thin; scrollbar-color:#40506d transparent; }
 .wb-nav-scroll::-webkit-scrollbar { width:4px; }
 .wb-nav-scroll::-webkit-scrollbar-thumb { background:#425473; border-radius:8px; }
@@ -60,6 +72,11 @@
 .wb-nav-link:hover svg { color:#fff; transform:translateX(2px); }
 .wb-nav-link.active { color:#fff; background:#405fdb; box-shadow:inset 0 1px #ffffff24,0 4px 10px #09122b25; }
 .wb-nav-link.active svg { color:inherit; }
+.wb-step {
+  margin-left:auto; min-width:18px; text-align:center; border-radius:5px; background:#ffffff0e;
+  color:#aabfdb; font-size:11px; line-height:18px; font-variant-numeric:tabular-nums;
+}
+.wb-nav-link.active .wb-step { background:#ffffff25; color:#fff; }
 .wb-nav-link:focus-visible { outline:2px solid #abcaff; outline-offset:-2px; }
 .app-container .main-content {
   margin-left:var(--rail); margin-top:var(--bar); min-width:0; padding:6px;
@@ -102,6 +119,7 @@
 @keyframes wb-rise { from { opacity:0; transform:translateY(7px); } }
 @media (min-width:901px) {
   .app-container.wb-compact { --rail:70px; }
+  .wb-compact .wb-nav-mode { flex-direction:column; margin-inline:10px; }
   .wb-compact .wb-nav-link span,.wb-compact .wb-brand h1 { display:none; }
   .wb-compact .wb-nav-group h2 { height:1px; background:#ffffff20; margin:11px 6px; font-size:0; }
   .wb-compact .wb-nav-scroll { padding-inline:10px; }
@@ -123,6 +141,7 @@
   .sidebar { width:min(290px,90vw); transform:translateX(-102%); transition-property:transform; }
   .app-container .main-content,.app-header { transition:none; }
   .sidebar.wb-open { transform:none; }
+  .wb-nav-mode button { padding:10px 0; }
   .wb-nav-link { height:40px; }
   .wb-location,.wb-avatar,#currentUsername { display:none; }
   .app-header .user-info { padding-left:6px; margin-left:0; }

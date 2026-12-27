@@ -3,7 +3,9 @@
     <div class="page-header">
       <h2>选手 <span class="wb-count" v-if="!loading">{{ totalCount }}</span></h2>
       <div class="header-buttons">
-        <button class="btn-secondary" @click="$router.push('/intake')">合并报名表</button>
+        <button class="btn-secondary" @click="$router.push({ path: '/intake', query: {
+          project: route.query.project, org: route.query.org, stage: route.query.stage
+        } })">合并报名表</button>
         <button class="btn-secondary" @click="showImportModal = true">
           <WorkspaceIcon name="upload" :size="16" />批量导入
         </button>

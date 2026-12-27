@@ -14,6 +14,7 @@
         <button class="btn-secondary" :disabled="!!quickDraft || saving"
           @click="router.push({ path: '/delivery', query: { sessionId: activeSessionId || undefined } })"><WorkspaceIcon name="parcel" :size="16" />证书交付</button>
         <CertificateActions :selected="selectedCount" :filtered="filtered.length" :total="visibleCertificates.length"
+          :press-ready="pressReady" @handoff="handoff = true"
           :disabled="!!quickDraft || saving" :print-busy="openingPrint || printing"
           @sync="toggleSync" @import="triggerFile" @rules="showRules = !showRules"
           @templates="router.push('/templates')" @history="router.push('/print')" @print="openPrint"
@@ -22,6 +23,10 @@
         <input ref="fileInput" type="file" accept=".xlsx,.xls" style="display: none" @change="onFileChange" />
       </div>
     </div>
+
+    <PrintPressHandoff v-if="handoff" :key="activeSessionId" :session-id="activeSessionId"
+      :title="sessions.find(s => s.id === activeSessionId)?.name || '证书'"
+      :filtered="filtered" :selected="selectedList" :ready="pressReady" @close="handoff = false" />
 
     <!-- 字段完整度概览：空值在维护数据时就可见（只提示不拦截，补全后打印更完整） -->
     <div v-if="incompleteFields.length" class="completeness-bar">
@@ -519,6 +524,7 @@ import { usePlayerStore } from '../stores/player'
 import { useUserStore } from '../stores/user'
 import { useCertificatePrintPreflight } from '../composables/useCertificatePrintPreflight'
 import { useCertificateQuickEdit } from '../composables/useCertificateQuickEdit'
+import PrintPressHandoff from '../components/PrintPressHandoff.vue'
 import CertificateActions from '../components/CertificateActions.vue'
 import CertificatePrintPreview from '../components/CertificatePrintPreview.vue'
 import { linkCertificateRows, ROUND_ORDER } from '../utils/certificateLedger'
@@ -542,6 +548,13 @@ const certificates = computed(() => certStore.certificates)
 const visibleCertificates = computed(() => certStore.visibleCertificates)
 const sessions = computed(() => certStore.sessions)
 const activeSessionId = computed(() => certStore.activeSessionId)
+const handoff = ref(false)
+const pressReady = ref(false)
+const detectPrintPress = async () => {
+  try {
+    pressReady.value = !!(await window.electronAPI?.printPressStatus?.())?.available
+  } catch { pressReady.value = false }
+}
 const eventSource = computed(() => {
   const meta = certStore.certSettings?.sessionMeta?.[activeSessionId.value]
   return meta?.kind === 'event' ? meta : null
@@ -585,7 +598,8 @@ const ctxOrgName = ref('')
 const ctxProjectId = ref('')
 const ctxMissing = ref(false)
 
-const applyRouteQuery = () => {
+const applyRouteQuery = async () => {
+  if (route.path !== '/certificates') { handoff.value = false; return }
   const q = route.query || {}
   ctxOrgId.value = String(q.orgId || '')
   ctxOrgName.value = String(q.orgName || '')
@@ -596,9 +610,17 @@ const applyRouteQuery = () => {
   filterPacked.value = String(q.packed || '')
   keyword.value = String(q.certNumber || q.keyword || '')
   if (q.sessionId && certStore.loaded && q.sessionId !== activeSessionId.value) {
-    switchSession(String(q.sessionId))
+    await switchSession(String(q.sessionId))
   }
+  if (route.query !== q) return
   currentPage.value = 1
+  if (q.handoff === '1' && q.sessionId && certStore.loaded && q.sessionId === activeSessionId.value && !quickDraft.value) {
+    selectedKeys.value = new Set()
+    handoff.value = true
+    const query = { ...q }
+    delete query.handoff
+    router.replace({ path: '/certificates', query })
+  }
 }
 
 const clearContext = () => {
@@ -1373,11 +1395,12 @@ const loadLedger = async () => {
     return
   }
   syncRulesFromStore()
-  applyRouteQuery()
+  await applyRouteQuery()
   await Promise.all([loadFieldCatalog(), loadPrintIndex()])
 }
 let mounted = false
 onMounted(async () => {
+  detectPrintPress()
   await loadLedger()
   mounted = true
 })

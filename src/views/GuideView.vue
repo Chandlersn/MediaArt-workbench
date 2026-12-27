@@ -45,27 +45,30 @@
             <div class="step-item">
               <div class="step-num">1</div>
               <div class="step-label">创建项目</div>
-              <div class="step-detail">进入项目管理，点击新建</div>
+              <div class="step-detail">先建机构，再选「创建并导入报名」</div>
             </div>
             <div class="step-arrow">→</div>
             <div class="step-item">
               <div class="step-num">2</div>
-              <div class="step-label">添加机构</div>
-              <div class="step-detail">录入合作机构信息</div>
+              <div class="step-label">核对报名</div>
+              <div class="step-detail">核对重名、作品和老师，点击「去编排」</div>
             </div>
             <div class="step-arrow">→</div>
             <div class="step-item">
               <div class="step-num">3</div>
-              <div class="step-label">录入选手</div>
-              <div class="step-detail">手动添加或批量导入</div>
+              <div class="step-label">赛事现场</div>
+              <div class="step-detail">编排、签到、记分，再评奖制证</div>
             </div>
             <div class="step-arrow">→</div>
             <div class="step-item">
               <div class="step-num">4</div>
-              <div class="step-label">上传资料</div>
-              <div class="step-detail">按阶段上传选手资料</div>
+              <div class="step-label">打印与交付</div>
+              <div class="step-detail">核对批次，预览打印后打包签收</div>
             </div>
           </div>
+          <p>从侧栏「常用」按顺序办赛。切换到「全部」或按 Ctrl+K 可找回其他功能。</p>
+          <p>装有批印坊时，制证后点击「核对批印坊名单」，核实退赛和缺项后交接。在批印坊选模板、预览样张并打印。资料库占用时可下载 Excel 单表导入。</p>
+          <p>继续使用工作台模板时，在「证书管理」中勾选证书，点击「批量打印」。检测到批印坊后，内置打印入口移到「更多」。</p>
         </div>
       </template>
 
@@ -556,6 +559,12 @@ const modules = [
   font-weight: 600;
   color: var(--text-primary);
   margin: 0 0 20px;
+}
+
+.quick-start p {
+  margin: 14px 0 0;
+  line-height: 1.7;
+  color: var(--text-secondary);
 }
 
 .steps-row {

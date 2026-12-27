@@ -29,6 +29,76 @@ def request_awards(api, state, policy=RANK, *, issue=None, overrides=None, statu
     return api.json(AWARDS, 'POST', args, status=status)
 
 
+def _score_imported(api, scope, order):
+    roster = api.json(PATH, query=scope)
+    api.json(PATH, 'POST', {'action': 'plan', **scope, 'order': order, 'venue': '展厅',
+                            'groupMode': 'all', 'slotMinutes': 3, 'breakEvery': 0, 'breakMinutes': 0,
+                            'startsAt': '2026-12-27T10:00', 'rosterRevision': roster['rosterRevision']})
+    state = api.json(PATH, query=scope)
+    ids = [e['id'] for e in state['entries']]
+    update(api, state, 'attendance', ids=ids, attendance='present')
+    update(api, state, 'scores', changes=[{'id': key, 'score': 9600} for key in ids])
+    return state, ids
+
+
+def test_imported_works_follow_player_ids_and_manual_corrections_take_priority(workflow_api):
+    api = workflow_api
+    api.save(projects=[{'id': 'show', 'name': '展演'}])
+    payload = {'players': [
+        {'name': '同名', 'project_id': 'show', 'customFields': {
+            'workName': ' 晨光 ', 'instructor': '陈老师', 'private': '不应导入',
+            'registrationScope': {'projectId': 'other', 'stage': '其他'}}},
+        {'name': '同名', 'project_id': 'show', '作品名': '飞鸟', '指导教师': '周老师'},
+        {'name': '旧格式'},
+        {'name': '过长', 'project_id': 'show', 'workName': '曲' * 201},
+        {'name': '不存在', 'project_id': 'missing'},
+    ]}
+    headers = {'X-Import-Id': 'registration-awards'}
+    result = api.json('/api/import-players', 'POST', payload, headers=headers)
+    assert api.json('/api/import-players', 'POST', payload, headers=headers) == result
+    assert (result['imported'], result['failed']) == (3, 2)
+    assert result['importedScopes'] == [{**SCOPE, 'count': 2}, {'projectId': '', 'stage': '初赛', 'count': 1}]
+    players = api.snapshot()['players']
+    assert not next(p for p in players if p['name'] == '旧格式').get('customFields')
+    same = {p['customFields']['workName']: p for p in players if p['name'] == '同名'}
+    assert same['晨光']['customFields'] == {'workName': '晨光', 'instructor': '陈老师', 'registrationScope': SCOPE}
+    same['晨光']['customFields']['private'] = '不应出现在评奖中'
+    api.save(players=players)
+    state, ids = _score_imported(api, SCOPE, [same['飞鸟']['id'], same['晨光']['id']])
+    report = request_awards(api, state)
+    assert [(r['workName'], r['instructor']) for r in report['rows']] == [('飞鸟', '周老师'), ('晨光', '陈老师')]
+    assert '不应出现在评奖中' not in str(report) and 'customFields' not in str(report)
+    same['飞鸟']['customFields']['workName'] = '飞鸟第二版'
+    api.save(players=players)
+    request_awards(api, state, issue=report, status=409)
+    edits = {ids[0]: {'workName': '', 'instructor': '手工补录'}, ids[1]: {'instructor': ''}}
+    reviewed = request_awards(api, state, overrides=edits)
+    result = request_awards(api, state, overrides=edits, issue=reviewed)
+    assert (result['created'], result['missing']) == (2, 1)
+    saved = api.snapshot()['certificates']
+    issued = request_awards(api, state, overrides={ids[0]: {'workName': '不能改写'}})
+    assert [(r['workName'], r['instructor']) for r in issued['rows']] == [('', '手工补录'), ('晨光', '')]
+    assert saved == api.snapshot()['certificates']
+
+
+def test_registration_scope_does_not_follow_a_player_to_another_round_or_project(workflow_api):
+    api = workflow_api
+    api.save(projects=[{'id': 'show', 'name': '展演'}, {'id': 'second', 'name': '另一个项目'}])
+    api.json('/api/import-players', 'POST', {'players': [
+        {'name': '小林', 'project_id': 'show', '作品名称': '春天', '指导老师': '陈老师'}]})
+    player, = api.snapshot()['players']
+    initial, ids = _score_imported(api, SCOPE, [player['id']])
+    update(api, initial, 'advance', ids=ids, nextStage='决赛')
+    assert request_awards(api, initial)['rows'][0]['workName'] == '春天'
+    final, _ = _score_imported(api, {**SCOPE, 'stage': '决赛'}, [player['id']])
+    row, = request_awards(api, final)['rows']
+    assert row['state'] == 'ready' and not row['workName'] and not row['instructor']
+    api.save(players=[{**player, 'projectId': 'second'}])
+    other, _ = _score_imported(api, {**SCOPE, 'projectId': 'second'}, [player['id']])
+    row, = request_awards(api, other)['rows']
+    assert row['state'] == 'ready' and not row['workName'] and not row['instructor']
+
+
 def test_ties_adjustments_and_provenance(workflow_api):
     api = workflow_api
     state, ids = scored(api)

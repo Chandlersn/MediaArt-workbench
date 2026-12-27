@@ -11,9 +11,13 @@ const aliases = {
   org: '机构 机构名称 所属机构 培训机构 单位 所属单位 学校 学校名称 选送单位 报送机构 代表队 org',
   project: '项目 项目名称 所属项目 赛事 赛事名称 活动名称 project',
   stage: '阶段 赛段 赛程 参赛阶段 stage',
+  workName: '作品名称 作品名 workName',
+  instructor: '指导教师 指导老师 instructor',
   note: '备注 说明 note'
 }
 const clean = value => String(value ?? '').trim()
+// Count code points like the API, without expanding a whole oversized CSV cell.
+const exceedsAwardLimit = value => value.length > 400 || (value.length > 200 && [...value].length > 200)
 const normal = value => clean(value).normalize('NFKC').replace(/[\s*：:()【】]/gu, '').toLowerCase()
 const columns = new Map(Object.entries(aliases).flatMap(([field, words]) => words.split(' ').map(w => [normal(w), field])))
 
@@ -97,21 +101,34 @@ export function previewRegistration(entries, context, defaults = {}) {
   const seen = new Set(context.players.map(p => identity(p.name, p.orgId, p.projectId)))
   const cards = new Set(context.players.filter(p => p.idCard).map(p => identity(p.idCard, '', p.projectId)))
   return entries.map(({ values, source, sheet, base }, index) => {
-    const { org, project, ...player } = values
+    const { org, project, workName = '', instructor = '', ...player } = values
     const issues = []
     if (!player.name) issues.push('缺少姓名')
     else if (/[<>:"/\\|?*\p{Cc}]|\.\.|\.$/u.test(player.name)) issues.push('姓名包含归档不支持的字符')
+    player.project_id = project ? projects.get(normal(project)) : defaults.project || ''
+    const otherProject = Boolean(defaults.project && player.project_id && player.project_id !== defaults.project)
     const inferred = [...new Set([sheet, base].map(s => orgs.get(normal(s))).filter(v => v !== undefined))]
     if (org) player.org_id = orgs.get(normal(org))
     else if (inferred.length > 1 || inferred.includes(null)) issues.push('表名对应多个机构')
-    else player.org_id = inferred[0] || defaults.org || ''
-    player.project_id = project ? projects.get(normal(project)) : defaults.project || ''
+    else player.org_id = inferred[0] || (!otherProject && defaults.org) || ''
     if (org && !player.org_id) issues.push('机构不存在或重名 · ' + org)
     if (project && !player.project_id) issues.push('项目不存在或重名 · ' + project)
-    player.stage ||= defaults.stage || '初赛'
+    const review = otherProject && (!player.stage || Boolean(defaults.org && !player.org_id))
+    if (!player.stage && defaults.stage === '' && !otherProject) {
+      player.stage = ''
+      issues.push('请选择默认赛段')
+    } else player.stage ||= (!otherProject && defaults.stage) || '初赛'
     if (/[<>:"/\\|?*\p{Cc}]|\.\.|\.$/u.test(player.stage)) issues.push('赛段包含归档不支持的字符')
     if (phone(player.phone)) issues.push('电话格式有误')
     if (idCard(player.idCard)) issues.push('身份证无效，请使用文本格式')
+    if (workName || instructor) {
+      player.customFields = {}
+      if (workName) player.customFields.workName = workName
+      if (instructor) player.customFields.instructor = instructor
+      if (exceedsAwardLimit(workName) || exceedsAwardLimit(instructor)) {
+        issues.push('作品名称和指导老师各限 200 字')
+      }
+    }
     const key = identity(player.name, player.org_id, player.project_id)
     const card = player.idCard && identity(player.idCard, '', player.project_id)
     const duplicate = seen.has(key) || Boolean(card && cards.has(card))
@@ -119,6 +136,6 @@ export function previewRegistration(entries, context, defaults = {}) {
       seen.add(key)
       if (card) cards.add(card)
     }
-    return { index, source, player, error: issues.join('，'), duplicate, checked: !issues.length && !duplicate }
+    return { index, source, player, error: issues.join('，'), duplicate, review, checked: !issues.length && !duplicate && !review }
   })
 }

@@ -29,15 +29,17 @@ The application interface is in Simplified Chinese. This README and the [English
 | --- | --- | --- |
 | [Registration](docs/workflows.en.md#registration-and-files) | Merge Excel and CSV files, review duplicates and follow up on missing documents by organization. | Participant files, outstanding items and follow-up dates |
 | [Event day](docs/workflows.en.md#event-day) | Schedule performances, check performers in by number, paste scores and resolve ties at the cutoff. | Running orders, group rankings and advancement history |
-| [Awards and printing](docs/workflows.en.md#awards-and-printing) | Apply rank or score thresholds, check missing fields and print from templates. | Award review sheets, certificate batches and print history |
+| [Awards and printing](docs/workflows.en.md#awards-and-printing) | Assign awards, reuse registration details and print through PrintPress or Workbench. | Award review sheets, certificate batches and built-in print history |
 | [Delivery](docs/workflows.en.md#certificate-delivery) | Scan certificates by recipient, record pickup or shipping and confirm receipt manually. | A manifest for each handoff, including cancelled deliveries |
 | [Reporting](docs/workflows.en.md#project-dashboard) | Review progress by round, organization and batch. View project finances with the appropriate permissions. | A copyable summary and an Excel workbook |
+
+**New in 2.9 · PrintPress handoff.** Workbench manages registrations, awards, certificate numbers and delivery. The Windows desktop app can send a reviewed list to a local copy of PrintPress (批印坊). Reuse an existing list and template, then check a proof before printing. [Preview the handoff](docs/images/printpress.png) · [See which fields are shared](docs/workflows.en.md#printpress-handoff)
 
 ## Quick start
 
 ### Windows desktop
 
-If you have the Windows x64 installer, run `MediaArt-Workbench-2.8.0-win-x64.exe` and open the desktop shortcut. The installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations.
+If you have the Windows x64 installer, run `MediaArt-Workbench-2.9.0-win-x64.exe` and open the desktop shortcut. The installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations.
 
 On the first launch with an empty database, the app creates an `admin` account. Find its initial password in `%APPDATA%\MediaArt-workbench\workbench\data\initial_password.txt`. Change it after signing in and protect the password file.
 
@@ -64,10 +66,10 @@ Open [the local app](http://127.0.0.1:8080) and sign in as `admin` with the pass
 
 ## Try the sample
 
-1. Create a test project under **项目** and an organization under **机构**. Save the [sample CSV](docs/examples/registration.csv). It contains three fictional entries, two for 李青 and one for 陈云.
-2. Open **报名与资料 → 合并报名表**, select the CSV, then choose the project and organization you created as the defaults.
+1. Add an organization under **机构**, then select it when creating a test project under **项目**. Save the [sample CSV](docs/examples/registration.csv). It contains three fictional entries, two for 李青 and one for 陈云.
+2. Select **创建并导入报名** and choose the CSV. Check the project and organization carried over from the form, along with the work titles and instructors in the file.
 3. With an empty roster, the preview shows **已选 2 / 3 人**. The second entry for 李青 is marked **疑似重复** and left unchecked for review. Previewing the file leaves the roster unchanged.
-4. Select **导入所选 2 人** to import the two checked entries. Open **项目看板** and select the test project. You should see two registrations and two performers awaiting a slot. Select **出场编排** to schedule the preliminary round.
+4. Select **导入所选 2 人** to import the two checked entries. Choose **去编排** to schedule the preliminary round. Before you assign slots, the project dashboard (**项目看板**) shows two registrations and two participants awaiting a slot.
 
 [Registration preview](docs/images/registration.png) · [Certificate packing](docs/images/delivery.png) · [Full event guide](docs/workflows.en.md)
 

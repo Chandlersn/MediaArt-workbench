@@ -9,6 +9,60 @@ const context = {
 }
 
 describe('智能报名表', () => {
+  it('keeps project defaults local while respecting explicit rows and inferred organizations', () => {
+    const both = { ...context, projects: [...context.projects, { id: 'p2', name: '夏季赛' }] }
+    const data = readSheet([['姓名', '项目', '机构', '赛段'],
+      ['甲'], ['乙', '展演'], ['丙', '夏季赛'], ['丁', '夏季赛', '青禾', '省赛'],
+      ['戊', '夏季赛', '', '复赛']], '名单.csv')
+    const defaults = { org: 'o1', stage: '决赛' }
+    const scoped = previewRegistration(data.rows, both, { ...defaults, project: 'p' })
+    assert.deepEqual(scoped.map(r => [r.player.project_id, r.player.org_id, r.player.stage, r.review, r.checked]), [
+      ['p', 'o1', '决赛', false, true], ['p', 'o1', '决赛', false, true],
+      ['p2', '', '初赛', true, false], ['p2', 'o2', '省赛', false, true], ['p2', '', '复赛', true, false]
+    ])
+    assert.ok(scoped.every(r => !r.error))
+    const [inferred] = previewRegistration([{ ...data.rows[4], sheet: '青禾' }], both, { ...defaults, project: 'p' })
+    assert.equal(inferred.player.org_id, 'o2')
+    assert.equal(inferred.checked, true)
+    const mixed = previewRegistration(data.rows, both, defaults)
+    assert.ok(mixed.every(r => !r.review && r.checked))
+    assert.equal(mixed[2].player.org_id, 'o1')
+    assert.equal(mixed[2].player.stage, '决赛')
+  })
+
+  it('requires a replacement for an unavailable round only on rows that need it', () => {
+    const data = readSheet([['姓名', '赛段'], ['甲'], ['乙', '省赛']], '名单.csv')
+    const [blank, explicit] = previewRegistration(data.rows, context, { project: 'p', stage: '' })
+    assert.equal(blank.player.stage, '')
+    assert.match(blank.error, /请选择默认赛段/)
+    assert.equal(blank.checked, false)
+    assert.equal(explicit.player.stage, '省赛')
+    assert.equal(explicit.checked, true)
+  })
+
+  it('recognizes both work and instructor headers and keeps old registrations unchanged', () => {
+    for (const headers of [['作品名称', '指导老师'], ['作品名', '指导教师']]) {
+      const data = readSheet([['姓名', ...headers], ['张一', ' 晨光 ', ' 陈老师 '],
+        ['张二', '', '陆老师'], ['张三', '', '']], '报名.xlsx')
+      assert.deepEqual(data.ignored, [])
+      const rows = previewRegistration(data.rows, context)
+      assert.deepEqual(rows[0].player.customFields, { workName: '晨光', instructor: '陈老师' })
+      assert.deepEqual(rows[1].player.customFields, { instructor: '陆老师' })
+      const legacy = readSheet([['姓名'], ['张三']], '旧表.csv')
+      assert.deepEqual(rows[2].player, previewRegistration(legacy.rows, context)[0].player)
+      assert.ok(!('customFields' in rows[2].player))
+    }
+  })
+
+  it('rejects ambiguous or overlong certificate fields before import', () => {
+    assert.throws(() => readSheet([['姓名', '作品名称', '作品名']], '表.xlsx'), /同义列/)
+    const data = readSheet([['姓名', '作品名', '指导教师'], ['选手', '曲'.repeat(201)],
+      ['选手', '', '师'.repeat(201)], ['选手', '曲'.repeat(200), '𠮷'.repeat(200)]], '表.csv')
+    const rows = previewRegistration(data.rows, context)
+    assert.ok(rows.slice(0, 2).every(r => !r.checked && r.error.includes('200')))
+    assert.equal(rows[2].checked, true)
+  })
+
   it('previews the README sample with two selected entries and one duplicate', async () => {
     const data = await readFile(new URL('../../docs/examples/registration.csv', import.meta.url))
     const file = { name: 'registration.csv', size: data.length, arrayBuffer: async () => Uint8Array.from(data).buffer }
@@ -19,6 +73,7 @@ describe('智能报名表', () => {
       ['李青', true, false], ['李青', false, true], ['陈云', true, false]
     ])
     assert.ok(rows.every(r => !r.error && r.player.project_id === 'p' && r.player.org_id === 'o2' && r.player.stage === '初赛'))
+    assert.deepEqual(rows[0].player.customFields, { workName: '晨光', instructor: '王老师' })
   })
 
   it('finds headers and source lines and separates conflicting and invalid rows', () => {

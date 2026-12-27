@@ -8,6 +8,7 @@
     <div v-if="receipt" class="receipt ev-line" role="status">
       <strong>已新增 {{ receipt.created }} 份证书</strong>
       <RouterLink :to="batchUrl(receipt.sessionId)">打开本批证书</RouterLink>
+      <RouterLink :to="{ path: '/certificates', query: { sessionId: receipt.sessionId, handoff: '1' } }">核对批印坊名单</RouterLink>
       <RouterLink v-if="receipt.missing" :to="batchUrl(receipt.sessionId, true)">补录 {{ receipt.missing }} 份作品名</RouterLink>
       <RouterLink :to="{ path: '/delivery', query: { sessionId: receipt.sessionId } }">核对交付</RouterLink>
       <span>核对后可在证书管理中选择打印模板。</span>
@@ -41,7 +42,7 @@
           </div>
         </div>
         <div class="ev-line">
-          <small>编号沿用证书管理模板。可手动调整奖项、补录作品和指导老师。</small>
+          <small>编号沿用证书管理模板。作品和指导老师从本赛段报名表带入，可修改或清空。奖项可单独调整。</small>
           <button class="btn-secondary ev-right" @click="preview(false)">重新预览</button>
           <button v-if="editable" class="btn-primary" :disabled="stale || !counts.ready" @click="issue">生成 {{ counts.ready }} 份证书</button>
         </div>

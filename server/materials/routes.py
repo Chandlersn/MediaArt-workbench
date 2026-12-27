@@ -59,6 +59,29 @@ def _ok(body: Any, status: int = 200) -> Dict[str, Any]:
     return {'status': status, 'body': body, 'headers': dict(JSON_HEADERS)}
 
 
+def _registration_fields(row, project_id, stage):
+    """Only the two certificate fields may come from a registration sheet."""
+    if not isinstance(project_id, str) or not isinstance(stage, str):
+        raise ValueError('项目编号和赛段应为文本')
+    custom = row.get('customFields') or {}
+    if not isinstance(custom, dict):
+        raise ValueError('报名补充资料格式有误')
+    fields = {}
+    for key, label, alias in (('workName', '作品名称', '作品名'), ('instructor', '指导老师', '指导教师')):
+        value = custom.get(key, row.get(key, row.get(label, row.get(alias))))
+        if value is None:
+            continue
+        value = value.strip() if isinstance(value, str) else None
+        if value is None or len(value) > 200:
+            raise ValueError(f'{label}应为不超过 200 字的文本')
+        if value:
+            fields[key] = value
+    if fields:
+        # A player can move to another round later. Keep the original scope server-owned.
+        fields['registrationScope'] = {'projectId': project_id, 'stage': stage}
+    return fields
+
+
 def _qp(request_context: Dict[str, Any], key: str, default: str = '') -> str:
     qp = request_context.get('query_params', {}) or {}
     val = qp.get(key, default)
@@ -412,6 +435,7 @@ class MaterialsRouter:
         rows = payload.get('players') or []
         imported = 0
         failed = 0
+        scopes = {}
         errors: List[str] = []
         for i, row in enumerate(rows):
             if not isinstance(row, dict):
@@ -437,22 +461,30 @@ class MaterialsRouter:
                 'level': row.get('level') or row.get('级别') or '',
                 'phone': phone_val,
                 'note': row.get('note') or row.get('备注') or '',
-                'stage': row.get('stage') or row.get('阶段') or '初赛',
+                'stage': row.get('stage') or row.get('赛段') or row.get('阶段') or '初赛',
             }
             if idcard_val:
                 record['idCard'] = idcard_val
             # org_id / project_id 有外键约束：留空会触发 FOREIGN KEY 失败，故仅在非空时写入
             if row.get('org_id'):
                 record['org_id'] = row['org_id']
-            if row.get('project_id'):
-                record['project_id'] = row['project_id']
+            project_id = row.get('project_id') or row.get('projectId') or ''
+            if project_id:
+                record['project_id'] = project_id
             try:
+                fields = _registration_fields(row, project_id, record['stage'])
+                if fields:
+                    record['customFields'] = fields
                 data_store.players.create(record)
                 imported += 1
+                key = (project_id, record['stage'])
+                scopes[key] = scopes.get(key, 0) + 1
             except Exception as e:
                 failed += 1
                 errors.append(f"{name}: {e}")
-        return _ok({'success': True, 'imported': imported, 'failed': failed, 'errors': errors})
+        return _ok({'success': True, 'imported': imported, 'failed': failed, 'errors': errors,
+                    'importedScopes': [{'projectId': project, 'stage': stage, 'count': count}
+                                       for (project, stage), count in scopes.items()]})
 
     def import_organizations(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """批量导入机构。

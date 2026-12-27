@@ -6,7 +6,7 @@
     </header>
     <div class="intake-tabs" aria-label="工作步骤">
       <button v-for="tab in tabs" :key="tab.id" :disabled="busy" :aria-pressed="active === tab.id"
-        @click="$router.replace({ path: '/intake', query: { tab: tab.id } })">
+        @click="$router.replace({ path: '/intake', query: { ...route.query, tab: tab.id } })">
         {{ tab.name }}
       </button>
     </div>
@@ -16,7 +16,7 @@
       <RegistrationPanel v-show="active === 'registration'" :context="context"
         @busy="setBusy" @imported="load" />
       <FileOrganizer v-show="active === 'files'" :context="context" @busy="setBusy" />
-      <ReminderPanel v-if="active === 'reminders' && !loading" :context="context" />
+      <ReminderPanel v-if="active === 'reminders' && !loading" :key="route.fullPath" :context="context" />
     </section>
   </main>
 </template>

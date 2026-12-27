@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // 安全的路径解析（不暴露 path 模块）
   resolvePath: (relativePath) => ipcRenderer.invoke('resolve-path', relativePath),
 
+  printPressStatus: () => ipcRenderer.invoke('printpress-status'),
+  printPressHandoff: payload => ipcRenderer.invoke('printpress-handoff', payload),
+
   // 应用信息
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   isPackaged: () => ipcRenderer.invoke('is-packaged'),

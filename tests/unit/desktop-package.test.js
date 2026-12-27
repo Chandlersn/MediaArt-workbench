@@ -55,6 +55,6 @@ describe('Desktop distribution', () => {
       'scripts/init_admin.py', 'dist/index.html', 'dist/js/app.js', 'dist/images/mediaart.png', 'dist/images/favicon.ico']) {
       assert.equal(packaged(file), true, file)
     }
-    assert.deepEqual(config.files.filter(file => !file.startsWith('!')), ['electron/main.cjs', 'electron/preload.js'])
+    assert.deepEqual(config.files.filter(file => !file.startsWith('!')), ['electron/main.cjs', 'electron/preload.js', 'electron/printpress.cjs'])
   })
 })

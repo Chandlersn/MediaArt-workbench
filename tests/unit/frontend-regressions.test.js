@@ -280,6 +280,7 @@ function loadForm(file, stores, params = {}) {
     onMounted: fn => { mounted = fn },
     useRouter: () => ({ push() {} }),
     useRoute: () => ({ params, query: {} }),
+    useUserStore: () => ({ can: () => true, loadPermissions: async () => {} }),
     useProjectStore: () => stores.project,
     usePlayerStore: () => stores.player,
     useOrganizationStore: () => stores.organization,

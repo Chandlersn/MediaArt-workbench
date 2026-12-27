@@ -28,6 +28,8 @@ Python 依赖见根目录 `requirements.txt`。浏览器验收需要 Python 3.9 
 
 ## 浏览器验收
 
+[建项到报名](e2e/intake-flow.spec.js)覆盖项目和赛段传递、混合导入、切换默认值和手动取消勾选。[评奖](e2e/awards.spec.js)检查同名选手的预填隔离、修改后制证和按批跳转。[批印坊交接](e2e/printpress.spec.js)通过模拟桌面接口配合真实临时后端核对变化、退赛、筛选、重试和单表下载。另见[桌面命令模拟](unit/printpress.test.js)与[交接接口测试](python/test_print_handoff.py)。自动化测试无需安装批印坊，不访问其真实资料库。
+
 项目看板流程见 [project-report.spec.js](e2e/project-report.spec.js)。使用模拟项目核对出勤和签收进度、跳转到指定赛段和证书批次、Excel 导出内容、无权限时的栏目隐藏、过期请求和手动复制简报。在[报名测试](unit/intake.test.js)中另行检查[双语首页的 CSV 示例](../docs/examples/registration.csv)，确保空名单首次预览时只勾选两条记录。
 
 `npm run test:e2e` 会构建前端，再把 `server` 和 `dist` 复制到系统临时目录，使用空数据库与专用测试账号，在 `127.0.0.1:18080` 启动真实后端。不会复制或修改项目内的业务数据库、上传目录和账号文件，也不会复用已运行的服务。端口被占用时直接报错。

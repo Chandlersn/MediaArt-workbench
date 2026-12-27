@@ -38,13 +38,18 @@
       <h1>媒体艺术智能工作台</h1>
       <button v-if="narrow" class="wb-control" aria-label="关闭导航" @click="closeDrawer"><WorkspaceIcon name="close" /></button>
     </div>
+    <div class="wb-nav-mode" role="group" aria-label="导航范围">
+      <button :aria-pressed="mode === 'common'" title="常用导航，按办赛流程排列" @click="setMode('common')">常用</button>
+      <button :aria-pressed="mode === 'all'" title="全部导航，包含模板、打印、运营和系统设置" @click="setMode('all')">全部</button>
+    </div>
     <div class="wb-nav-scroll">
-      <section v-for="group in navigation" :key="group.label" class="wb-nav-group" :aria-label="group.label">
+      <section v-for="group in groups" :key="group.label" class="wb-nav-group" :aria-label="group.label">
         <h2>{{ group.label }}</h2>
-        <RouterLink v-for="item in group.items" :key="item.route" :to="item.route" class="wb-nav-link"
+        <RouterLink v-for="(item, index) in group.items" :key="item.route" :to="item.route" class="wb-nav-link"
           :title="item.title" :aria-label="item.title" :aria-current="item === location ? 'page' : undefined"
           :class="{ active: item === location }" @click="closeDrawer">
           <WorkspaceIcon :name="item.icon" /><span>{{ item.title }}</span>
+          <span v-if="group.steps" class="wb-step" aria-hidden="true">{{ index + 1 }}</span>
         </RouterLink>
       </section>
     </div>
@@ -56,7 +61,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import GlobalSearch from './GlobalSearch.vue'
-import { navigation, destinations } from '../utils/navigation.js'
+import { destinations, initialNavigationMode, NAV_MODE_KEY, sidebarNavigation } from '../utils/navigation.js'
 import { STORAGE_KEYS } from '../utils/auth-constants.js'
 
 const props = defineProps({
@@ -67,6 +72,8 @@ const emit = defineEmits(['login', 'logout', 'notifications', 'update:drawer', '
 const route = useRoute()
 const location = computed(() => destinations.find(item =>
   route.path === item.route || route.path.startsWith(item.route + '/')))
+const mode = ref(initialNavigationMode(localStorage))
+const groups = computed(() => sidebarNavigation(mode.value, location.value))
 const rail = ref(null)
 const menuButton = ref(null)
 const breakpoint = window.matchMedia('(max-width: 900px)')
@@ -82,8 +89,17 @@ function toggleTheme() {
   setTheme(dark.value ? 'light' : 'dark')
   localStorage.setItem(STORAGE_KEYS.THEME, document.documentElement.dataset.theme)
 }
-function syncTheme(event) {
+function setMode(value) {
+  mode.value = value
+  try {
+    localStorage.setItem(NAV_MODE_KEY, value)
+  } catch {
+    // The in-memory setting still works if persistence is disabled.
+  }
+}
+function syncPreferences(event) {
   if (event.key === STORAGE_KEYS.THEME) setTheme(event.newValue)
+  if (event.key === NAV_MODE_KEY) mode.value = initialNavigationMode(localStorage)
 }
 function toggle() {
   if (!narrow.value) {
@@ -116,16 +132,18 @@ function resize() {
 }
 function revealCurrent() {
   const link = rail.value?.querySelector('.active')
-  if (link && !narrow.value) link.scrollIntoView({ block: 'nearest' })
+  if (link && (!narrow.value || props.drawer)) link.scrollIntoView({ block: 'nearest' })
 }
-watch(() => route.path, revealCurrent, { flush: 'post' })
+watch([() => route.path, mode], revealCurrent, { flush: 'post' })
 onMounted(() => {
+  // Preserve the first-run choice when the onboarding dialog marks itself complete.
+  if (!localStorage.getItem(NAV_MODE_KEY)) setMode(mode.value)
   breakpoint.addEventListener('change', resize)
-  window.addEventListener('storage', syncTheme)
+  window.addEventListener('storage', syncPreferences)
   revealCurrent()
 })
 onUnmounted(() => {
   breakpoint.removeEventListener('change', resize)
-  window.removeEventListener('storage', syncTheme)
+  window.removeEventListener('storage', syncPreferences)
 })
 </script>

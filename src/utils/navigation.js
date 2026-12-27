@@ -21,3 +21,26 @@ export const navigation = [
 }))
 
 export const destinations = navigation.flatMap(group => group.items)
+
+// Share the route objects so search and current-page highlighting work in both modes.
+const itemsFor = (...paths) => paths.map(path => destinations.find(item => item.route === path))
+const commonNavigation = [
+  { label: '工作台', items: itemsFor('/', '/projects', '/reports') },
+  { label: '办赛流程', steps: true, items: itemsFor('/intake', '/events', '/certificates', '/delivery') },
+  { label: '基础资料', items: itemsFor('/organizations', '/players') }
+]
+
+export function sidebarNavigation(mode, current) {
+  if (mode !== 'common') return navigation
+  if (!current || commonNavigation.some(group => group.items.includes(current))) return commonNavigation
+  return [...commonNavigation, { label: '当前页面', items: [current] }]
+}
+
+export const NAV_MODE_KEY = 'workbench_nav_mode'
+
+export function initialNavigationMode(storage) {
+  const saved = storage.getItem(NAV_MODE_KEY)
+  if (saved === 'all' || saved === 'common') return saved
+  // Keep the existing sidebar for people who have already used this installation.
+  return storage.getItem('workbench_onboarding_done') === '1' ? 'all' : 'common'
+}

@@ -14,33 +14,56 @@
         <strong>{{ report }}</strong>
         <div v-for="(e, i) in errors" :key="i" class="warn">{{ e }}</div>
       </div>
+      <div v-if="importedScopes.length" class="bar">
+        <select v-if="importedScopes.length > 1" v-model="scopeIndex" aria-label="选择导入项目和赛段">
+          <option value="">请选择导入项目和赛段</option>
+          <option v-for="(scope, i) in importedScopes" :key="i" :value="i">{{ scopeTitle(scope) }}</option>
+        </select>
+        <strong v-else>{{ scopeTitle(importedScopes[0]) }}</strong>
+        <template v-if="selectedScope">
+          <template v-if="selectedScope.stage && context.projectNames.has(selectedScope.projectId)">
+            <RouterLink v-if="context.permissions.canViewEvents" class="btn-primary btn-sm"
+              :to="{ path: '/events', query: { project: selectedScope.projectId, stage: selectedScope.stage, tab: 'plan' } }">去编排</RouterLink>
+            <RouterLink v-if="context.permissions.canFollow" class="btn-secondary btn-sm"
+              :to="{ path: '/intake', query: { project: selectedScope.projectId, stage: selectedScope.stage, tab: 'reminders' } }">核对资料</RouterLink>
+          </template>
+          <span v-else>请先在 <RouterLink to="/players">选手列表</RouterLink> 补全所属项目和赛段。</span>
+        </template>
+      </div>
       <details v-if="warnings.length" open class="note">
         <summary>请核对未识别的内容（{{ warnings.length }}）</summary>
         <div v-for="(msg, i) in warnings" :key="i">{{ msg }}</div>
       </details>
-      <template v-if="rows.length">
+      <template v-if="rows.length || route.query.project || route.query.org || route.query.stage">
         <div class="bar">
           <label>默认项目
-            <select v-model="defaults.project" :disabled="locked"><option value="">不指定</option>
+            <select :value="project" @change="setDefault('project', $event.target.value)" :disabled="locked" aria-label="默认项目"><option value="">不指定</option>
               <option v-for="p in context.projects" :key="p.id" :value="p.id">{{ p.name }}</option>
             </select>
           </label>
           <label>默认机构
-            <select v-model="defaults.org" :disabled="locked"><option value="">不指定</option>
+            <select :value="org" @change="setDefault('org', $event.target.value)" :disabled="locked" aria-label="默认机构"><option value="">不指定</option>
               <option v-for="o in context.organizations" :key="o.id" :value="o.id">{{ o.name }}</option>
             </select>
           </label>
           <label>默认赛段
-            <select v-model="defaults.stage" :disabled="locked">
+            <select :value="stage" @change="setDefault('stage', $event.target.value)" :disabled="locked" aria-label="默认赛段">
+              <option v-if="!stage" value="" disabled>请选择赛段</option>
               <option v-for="s in context.stages" :key="s">{{ s }}</option>
             </select>
           </label>
         </div>
-        <p class="muted">默认值仅补空白。机构优先按表内名称、工作表名或文件名匹配。更改默认值或刷新名单会重新勾选。疑似重复项需手动确认，导入仅新增选手。</p>
+        <p v-if="(route.query.project && !project) || (route.query.org && !org) || (route.query.stage && route.query.stage !== stage)" role="alert" class="warn">原项目、机构或赛段已不可用，请核对当前默认值。</p>
+        <p class="muted">默认值仅补空白。机构优先按表内名称、工作表名或文件名匹配。疑似重复项需手动确认，导入仅新增选手。</p>
+        <p v-if="reviewCount" class="warn">有 {{ reviewCount }} 行属于其他项目，未沿用当前项目的机构和赛段。空白赛段暂按初赛显示，请核对后手动勾选。</p>
+        <p v-if="unassignedWorks" class="warn">有 {{ unassignedWorks }} 位选手填写了作品或指导老师，但未分配项目。导入前指定项目，评奖时才能自动带入这些信息。</p>
+      </template>
+      <template v-if="rows.length">
         <div class="bar">
           <strong>已选 {{ selected.length }} / {{ rows.length }} 人</strong>
           <select v-model="filter" aria-label="筛选导入状态">
             <option value="">全部记录</option><option value="duplicate">疑似重复（{{ duplicates }}）</option>
+            <option v-if="reviewCount" value="review">跨项目待核对（{{ reviewCount }}）</option>
             <option value="error">需修正（{{ invalid }}）</option><option value="checked">已勾选</option>
           </select>
           <button class="btn-secondary btn-sm" :disabled="locked" @click="choose(true)">仅选无冲突项</button>
@@ -54,15 +77,16 @@
         </p>
         <div class="table-box">
           <table>
-            <thead><tr><th>选择</th><th>姓名 / 来源</th><th>机构 / 项目</th><th>类别 / 赛段</th><th>联系电话</th><th>核对结果</th></tr></thead>
+            <thead><tr><th>选择</th><th>姓名 / 来源</th><th>机构 / 项目</th><th>类别 / 赛段</th><th v-if="hasWork">作品名称 / 指导老师</th><th>联系电话</th><th>核对结果</th></tr></thead>
             <tbody>
               <tr v-for="r in visible" :key="r.index">
-                <td><input type="checkbox" :aria-label="'导入 ' + r.player.name" v-model="r.checked" :disabled="locked || !!r.error"></td>
+                <td><input type="checkbox" :aria-label="'导入 ' + r.player.name" v-model="r.checked" @change="markChoice(r)" :disabled="locked || !!r.error"></td>
                 <td><b>{{ r.player.name || '缺少姓名' }}</b><small>{{ r.source }}</small></td>
                 <td>{{ context.orgNames.get(r.player.org_id) || '未分配' }}<small>{{ context.projectNames.get(r.player.project_id) || '未分配' }}</small></td>
                 <td>{{ [r.player.category, r.player.level].filter(Boolean).join(' · ') || '—' }}<small>{{ r.player.stage }}</small></td>
+                <td v-if="hasWork">{{ r.player.customFields?.workName || '—' }}<small>{{ r.player.customFields?.instructor || '—' }}</small></td>
                 <td>{{ r.player.phone || '—' }}</td>
-                <td :class="r.error || r.duplicate ? 'warn' : 'good'">{{ r.error || (r.duplicate ? '疑似重复' : '可导入') }}</td>
+                <td :class="r.error || r.duplicate || r.review ? 'warn' : 'good'">{{ r.error || (r.duplicate ? '疑似重复' : r.review ? '跨项目待核对' : '可导入') }}</td>
               </tr>
             </tbody>
           </table>
@@ -73,7 +97,8 @@
   </div>
 </template>
 <script setup>
-import { computed, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import FileDropArea from '../FileDropArea.vue'
 import PageStrip from './PageStrip.vue'
 import { previewRegistration, readRegistrations } from '../../utils/registration.js'
@@ -88,8 +113,29 @@ const emit = defineEmits(['busy', 'imported'])
 const { confirm } = useConfirmDialog()
 const toast = useToast()
 const entries = shallowRef([])
-const defaults = reactive({ org: '', project: '', stage: '初赛' })
+const route = useRoute()
+const router = useRouter()
+const project = computed(() => props.context.projectNames.has(route.query.project) ? route.query.project : '')
+const org = computed(() => props.context.orgNames.has(route.query.org) ? route.query.org : '')
+const stage = computed(() => !route.query.stage ? '初赛' : props.context.stages.includes(route.query.stage) ? route.query.stage : '')
+function setDefault(key, value) {
+  const query = { ...route.query, [key]: value || undefined }
+  if (key === 'project' && route.query.project && value !== route.query.project) {
+    delete query.org
+    delete query.stage
+  }
+  router.replace({ path: '/intake', query })
+}
+const importedScopes = shallowRef([])
+const scopeIndex = ref('')
+const selectedScope = computed(() => importedScopes.value[scopeIndex.value])
+function scopeTitle(scope) {
+  return [props.context.projectNames.get(scope.projectId) || '未分配项目', scope.stage || '未分配赛段', scope.count + ' 人'].join(' · ')
+}
 const rows = ref([])
+const hasWork = computed(() => rows.value.some(r => r.player.customFields))
+const unassignedWorks = computed(() => rows.value.filter(r => !r.error && r.player.customFields && !r.player.project_id).length)
+const skipped = new Set()
 const warnings = ref([])
 const errors = ref([])
 const report = ref('')
@@ -103,31 +149,40 @@ const locked = computed(() => reading.value || saving.value || !!pending.value)
 const selected = computed(() => rows.value.filter(r => r.checked && !r.error))
 const invalid = computed(() => rows.value.filter(r => r.error).length)
 const duplicates = computed(() => rows.value.filter(r => r.duplicate && !r.error).length)
-const filtered = computed(() => !filter.value ? rows.value : rows.value.filter(r => r[filter.value] && (filter.value !== 'duplicate' || !r.error)))
+const reviewCount = computed(() => rows.value.filter(r => r.review && !r.error).length)
+const filtered = computed(() => !filter.value ? rows.value : rows.value.filter(r =>
+  r[filter.value] && (filter.value === 'error' || !r.error)))
 const visible = computed(() => filtered.value.slice((page.value - 1) * size, page.value * size))
 watch(filter, () => { page.value = 1 })
-watch([entries, defaults, () => props.context], () => {
+watch([entries, project, org, stage, () => props.context], () => {
   if (pending.value) return
-  if (!props.context.orgNames.has(defaults.org)) defaults.org = ''
-  if (!props.context.projectNames.has(defaults.project)) defaults.project = ''
-  rows.value = previewRegistration(entries.value, props.context, defaults)
+  const next = previewRegistration(entries.value, props.context, { project: project.value, org: org.value, stage: stage.value })
+  for (const row of next) if (skipped.has(row.index)) row.checked = false
+  rows.value = next
   filter.value = ''
   page.value = 1
 })
+function markChoice(row) {
+  if (row.checked) skipped.delete(row.index)
+  else skipped.add(row.index)
+}
 function choose(enabled) {
-  for (const r of rows.value) r.checked = enabled && !r.error && !r.duplicate
+  for (const r of rows.value) {
+    r.checked = enabled && !r.error && !r.duplicate && !r.review
+    markChoice(r)
+  }
 }
 async function downloadTemplate() {
   try {
     const { utils, writeFile } = await import('xlsx')
     const book = utils.book_new()
-    const columns = ['姓名', '性别', '机构', '所属项目', '赛段', '类别', '级别', '联系电话', '身份证号', '备注']
+    const columns = ['姓名', '性别', '机构', '所属项目', '赛段', '类别', '级别', '联系电话', '身份证号', '备注', '作品名称', '指导老师']
     const sheet = utils.aoa_to_sheet([columns])
-    sheet['!cols'] = [14, 9, 24, 24, 12, 12, 12, 20, 26, 30].map(wch => ({ wch }))
+    sheet['!cols'] = [14, 9, 24, 24, 12, 12, 12, 20, 26, 30, 32, 20].map(wch => ({ wch }))
     for (let i = 2; i <= 501; i++) {
       for (const col of ['H', 'I']) sheet[col + i] = { t: 's', v: '', z: '@' }
     }
-    sheet['!ref'] = 'A1:J501'
+    sheet['!ref'] = 'A1:L501'
     utils.book_append_sheet(book, sheet, '报名名单')
     writeFile(book, '选手报名表模板.xlsx')
   } catch (e) { toast.error(e.message) }
@@ -139,6 +194,8 @@ async function read(e) {
   reading.value = true
   emit('busy', true)
   report.value = ''
+  importedScopes.value = []
+  skipped.clear()
   warnings.value = []
   entries.value = []
   try {
@@ -182,6 +239,8 @@ async function save() {
     }
     report.value = '已导入 ' + result.imported + ' 人，失败 ' + result.failed + ' 人，跳过 ' + (rows.value.length - selected.value.length) + ' 行'
     errors.value = result.errors || []
+    importedScopes.value = result.importedScopes || []
+    scopeIndex.value = importedScopes.value.length === 1 ? 0 : ''
     reset()
   } catch (e) { toast.error(e.message) }
   finally { saving.value = false; emit('busy', false) }

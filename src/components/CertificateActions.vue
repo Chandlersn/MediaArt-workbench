@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 
-const props = defineProps({ selected: { type: Number, default: 0 }, filtered: { type: Number, default: 0 }, total: { type: Number, default: 0 }, disabled: Boolean, printBusy: Boolean })
-const emit = defineEmits(['sync', 'import', 'export-filtered', 'export-batch', 'rules', 'templates', 'history', 'print', 'bulk-edit', 'bulk-delete'])
+const props = defineProps({ selected: { type: Number, default: 0 }, filtered: { type: Number, default: 0 }, total: { type: Number, default: 0 }, disabled: Boolean, printBusy: Boolean, pressReady: Boolean })
+const emit = defineEmits(['handoff', 'sync', 'import', 'export-filtered', 'export-batch', 'rules', 'templates', 'history', 'print', 'bulk-edit', 'bulk-delete'])
 const root = ref(null)
 const close = () => root.value?.querySelectorAll('details[open]').forEach(menu => { menu.open = false })
 const outside = event => { if (!root.value?.contains(event.target)) close() }
@@ -31,18 +31,21 @@ onDeactivated(close)
       <div class="menu-items">
         <button :disabled="disabled || !filtered" @click="act('export-filtered')">当前筛选结果 <span>{{ filtered }} 份</span></button>
         <button :disabled="disabled || !total" @click="act('export-batch')">当前整个批次 <span>{{ total }} 份</span></button>
+        <button v-if="!pressReady" :disabled="disabled || !(filtered || selected)" @click="act('handoff')">批印坊名单 <span>Excel 单表</span></button>
       </div>
     </details>
     <details class="action-menu" @toggle="menuOpened">
       <summary :aria-disabled="disabled" @click="openMore">更多 <span aria-hidden="true">⌄</span></summary>
       <div class="menu-items">
         <button :disabled="disabled" @click="act('rules')">编号规则</button>
-        <button :disabled="disabled" @click="act('templates')">模板管理</button>
+        <button v-if="pressReady" :disabled="disabled || !selected || printBusy" @click="act('print')">内置批量打印 <span>{{ selected ? selected + ' 份' : '先勾选' }}</span></button>
+        <button :disabled="disabled" @click="act('templates')">{{ pressReady ? '内置模板管理' : '模板管理' }}</button>
         <button :disabled="disabled" @click="act('history')">打印记录</button>
       </div>
     </details>
-    <button class="action primary" :disabled="disabled || !selected || printBusy" @click="act('print')">批量打印{{ selected ? `（${selected}）` : '' }}</button>
-    <details class="action-menu" @toggle="menuOpened">
+    <button v-if="pressReady" class="action primary" :disabled="disabled || !(selected || filtered) || printBusy" @click="act('handoff')">交给批印坊</button>
+    <button v-else class="action primary" :disabled="disabled || !selected || printBusy" @click="act('print')">批量打印{{ selected ? `（${selected}）` : '' }}</button>
+    <details v-if="selected" class="action-menu" @toggle="menuOpened">
       <summary :aria-disabled="disabled || !selected" @click="openBulk">批量操作{{ selected ? `（${selected}）` : '' }} <span aria-hidden="true">⌄</span></summary>
       <div class="menu-items">
         <button :disabled="disabled || !selected" @click="act('bulk-edit')">批量修改字段 <span>{{ selected }} 份</span></button>

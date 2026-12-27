@@ -382,6 +382,25 @@ app.on('will-quit', () => {
     stopPythonServer();
 });
 
+// Only the workbench's own top-level page can hand off data. Do not expose a general CLI or paths.
+function isWorkbenchPage(event) {
+    if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
+        !event.senderFrame || event.senderFrame !== mainWindow.webContents.mainFrame) return false;
+    const origin = isDev ? 'http://localhost:' + VITE_DEV_SERVER_PORT : 'http://127.0.0.1:' + PYTHON_SERVER_PORT;
+    try { return new URL(event.senderFrame.url).origin === origin; } catch { return false; }
+}
+
+ipcMain.handle('printpress-status', event => {
+    if (!isWorkbenchPage(event)) return { available: false };
+    const tool = require('./printpress.cjs').locate(app, shell);
+    return { available: !!tool, version: tool?.version || '' };
+});
+
+ipcMain.handle('printpress-handoff', (event, data) => {
+    if (!isWorkbenchPage(event)) return { state: 'unavailable' };
+    return require('./printpress.cjs').handoff({ app, shell, dialog, parent: mainWindow }, data);
+});
+
 // IPC通信：打开文件夹选择对话框
 ipcMain.handle('select-folder', async () => {
     if (!mainWindow) return { canceled: true };

@@ -14,13 +14,15 @@ This guide follows an arts competition through a preliminary round and a final, 
 
 Press `Ctrl+K` or `Command+K` to search by project, participant name or certificate number. Use the arrow keys to select a result, `Enter` to open it and `Esc` to close search. You can filter by module, type, associated record and date. Use the top bar to switch themes or collapse the sidebar. The app respects your system’s reduced motion setting.
 
+New users start with nine shortcuts in 常用. Follow the four numbered steps for registration, event operations, certificates and delivery. Existing users who finished onboarding keep the full menu (全部). Switch views at the top of the sidebar.
+
 ## Registration and files
 
 ![Import preview showing a suspected duplicate left unchecked when merging Excel and CSV files](images/registration.png)
 
-1. Open 报名与资料 → 合并报名表. Download the template if needed, then select one or more Excel or CSV files, up to 16 MB each. Put the name column header in the first 20 rows. The importer skips hidden worksheets. Each row needs a name. Format identification numbers as text so the spreadsheet preserves every digit.
-2. Default values for the project, organization and round fill empty cells only. The importer can also match organizations by worksheet or file name. Review unmapped columns and suspected duplicates. The importer leaves entries unchecked if they share a name within the same project and organization, or an ID number within the same project.
-3. Confirm to add the selected entries. Existing records stay intact. If the roster changes while you review the preview, refresh it and check your selections again.
+1. Select 创建并导入报名 when creating a project, or open 报名与资料 → 合并报名表. Selecting one partner organization on the project form sets it as the default. Download the template if needed, then select one or more Excel or CSV files, up to 16 MB each. Put the name column header in the first 20 rows. The importer skips hidden worksheets. Each row needs a name. Format identification numbers as text so the spreadsheet preserves every digit.
+2. Default values for the project, organization and round fill empty cells only. Rows that explicitly name a different project do not inherit the current project’s default organization or round. The importer can also match organizations by worksheet or file name. Review unmapped columns and suspected duplicates. The importer leaves entries unchecked if they share a name within the same project and organization, or an ID number within the same project.
+3. Confirm to add the selected entries. Existing records stay intact. If the roster changes while you review the preview, refresh it and check your selections again. After import, select 去编排 to schedule participants or 核对资料 to check documents. If more than one project or round was imported, choose a group first.
 4. Open 整理资料 and select documents, photos, audio or video. Include the participant’s name and file type in the filename, as in `陈云_报名表.pdf`. For ambiguous matches or shared names, confirm the participant and round. The app checks file contents for duplicates within each participant, round and file type.
 5. Before leaving the page, staff with delete permission can move unchanged archive copies to the recycle bin. After leaving, manage files from the participant’s profile.
 6. Under 机构催收, select the project, round and organization. Export a list of missing files or copy the message and contact the organization yourself. Check records separately if no file requirements were set, a scan failed or an older file matches several participants by name.
@@ -50,11 +52,25 @@ If another window saves changes first, the app may reject your submission. Keep 
 
 1. Save the scores and open 评奖与制证. Confirm whether the certificates are for the provincial or national showcase. Numbering follows the template in 证书管理.
 2. Set up to 10 award tiers by group rank or minimum score. For rank, enter the last qualifying place for each award. If gold goes to first place and silver extends through third, two people tied for first both receive gold and the third-place participant receives silver. Score thresholds apply from highest to lowest and include the cutoff score.
-3. For each participant, apply the rules (按规则), choose an award manually or defer the certificate (暂不发证). Add the work title and instructor, then refresh the preview (重新预览). Export the rules and individual results for a second reviewer.
+3. For each participant, apply the rules (按规则), choose an award manually or defer the certificate (暂不发证). The app fills in the work title and instructor from the registration for that participant, project and round. Edit or clear them, then refresh the preview (重新预览). Check the work again after advancement. Export the rules and individual results for a second reviewer.
 4. Confirm to create a new batch containing **every entry marked 待生成 across all pages**. Filters affect only what you see. The app skips participants who have yet to check in, are absent, lack a score, have changed registration details or already have a certificate. Manually check older certificates that match by name but lack a linked participant ID.
 5. The app saves the rules and deferrals when it successfully creates the batch. Leaving earlier discards unsaved changes. If scores, rankings, advancement or awards change after issuance, reopen the original session and review the 生成后有变化 flags.
-6. Open the batch and verify work titles and certificate numbers. Under 模板管理, upload the background, choose fields and arrange the layout. Fill in missing values or remove unused fields, then preview the result. Printing starts only when you request it.
-7. Use 打印中心 to preview and reprint archived documents. Before reprinting, confirm that you want the original roster and layout.
+6. Follow the link for missing work titles if needed. Choose PrintPress or Workbench for printing.
+
+### PrintPress handoff
+
+![Review the batch, withdrawn participants, missing work titles and eight fields before transfer](images/printpress.png)
+
+1. Select 核对批印坊名单 after issuing certificates or choose a batch under 证书管理 and select 交给批印坊. With no rows checked, the default includes all pages of the filtered list. If any checked entries fall outside the filter, the app defaults to the filtered list. Choose 已勾选 to include those checked entries instead.
+2. Review up to 10,000 certificates per transfer. Withdrawn participants are excluded. A missing name blocks the transfer. The only fields shared are certificate number, name, group, award, round, work title, instructor and submitting organization. The missing-title filter changes the preview only. The app checks the ledger again before transfer and asks you to review any changes.
+3. When the Windows desktop app detects PrintPress (批印坊), select 交接并打开批印坊 and confirm the local program path. Identical batches with the same content and row order reuse the existing list. Changed content creates a new list. If someone edited the original list in PrintPress, review it manually. Workbench enables populated columns on new lists only and suggests a compatible template when available.
+4. In PrintPress, choose the list and template, check a proof and confirm printing. The handoff leaves templates, Workbench print history and delivery status unchanged. Each app stores its own copy. Send a new list after changes.
+
+If PrintPress has its database open, close it and retry or download the single-sheet Excel file for manual import. In a browser or when PrintPress is unavailable, use 证书管理 → 导出台账 → 批印坊名单. Keep downloaded files private.
+
+### Built-in printing
+
+Upload the background and arrange fields under 模板管理. Select certificates and click 批量打印. If PrintPress is detected, use 更多 → 内置批量打印. Fill missing values or remove unused fields and check the preview. View archived output in 打印中心. A reprint uses the original roster and template ID with current ledger values and creates a new print record.
 
 ## Certificate delivery
 

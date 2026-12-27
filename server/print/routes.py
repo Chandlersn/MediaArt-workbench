@@ -12,6 +12,7 @@
 接口：
     GET    /api/print/fields          字段目录（来自数据库表列 + 中文标签）
     POST   /api/print/background      上传底图 → 返回像素尺寸 + 建议纸张
+    POST   /api/print/handoff         按批次复核批印坊名单（不生成打印件）
     POST   /api/print/validate        本次证书与模板的只读打印检查
     POST   /api/print/preview         检查后的单份排版预览（不归档）
     POST   /api/print/generate        批量生成可打印 HTML（含 N 页）
@@ -639,6 +640,13 @@ class PrintRouter:
                     return p
                 return self.generate(request_context)
 
+            if norm == '/api/print/handoff' and method == 'POST':
+                if (a := _auth(request_context)):
+                    return a
+                if (p := _perm(request_context, 'projects', 'view')):
+                    return p
+                return self.handoff(request_context)
+
             if norm == '/api/print/validate' and method == 'POST':
                 if (a := _auth(request_context)):
                     return a
@@ -889,6 +897,43 @@ class PrintRouter:
             'itemCount': len(records),
             'warnings': empty_warnings(template, records),
         })
+
+    def handoff(self, request_context):
+        """Resolve one explicit batch against the current ledger. Never trust client print values."""
+        packet = _json_body(request_context)
+        if not isinstance(packet, dict):
+            raise PrintRequestError('无效的交接请求')
+        sid = packet.get('sessionId')
+        numbers = packet.get('certNumbers')
+        if not isinstance(sid, str) or not sid.strip():
+            raise PrintRequestError('请选择证书批次')
+        if not isinstance(numbers, list) or not 1 <= len(numbers) <= MAX_PRINT_RECORDS:
+            raise PrintRequestError(f'每次请选择 1 至 {MAX_PRINT_RECORDS} 份证书')
+        if any(not isinstance(n, str) or not n.strip() for n in numbers) or len(set(numbers)) != len(numbers):
+            raise PrintRequestError('证书编号为空或重复，请核对')
+        # The legacy alias can identify both an old empty session and a named session.
+        # Treat any ambiguity, deletion or withdrawal as a review item, never a silent substitution.
+        requested = set(numbers)
+        found = {}
+        with data_store.db.transaction() as conn:
+            for row in conn.execute("""
+                SELECT cert_number, player_name, group_name, award, cert_round, work_name,
+                       instructor, org_name, is_withdrawn
+                FROM certificates WHERE session_id IN (?,?)
+            """, (sid, '' if sid == 'legacy-import' else sid)):
+                number = row['cert_number']
+                if number not in requested:
+                    continue
+                if number in found:
+                    raise PrintRequestError('历史批次存在重号，请先在证书管理中核对', 409)
+                if row['is_withdrawn'] not in (None, 0, '0', '') or '退赛' in (row['award'] or ''):
+                    found[number] = None
+                else:
+                    found[number] = [str(v or '') for v in tuple(row)[:-1]]
+        if len(found) != len(numbers):
+            raise PrintRequestError('本次名单中有证书已删除或换批，请刷新证书管理后重试', 409)
+        return _ok({'success': True, 'rows': [found[n] for n in numbers if found[n] is not None],
+                    'withdrawn': [n for n in numbers if found[n] is None]}, headers={'Cache-Control': 'no-store'})
 
     @staticmethod
     def _load_certificates(cert_numbers: List[Any], session_id: str) -> List[Dict[str, Any]]:

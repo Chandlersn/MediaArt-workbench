@@ -21,7 +21,7 @@
             />
           </div>
           <div class="form-group">
-            <label>项目类型</label>
+            <label>项目类型 *</label>
             <CustomSelect v-model="formData.type" style="width:100%">
               <option value="">请选择</option>
               <option value="艺术展演">艺术展演</option>
@@ -102,7 +102,11 @@
         <button class="btn-secondary" @click="$router.push('/projects')">
           取消
         </button>
-        <button class="btn-primary" @click="handleSave" :disabled="!formReady || projectStore.loading || !formData.name">
+        <button v-if="!isEdit && userStore.can('players', 'view') && userStore.can('players', 'edit')"
+          class="btn-secondary" @click="handleSave(true)" :disabled="submitDisabled">
+          创建并导入报名
+        </button>
+        <button class="btn-primary" @click="handleSave()" :disabled="submitDisabled">
           {{ isEdit ? '保存修改' : '创建项目' }}
         </button>
       </div>
@@ -113,7 +117,7 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { useProjectStore, useOrganizationStore } from '../stores'
+import { useProjectStore, useOrganizationStore, useUserStore } from '../stores'
 import { required, validate } from '../utils/formValidator'
 import { useToast } from '../composables/useToast'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -124,9 +128,11 @@ const router = useRouter()
 const route = useRoute()
 const projectStore = useProjectStore()
 const orgStore = useOrganizationStore()
+const userStore = useUserStore()
 
 const isEdit = computed(() => !!route.params.id)
 const formReady = ref(false)
+const saving = ref(false)
 
 const formData = ref({
   name: '',
@@ -143,8 +149,11 @@ const formData = ref({
 const orgOptions = computed(() =>
   (orgStore.organizations || []).map(o => ({ value: o.id, label: o.name }))
 )
+const submitDisabled = computed(() => !formReady.value || saving.value || projectStore.loading ||
+  !formData.value.name.trim() || !formData.value.type)
 
 onMounted(async () => {
+  if (!isEdit.value) userStore.loadPermissions()
   await Promise.all([orgStore.loadOrganizations(), projectStore.loadProjects()])
   if (!orgStore.loaded || !projectStore.loaded) { error('表单数据加载失败，请刷新后重试'); return }
 
@@ -169,8 +178,8 @@ onMounted(async () => {
   formReady.value = true
 })
 
-const handleSave = async () => {
-  if (!formReady.value || projectStore.loading) return
+const handleSave = async (importAfterSave = false) => {
+  if (submitDisabled.value) return
   const { valid, errors } = validate({
     name: [() => required(formData.value.name, '项目名称')],
     type: [() => required(formData.value.type, '项目类型')]
@@ -182,14 +191,20 @@ const handleSave = async () => {
     return
   }
 
+  saving.value = true
   try {
-    await projectStore.saveProject(formData.value)
+    const saved = await projectStore.saveProject(formData.value)
     success('保存成功')
-    router.push('/projects')
+    if (importAfterSave) {
+      const org = saved.orgIds?.length === 1 ? saved.orgIds[0] : undefined
+      await router.push({ path: '/intake', query: { project: saved.id, org } })
+    } else {
+      await router.push('/projects')
+    }
   } catch (e) {
     console.error('保存失败:', e)
     error(`保存失败：${e.message}`)
-  }
+  } finally { saving.value = false }
 }
 </script>
 
@@ -286,6 +301,7 @@ const handleSave = async () => {
 
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 12px;
   padding-top: 24px;
@@ -308,7 +324,7 @@ const handleSave = async () => {
   background: #40a9ff;
 }
 
-.btn-primary:disabled {
+.form-actions button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -324,7 +340,7 @@ const handleSave = async () => {
   transition: all 0.2s;
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-light);
