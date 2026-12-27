@@ -37,7 +37,7 @@ def actual_status_body():
     source = ast.parse((ROOT / 'server/system/routes.py').read_text(encoding='utf-8'))
     router = next(node for node in source.body if isinstance(node, ast.ClassDef) and node.name == 'SystemRouter')
     method = next(node for node in router.body if isinstance(node, ast.FunctionDef) and node.name == 'status')
-    model = SimpleNamespace(get_all=lambda: [])
+    model = SimpleNamespace(count=lambda: 0)
     namespace = {
         'Dict': dict, 'Any': object, 'time': time, 'platform': platform, 'datetime': datetime,
         'SERVER_START_TIME': time.time(), '_ok': lambda body: body,

@@ -8,6 +8,10 @@ import os
 import sys
 import json
 import shutil
+import tempfile
+import uuid
+from pathlib import Path
+from contextlib import closing
 import sqlite3
 from datetime import datetime
 from typing import Dict, Optional, List
@@ -15,10 +19,11 @@ from typing import Dict, Optional, List
 # 添加项目根目录到路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from server.database import get_data_store, get_db
+from server.database import get_data_store, Database, DataStore
+from server.database.maintenance import atomic_json, publish_backup, backup_scope
 
 # 文件路径
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from server.config import BASE_DIR
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 BACKUP_DIR = os.path.join(DATA_DIR, 'backup')
 JSON_FILE = os.path.join(DATA_DIR, 'workbench_data.json')
@@ -60,25 +65,17 @@ class DataMigrator:
         """创建备份"""
         try:
             timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S')
-            backup_name = f"{prefix}_{timestamp}"
-            backup_path = os.path.join(BACKUP_DIR, backup_name)
-            os.makedirs(backup_path, exist_ok=False)
-
-            # 备份 JSON 文件
-            if os.path.exists(JSON_FILE):
-                shutil.copy2(JSON_FILE, os.path.join(backup_path, 'workbench_data.json'))
-                print(f"已备份 JSON 文件到: {backup_path}")
-
-            # SQLite 在线备份会把已提交的 WAL 页面纳入一致快照。
-            if os.path.exists(DB_FILE):
-                target = sqlite3.connect(os.path.join(backup_path, 'workbench.db'))
-                try:
+            name = f"{prefix}_{timestamp}_{uuid.uuid4().hex[:8]}"
+            if self.db.get_connection().in_transaction:
+                raise RuntimeError('无法在未完成的事务中创建备份')
+            with publish_backup(BACKUP_DIR, name, 'workbench.db') as stage:
+                if os.path.isfile(JSON_FILE):
+                    shutil.copy2(JSON_FILE, stage / 'workbench_data.json')
+                with closing(sqlite3.connect(stage / 'workbench.db')) as target:
                     self.db.get_connection().backup(target)
-                finally:
-                    target.close()
-                print(f"已备份数据库文件到: {backup_path}")
-
-            return backup_path
+                    if target.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                        raise ValueError('备份数据库完整性校验失败')
+            return os.path.join(BACKUP_DIR, name)
         except Exception as e:
             print(f"创建备份失败: {e}")
             return None
@@ -97,7 +94,8 @@ class DataMigrator:
             if create_backup:
                 backup_path = self.create_backup('pre_migration')
                 if not backup_path:
-                    print("警告: 创建备份失败，继续迁移")
+                    print("创建保护性备份失败，已中止迁移")
+                    return False
 
             # 加载 JSON 数据
             json_data = self.load_json_data()
@@ -144,7 +142,8 @@ class DataMigrator:
             if create_backup:
                 backup_path = self.create_backup('pre_export')
                 if not backup_path:
-                    print("警告: 创建备份失败，继续导出")
+                    print("创建保护性备份失败，已中止导出")
+                    return False
 
             # 从数据库加载数据
             print("正在从 SQLite 数据库读取数据...")
@@ -152,8 +151,7 @@ class DataMigrator:
 
             # 保存到 JSON 文件
             print(f"正在写入 JSON 文件: {JSON_FILE}")
-            with open(JSON_FILE, 'w', encoding='utf-8') as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+            atomic_json(JSON_FILE, data)
 
             print("✓ 数据导出成功!")
             print(f"  - 项目数量: {len(data.get('projects', []))}")
@@ -174,30 +172,34 @@ class DataMigrator:
         try:
             print(f"\n========== 从备份恢复: {backup_name} ==========")
 
-            backup_path = os.path.join(BACKUP_DIR, backup_name)
-            if not os.path.exists(backup_path):
-                print(f"错误: 备份不存在: {backup_path}")
+            path = Path(BACKUP_DIR) / backup_name
+            if path.resolve().parent != Path(BACKUP_DIR).resolve() or not path.is_dir():
                 return False
-
-            # 数据库通过 SQLite API 恢复，不能覆盖其他请求仍打开的文件。
-            db_backup = os.path.join(backup_path, 'workbench.db')
-            if os.path.exists(db_backup):
-                from pathlib import Path
-                source = sqlite3.connect(Path(db_backup).resolve().as_uri() + '?mode=ro', uri=True)
-                try:
+            scope = backup_scope(path)
+            if scope == 'business':
+                return self.data_store.import_from_json(str(path / 'workbench_data.json'))
+            if scope != 'database' or self.db.get_connection().in_transaction:
+                return False
+            # 旧库的结构升级先在副本上完成，避免在线库已被覆盖才发现不兼容。
+            with tempfile.TemporaryDirectory(dir=Path(self.db.db_path).parent) as tmp:
+                staged = Path(tmp) / 'candidate.db'
+                uri = (path / 'workbench.db').resolve().as_uri() + '?mode=ro'
+                with closing(sqlite3.connect(uri, uri=True)) as source:
                     if source.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                         raise ValueError('备份数据库完整性校验失败')
-                    source.backup(self.db.get_connection())
+                    tables = {r[0] for r in source.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    if not {'projects', 'players', 'users'}.issubset(tables):
+                        raise ValueError('无效的工作台数据库')
+                    with closing(sqlite3.connect(staged)) as target:
+                        source.backup(target)
+                candidate = Database(str(staged))
+                try:
+                    DataStore(candidate).load_all_data()
+                    if not self.create_backup('pre_restore'):
+                        raise RuntimeError('恢复前保护性备份失败')
+                    candidate.get_connection().backup(self.db.get_connection())
                 finally:
-                    source.close()
-                print(f"✓ 已恢复数据库文件")
-
-            # 恢复 JSON 文件
-            json_backup = os.path.join(backup_path, 'workbench_data.json')
-            if os.path.exists(json_backup):
-                shutil.copy2(json_backup, JSON_FILE)
-                print(f"✓ 已恢复 JSON 文件")
-
+                    candidate.close_connection()
             print("✓ 数据恢复成功!")
             return True
 

@@ -4,7 +4,8 @@
 本模块是模块化后端里「数据与文件」的中枢，`server/api/router.py` 把下列路径全部指向它：
 
     数据管理
-      GET    /api/data/load              全量数据读取
+      GET    /api/data/load?sections=    读取指定业务数据段，默认全部
+      GET    /api/data/dashboard         概览统计和最近项目
       POST   /api/data/save              按权限与加载版本保存修改的数据段
       GET    /api/data/export            管理员导出业务数据
       POST   /api/data/import            管理员导入业务数据
@@ -43,6 +44,7 @@ import json
 import uuid
 import logging
 import mimetypes
+import sqlite3
 import platform
 import subprocess
 from datetime import datetime
@@ -51,6 +53,7 @@ from urllib.parse import unquote, quote
 
 from server.config import BASE_DIR
 from server.database.store import data_store
+from server.database.maintenance import atomic_json, backup_scope, publish_backup
 from server.database.db import WRITABLE_SECTIONS, SnapshotConflictError
 from server.archive.taxonomy import ARCHIVE_TOP_DIRS, resolve_subdir_for_type
 from server.utils.auth_middleware import extract_user_from_request
@@ -122,7 +125,7 @@ _ENTITY_TOP_DIR = {
 }
 
 # 备份目录名形如 2026-09-29_20-15-30，也兼容 migration_ 前缀
-_BACKUP_NAME_RE = re.compile(r'^(?:\w+_)?(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})(?:-(\d{2}))?(?:_[0-9a-f]{8})?$')
+_BACKUP_NAME_RE = re.compile(r'^(?:\w+_)?(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})(?:-(\d{2}))?(?:_[0-9a-f]{8}|_retry\d{6})?$')
 
 
 # ==================== 响应与取值小工具 ====================
@@ -186,6 +189,15 @@ def _sanitize_filename(name: str) -> str:
     name = re.sub(r'[<>:"|?*\x00-\x1f]', '_', name)
     name = name.replace('..', '').strip().strip('.')
     return name
+
+
+def valid_entity_name(name):
+    """实体名必须原样对应一个目录，不能截取最后一段或静默删除字符。"""
+    return (isinstance(name, str) and bool(name) and name == name.strip()
+            and name.casefold() != '.by-id'
+            and not name.endswith('.') and '..' not in name
+            and not re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+            and not re.match(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)', name, re.I))
 
 
 def _safe_component(value: str) -> str:
@@ -402,6 +414,29 @@ class ResourcesRouter:
 
         try:
             # ---------- 数据管理 ----------
+            if norm == '/api/data/dashboard' and method == 'GET':
+                if (a := _auth(request_context)):
+                    return a
+                return self.dashboard_data(request_context)
+
+            if norm == '/api/data/events' and method in ('GET', 'POST'):
+                if (a := _auth(request_context)):
+                    return a
+                from server.resources.events import events
+                return events(request_context)
+
+            if norm == '/api/data/workday' and method in ('GET', 'POST'):
+                if (a := _auth(request_context)):
+                    return a
+                from server.resources.workday import workday
+                return workday(request_context)
+
+            if norm in ('/api/data/intake-file', '/api/data/intake-undo') and method == 'POST':
+                if (a := _auth(request_context)):
+                    return a
+                from server.materials.intake import intake
+                return intake(request_context, undo=norm.endswith('-undo'))
+
             if norm == '/api/data/load' and method == 'GET':
                 if (a := _auth(request_context)):
                     return a
@@ -523,32 +558,77 @@ class ResourcesRouter:
 
     # ---------- 数据管理 ----------
 
+    def dashboard_data(self, request_context) -> Dict[str, Any]:
+        """一次读事务内完成首页统计，不加载业务快照、个人资料或保存版本。"""
+        role = request_context['user'].get('role', 'viewer')
+        data = {}
+        with data_store.db.transaction():
+            if has_permission(role, SECTION_MODULES['projects'], 'view'):
+                data['projectCount'] = data_store.projects.count()
+                data['preparingCount'] = data_store.projects.count('status = ?', ('筹备中',))
+                # 兼容本地时间和前端带时区的 ISO 时间，时间相同沿用原列表创建时间顺序。
+                data['recentProjects'] = data_store.db.fetchall("""
+                    SELECT id, name, type, status FROM projects
+                    ORDER BY julianday(coalesce(nullif(updated_at, ''), created_at), 'utc') DESC,
+                             created_at DESC, rowid
+                    LIMIT 5
+                """)
+            if has_permission(role, SECTION_MODULES['organizations'], 'view'):
+                data['organizationCount'] = data_store.organizations.count()
+            if has_permission(role, SECTION_MODULES['players'], 'view'):
+                data['playerCount'] = data_store.players.count()
+            if has_permission(role, SECTION_MODULES['knowledge'], 'view'):
+                data['knowledgeCount'] = data_store.knowledge.count()
+        return _ok({'success': True, 'data': data})
+
     def load_data(self, request_context) -> Dict[str, Any]:
         """返回可见业务数据；登录凭据不进入浏览器的普通数据快照。"""
         # 日志和通知使用各自接口；普通页面不随业务数据加载完整历史记录。
-        data = data_store.load_all_data(sections=set(SECTION_MODULES) | {'users'})
+        modules = {**SECTION_MODULES, 'users': 'users'}
+        requested = _qp(request_context, 'sections')
+        sections = set(requested.split(',')) if requested else set(modules)
+        if sections - modules.keys():
+            return _ok({'success': False, 'message': '未知的数据段'}, 400)
+        role = request_context.get('user', {}).get('role', 'viewer')
+        visible = {key for key in sections if has_permission(role, modules[key], 'view')}
+        shared = {key for key in sections - visible
+                  if key == 'config' or any(has_permission(role, business, 'view')
+                                            for business in SHARED_READ_MODULES.get(key, ()))}
+        data = data_store.load_all_data(sections=visible | shared)
         for user in data.get('users', []):
             user.pop('password', None)
-        role = request_context.get('user', {}).get('role', 'viewer')
-        for key, module in {**SECTION_MODULES, 'users': 'users'}.items():
-            if not has_permission(role, module, 'view'):
-                data.get('_revisions', {}).pop(key, None)
-                if key == 'config':
-                    allowed = set().union(*(fields for business, fields in SHARED_CONFIG_FIELDS.items()
-                                            if has_permission(role, business, 'view')))
-                    data[key] = {k: v for k, v in data.get(key, {}).items() if k in allowed}
-                elif any(has_permission(role, business, 'view')
-                         for business in SHARED_READ_MODULES.get(key, ())):
-                    continue
-                else:
-                    data.pop(key, None)
-        return _ok({'success': True, 'data': data, 'exists': True})
+        for key in shared:
+            data['_revisions'].pop(key, None)
+        if 'config' in shared:
+            allowed = set().union(*(fields for business, fields in SHARED_CONFIG_FIELDS.items()
+                                    if has_permission(role, business, 'view')))
+            data['config'] = {k: v for k, v in data.get('config', {}).items() if k in allowed}
+        response = {'success': True, 'data': data, 'exists': True}
+        if 'players' in visible:
+            response['playerEdit'] = True
+        return _ok(response)
 
     def save_data(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """校验写入范围、权限和加载版本，再原子保存。"""
         payload = _json_body(request_context)
         if not isinstance(payload, dict):
             return _ok({'success': False, 'message': '请求体必须是 JSON 对象'}, 400)
+        if '_playerEdit' in payload:
+            for action in ('view', 'edit'):
+                if denied := _perm(request_context, 'players', action):
+                    return denied
+            edit = payload['_playerEdit']
+            if len(payload) != 1 or not isinstance(edit, dict) or set(edit) != {'before', 'changes'}:
+                return _ok({'success': False, 'message': '单条修改不能混用其他保存参数'}, 400)
+            try:
+                player = data_store.edit_player(edit['before'], edit['changes'])
+                return _ok({'success': True, 'player': player})
+            except SnapshotConflictError:
+                return _ok({'success': False, 'message': '该选手已被修改或删除，请刷新并核对后再保存'}, 409)
+            except ValueError as exc:
+                return _ok({'success': False, 'message': str(exc)}, 400)
+            except sqlite3.IntegrityError:
+                return _ok({'success': False, 'message': '关联的项目或机构无效，未保存修改'}, 400)
         keys = set(payload) - {'_snapshot', '_revisions', '_version'}
         if not keys:
             return _ok({'success': False, 'message': '没有要保存的数据'}, 400)
@@ -557,11 +637,17 @@ class ResourcesRouter:
         revisions = payload.get('_revisions')
         if not isinstance(revisions, dict) or any(not isinstance(revisions.get(k), str) for k in keys):
             return _ok({'success': False, 'message': '缺少数据版本，请刷新页面后重试'}, 409)
-        current = data_store.load_all_data(sections=keys)
+        needs_delete_check = set()
         for key in keys:
             module = SECTION_MODULES[key]
             if (denied := _perm(request_context, module, 'edit')):
                 return denied
+            if not has_permission(request_context['user'].get('role', 'viewer'), module, 'delete'):
+                needs_delete_check.add(key)
+        # 已有删除权限时无需为差集判断再读一遍全表，事务内的版本校验始终执行。
+        current = data_store.load_all_data(sections=needs_delete_check) if needs_delete_check else {}
+        for key in needs_delete_check:
+            module = SECTION_MODULES[key]
             if _record_ids(key, current.get(key)) - _record_ids(key, payload[key]):
                 if (denied := _perm(request_context, module, 'delete')):
                     return denied
@@ -593,16 +679,14 @@ class ResourcesRouter:
         """直接从服务端的一致快照创建业务数据备份，不信任客户端缓存。"""
         payload = data_store.load_all_data()
         name = datetime.now().strftime('%Y-%m-%d_%H-%M-%S') + '_' + uuid.uuid4().hex[:8]
-        target = os.path.join(BACKUP_DIR, name)
         try:
-            os.makedirs(target, exist_ok=False)
-            with open(os.path.join(target, 'workbench_data.json'), 'w', encoding='utf-8') as f:
-                json.dump(payload, f, ensure_ascii=False, indent=2)
+            with publish_backup(BACKUP_DIR, name, 'workbench_data.json') as stage:
+                atomic_json(stage / 'workbench_data.json', payload)
         except Exception as e:
             logger.error(f"创建备份失败: {e}", exc_info=True)
             return _ok({'success': False, 'message': f'创建备份失败: {e}'}, 500)
 
-        # 顺手轮转，避免手动备份无限增长（与启动期维护同一套规则）
+        # 只轮转自动备份，保留手动创建的所有备份。
         try:
             from server.database.maintenance import rotate_backups
             rotate_backups(BACKUP_DIR, keep=20)
@@ -622,10 +706,9 @@ class ResourcesRouter:
                 names = []
             for name in names:
                 path = os.path.join(BACKUP_DIR, name)
-                if not os.path.isdir(path):
+                if not os.path.isdir(path) or name.startswith('.'):
                     continue
-                has_json = os.path.isfile(os.path.join(path, 'workbench_data.json'))
-                has_db = os.path.isfile(os.path.join(path, 'workbench.db'))
+                scope = backup_scope(path)
                 date, time_str = _split_backup_name(name)
                 try:
                     from server.database.maintenance import is_auto_backup
@@ -636,7 +719,8 @@ class ResourcesRouter:
                     'name': name,
                     'date': date,
                     'time': time_str,
-                    'has_data': has_json or has_db,
+                    'has_data': scope != 'invalid',
+                    'scope': scope,
                     'is_auto': auto,
                 })
         return _ok({'success': True, 'backups': backups})
@@ -645,34 +729,33 @@ class ResourcesRouter:
         """服务端校验后恢复备份中所有业务段；SQLite 备份通过在线备份 API 恢复。"""
         payload = _json_body(request_context)
         raw_name = (payload or {}).get('backup_name', '') if isinstance(payload, dict) else ''
-        name = _sanitize_filename(raw_name)
-        if not name:
-            return _ok({'success': False, 'message': '缺少备份名称'}, 400)
+        if not valid_entity_name(raw_name) or raw_name.startswith('.'):
+            return _ok({'success': False, 'message': '备份名称无效'}, 400)
+        name = raw_name
 
         backup_path = os.path.join(BACKUP_DIR, name)
         if not os.path.isdir(backup_path):
             return _ok({'success': False, 'message': f'备份不存在: {name}'}, 404)
 
-        json_path = os.path.join(backup_path, 'workbench_data.json')
-        if os.path.isfile(json_path):
-            try:
-                with open(json_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-            except Exception as e:
-                return _ok({'success': False, 'message': f'备份文件损坏: {e}'}, 500)
-            return self._restore_payload(data)
+        scope = backup_scope(backup_path)
+        if scope == 'invalid':
+            return _ok({'success': False, 'message': '备份不完整或来源无效，已中止恢复'}, 400)
+        if payload.get('scope', scope) != scope:
+            return _ok({'success': False, 'message': '备份类型发生变化，请重新确认'}, 409)
+        if scope == 'database':
+            from server.database.migrate import DataMigrator
+            if DataMigrator().rollback_from_backup(name):
+                return _ok({'success': True, 'scope': scope, 'message': '数据库已恢复'})
+            return _ok({'success': False, 'message': '数据库校验或恢复失败，未使用目录中的 JSON'}, 500)
 
-        if os.path.isfile(os.path.join(backup_path, 'workbench.db')):
-            try:
-                from server.database.migrate import DataMigrator
-                if DataMigrator().rollback_from_backup(name):
-                    return _ok({'success': True, 'message': '备份恢复成功',
-                                'data': data_store.load_all_data()})
-            except Exception as e:
-                logger.error(f"数据库备份回滚失败: {e}", exc_info=True)
-            return _ok({'success': False, 'message': '恢复数据库备份失败'}, 500)
-
-        return _ok({'success': False, 'message': '备份中没有任何数据文件'}, 404)
+        try:
+            with open(os.path.join(backup_path, 'workbench_data.json'), encoding='utf-8') as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return _ok({'success': False, 'message': '备份文件损坏，已中止恢复'}, 400)
+        response = self._restore_payload(data)
+        response['body']['scope'] = scope
+        return response
 
     def delete_backup(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """删除一份备份。
@@ -683,9 +766,9 @@ class ResourcesRouter:
         """
         payload = _json_body(request_context)
         raw_name = (payload or {}).get('name', '') if isinstance(payload, dict) else ''
-        name = _sanitize_filename(raw_name)
-        if not name:
-            return _ok({'success': False, 'message': '缺少备份名称'}, 400)
+        if not valid_entity_name(raw_name) or raw_name.startswith('.'):
+            return _ok({'success': False, 'message': '备份名称无效'}, 400)
+        name = raw_name
 
         backup_root = os.path.abspath(BACKUP_DIR)
         target = os.path.abspath(os.path.join(backup_root, name))
@@ -821,12 +904,25 @@ class ResourcesRouter:
         for kind, field in (('project', 'projectName'),
                             ('player', 'playerName'),
                             ('org', 'orgName')):
-            entity = (fields.get(field) or '').strip()
+            entity = fields.get(field)
             if not entity:
                 continue
+            if not valid_entity_name(entity):
+                return _ok({'success': False, 'message': '名称无法原样用作归档目录，请检查斜杠和特殊字符'}, 400)
             top = _ENTITY_TOP_DIR[kind]
             sub = resolve_subdir_for_type(top, material_type)
-            dest_dir = _safe_under(get_archives_dir(), top, entity, sub)
+            if kind == 'player' and fields.get('playerId'):
+                from server.materials.intake import player_directory
+                if (denied := _perm(request_context, 'players', 'edit')):
+                    return denied
+                pid = fields['playerId']
+                base = player_directory(get_archives_dir(), pid)
+                row = data_store.db.fetchone('SELECT name FROM players WHERE id=?', (pid,))
+                if not base or not row or row['name'] != entity:
+                    return _ok({'success': False, 'message': '选手信息已变化，请重新打开详情'}, 409)
+                dest_dir = _safe_under(base, sub)
+            else:
+                dest_dir = _safe_under(get_archives_dir(), top, entity, sub)
             entity_material = True
             material_stage = (fields.get('stage') or '').strip() if kind == 'player' else ''
             final_name = _compose_filename(

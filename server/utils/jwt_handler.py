@@ -55,8 +55,8 @@ class JWTHandler:
         if env_secret:
             return env_secret
 
-        config_dir = os.environ.get('WORKBENCH_DATA_DIR') or os.path.join(
-            os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'data')
+        from server.config import BASE_DIR
+        config_dir = os.environ.get('WORKBENCH_DATA_DIR') or os.path.join(BASE_DIR, 'data')
         config_file = os.path.join(config_dir, '.jwt_secret')
 
         # 确保目录存在

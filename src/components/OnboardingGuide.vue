@@ -37,7 +37,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import Modal from './Modal.vue'
-import { get } from '../services/http'
+import { loadDashboard } from '../services/dashboard'
 
 /**
  * 安装后首次使用的引导。
@@ -90,19 +90,15 @@ async function maybeShow() {
   if (checked || isDone()) return
   checked = true
   try {
-    const res = await get('/api/data/load')
-    const d = res.data || {}
-    const hasData = Boolean(
-      (d.projects && d.projects.length) ||
-      (d.organizations && d.organizations.length) ||
-      (d.players && d.players.length)
-    )
-    if (hasData) {
+    const { projectCount, organizationCount, playerCount } = await loadDashboard()
+    if (!props.active) return
+    if (projectCount || organizationCount || playerCount) {
       // 已有数据说明不是全新部署，直接标记为已看过，不再打扰
       markDone()
       return
     }
-    visible.value = true
+    // 受限账号看不到的模块不能视为空库。
+    visible.value = [projectCount, organizationCount, playerCount].every(n => n === 0)
   } catch (e) {
     // 检查失败就不显示引导，绝不影响正常使用
     console.warn('首次使用引导检查跳过:', e)
@@ -113,6 +109,10 @@ watch(
   () => props.active,
   (v) => {
     if (v) maybeShow()
+    else {
+      checked = false
+      visible.value = false
+    }
   },
   { immediate: true }
 )

@@ -267,7 +267,7 @@ class SystemRouter:
             ('knowledge', data_store.knowledge), ('users', data_store.users),
         ):
             try:
-                counts[name] = model.get_all().__len__()
+                counts[name] = model.count()
             except Exception:
                 counts[name] = 0
         return _ok({
@@ -417,13 +417,15 @@ class SystemRouter:
                 kind,
                 _qp(request_context, 'name', ''),
                 _qp(request_context, 'fileName', ''),
-                _qp(request_context, 'materialType', ''))
+                _qp(request_context, 'materialType', ''), _qp(request_context, 'playerId', ''))
         except Exception as e:
             logger.warning(f"定位预览文件失败: {e}")
             return None
 
     def preview_text(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         source = _qp(request_context, 'source', 'project')
+        if source == 'player' and (denied := self._perm(request_context, 'players', 'view')):
+            return denied
         target = self._locate_preview_file(source, request_context)
         if not target:
             return _ok({'success': False, 'message': '文件不存在或无法定位'}, 404)

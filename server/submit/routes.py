@@ -44,7 +44,7 @@ from server.utils.auth_middleware import extract_user_from_request
 from server.utils.permissions import has_permission
 from server.materials.metadata import store_material_file
 from server.resources.routes import (
-    _ok, _parse_multipart, _safe_under, _sanitize_filename, _compose_filename,
+    _ok, _parse_multipart, _safe_under, valid_entity_name, _sanitize_filename, _compose_filename,
     get_archives_dir,
 )
 
@@ -401,7 +401,7 @@ def _type_icon(name: str) -> str:
 def _target_dir(entity_type: str, entity_name: str, material_type: str) -> Optional[str]:
     """推导落盘目录：<归档>/<一级分类>/<实体名>/<类型目录>/"""
     top = _ENTITY_TOP_DIR.get(entity_type)
-    if not top or not entity_name:
+    if not top or not valid_entity_name(entity_name):
         return None
     sub = resolve_subdir_for_type(top, material_type)
     return _safe_under(get_archives_dir(), top, entity_name, sub)
@@ -493,8 +493,8 @@ class SubmitRouter:
         entity = _resolve_entity(entity_type, entity_id)
         if not entity:
             return _ok({'success': False, 'message': '选手 / 机构不存在'}, 404)
-        if not (entity.get('name') or '').strip():
-            return _ok({'success': False, 'message': '该实体没有名称，无法生成目录'}, 400)
+        if not valid_entity_name(entity.get('name')):
+            return _ok({'success': False, 'message': '该名称无法原样用作归档目录，请检查斜杠和特殊字符'}, 400)
 
         try:
             days = int(payload.get('expiresInDays', DEFAULT_EXPIRES_DAYS))

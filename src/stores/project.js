@@ -22,7 +22,7 @@ export const useProjectStore = defineStore('project', () => {
     loading.value = true
     error.value = null
     try {
-      await dataService.load()
+      await dataService.load(['projects'])
       projects.value = dataService.getData('projects') || []
       revision = dataService.getRevision('projects')
       loaded.value = true
@@ -38,8 +38,8 @@ export const useProjectStore = defineStore('project', () => {
 
   const loadProjects = () => mutate(readProjects)
 
-  const ensureLoaded = async () => {
-    if (!loaded.value) await readProjects()
+  const ensureLoaded = async (refresh = false) => {
+    if (refresh || !loaded.value) await readProjects()
     if (!loaded.value) throw new Error(error.value || '数据加载失败，无法保存，请重试')
   }
 
@@ -105,24 +105,30 @@ export const useProjectStore = defineStore('project', () => {
     }
   })
 
-  const deleteProject = id => mutate(async () => {
-    await ensureLoaded()
+  const deleteProject = id => deleteProjects([id])
+
+  const deleteProjects = (ids, { refresh = false, verify } = {}) => mutate(async () => {
+    await ensureLoaded(refresh)
     loading.value = true
     error.value = null
     try {
-      const project = projects.value.find(p => p.id === id)
-      await persist(projects.value.filter(p => p.id !== id))
+      const selected = new Set(ids)
+      const removed = projects.value.filter(item => selected.has(item.id))
+      verify?.(removed)
+      if (!removed.length) return
+      await persist(projects.value.filter(item => !selected.has(item.id)))
 
-      try {
-        const auditStore = useAuditLogStore()
-        await auditStore.addLog({
-          action: 'delete_project',
-          actionType: 'delete',
-          target: '项目',
-          description: `删除项目"${project?.name || '未命名'}"`
-        })
-      } catch (e) {
-        console.warn('记录审计日志失败:', e)
+      for (const item of removed) {
+        try {
+          await useAuditLogStore().addLog({
+            action: 'delete_project',
+            actionType: 'delete',
+            target: '项目',
+            description: '删除项目"' + (item.name || '未命名') + '"'
+          })
+        } catch (e) {
+          console.warn('记录审计日志失败:', e)
+        }
       }
     } catch (e) {
       console.error('删除项目失败:', e)
@@ -162,6 +168,7 @@ export const useProjectStore = defineStore('project', () => {
     saveProject,
     updateProject,
     deleteProject,
+    deleteProjects,
     getActiveProjects,
     getProjectStats
   }

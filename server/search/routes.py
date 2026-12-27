@@ -9,7 +9,6 @@ Global search API routes module.
 """
 
 import os
-import json
 import logging
 from datetime import datetime
 from typing import Dict, Any, List, Optional
@@ -17,6 +16,7 @@ from server.database.store import data_store
 from server.utils.auth_middleware import extract_user_from_request
 from server.archive.taxonomy import ARCHIVE_TOP_DIRS
 from server.search import index
+from server.utils.permissions import has_permission
 
 logger = logging.getLogger(__name__)
 
@@ -54,10 +54,6 @@ class SearchRouter:
             'body': {'success': False, 'error': 'Method Not Allowed'},
             'headers': {'Content-Type': 'application/json'}
         }
-
-    def _match(self, fields: List[str], q: str) -> bool:
-        ql = q.lower()
-        return any(ql in (str(f) or '').lower() for f in fields if f is not None)
 
     # 文件扩展名 → 类别（用于 files 分组的 type 维度与筛选）
     EXT_CATEGORY = {
@@ -122,9 +118,10 @@ class SearchRouter:
                         if kind != 'archive' or entity_l not in ent.lower():
                             continue
                     try:
-                        mtime = os.path.getmtime(full)
+                        stat = os.stat(full)
+                        mtime = stat.st_mtime
                         mdate = datetime.fromtimestamp(mtime).strftime('%Y-%m-%d')
-                        size = os.path.getsize(full)
+                        size = stat.st_size
                     except OSError:
                         mtime, mdate, size = 0, '', 0
                     if not self._date_in_range(mdate, date_from, date_to):
@@ -156,38 +153,20 @@ class SearchRouter:
         else:
             modules = ALL_MODULES
 
+        # 先按与快照、打印及素材接口一致的权限筛选，跳过不可见模块的索引与目录。
+        role = request_context['user'].get('role', 'viewer')
+        domains = {'certificates': 'projects', 'printLogs': 'projects', 'files': 'resources'}
+        modules = [m for m in modules if has_permission(role, domains.get(m, m), 'view')]
         results: Dict[str, List[Dict[str, Any]]] = {}
-        entity_l = entity.lower()
-        PER_MODULE_CAP = 50
         targets = [m for m in modules if m != 'files']
-
-        # 走 FTS5 索引：不再把实体表整表读进内存逐条匹配。
-        # 索引过期时（数据保存过）在这里一次性重建 —— 重建要落盘，必须包事务。
-        conn = data_store.db.get_connection()
-        with data_store.db.transaction(immediate=True):
-            index.ensure_fresh(conn)
-        rows = index.search(conn, q) if q else index.all_docs(conn)
-
+        rows = index.search(data_store.db, targets, q, type_filter, entity.lower(), date_from, date_to)
         for r in rows:
-            module = r.get('module')
-            if module not in targets:
-                continue
-            bucket = results.get(module)
-            if bucket is not None and len(bucket) >= PER_MODULE_CAP:
-                continue
-            category = (r.get('category') or '')
-            if type_filter and type_filter != category.lower():
-                continue
-            if entity_l and entity_l not in (r.get('entity_names') or '').lower():
-                continue
-            if not self._date_in_range(r.get('doc_date') or '', date_from, date_to):
-                continue
-            results.setdefault(module, []).append({
+            results.setdefault(r['module'], []).append({
                 'id': r.get('doc_id'),
                 'title': r.get('display_title') or '(未命名)',
                 'sub': r.get('display_sub') or '',
                 'route': r.get('route') or '',
-                'category': category,
+                'category': r.get('category') or '',
                 'modified': 0,
             })
 

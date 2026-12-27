@@ -70,7 +70,7 @@ export const useChecklistStore = defineStore('checklist', () => {
     loading.value = true
     error.value = null
     try {
-      await dataService.load()
+      await dataService.load(['projectChecklists', 'checklists'])
       let saved = dataService.getData('projectChecklists')
       revision = dataService.getRevision('projectChecklists')
       if (!revision) throw new Error('没有读取清单数据的权限')

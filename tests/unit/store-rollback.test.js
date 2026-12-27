@@ -27,10 +27,15 @@ function fixture(spec) {
   let revision = 'r1'
   let pending
   const service = {
-    attempts: [], loads: 0, nextError: null, nextGate: null, auditError: null,
+    attempts: [], logs: [], loads: 0, nextError: null, nextGate: null, auditError: null,
     async load() { service.loads++ },
+    importRow(row) {
+      state.push(row)
+      revision = 'after-import'
+    },
     getData: () => clone(state),
     getRevision: () => revision,
+    supportsPlayerEdit: () => false,
     setData(key, value, expected) { pending = { key, value: clone(value), expected } },
     async save() {
       const batch = pending
@@ -60,14 +65,60 @@ function fixture(spec) {
     .replace(/^import .*$/mg, '').replace(/^export /mg, '')
   const factory = new Function('defineStore', 'ref', 'dataService', 'useAuditLogStore', 'get', 'console',
     `${source}\nreturn ${spec.factory};`)
-  const store = factory(defineStore, ref, service, () => ({ async addLog() {
+  const store = factory(defineStore, ref, service, () => ({ async addLog(log) {
     if (service.auditError) throw service.auditError
+    service.logs.push(log)
   } }), async () => ({}), quietConsole)()
   return { store, service, server: () => clone(state) }
 }
 
 describe('Store mutations only become visible after successful persistence', () => {
+  it('player: bulk removal uses one atomic save, retains selection on failure and audits each deletion', async () => {
+    const { store, service, server } = fixture(cases.find(item => item.file === 'player'))
+    await store.loadPlayers()
+    store.setCurrentPlayer(store.players[1])
+    service.nextError = new Error('revision conflict')
+    await assert.rejects(store.deletePlayers(['a', 'b']), /revision conflict/)
+    assert.equal(store.currentPlayer.id, 'b')
+    assert.equal(store.players.length, 2)
+    assert.equal(server().length, 2)
+    assert.equal(service.logs.length, 0)
+    await store.deletePlayers(['a', 'b', 'a'])
+    assert.equal(service.attempts.length, 2)
+    assert.equal(store.players.length, 0)
+    assert.equal(store.currentPlayer, null)
+    assert.deepEqual(server(), [])
+    assert.deepEqual(service.logs.map(log => log.description), ['删除选手"Original A"', '删除选手"Original B"'])
+  })
+
   for (const spec of cases) {
+    if (['project', 'organization'].includes(spec.file)) {
+      it(spec.file + ': a paged selection can include a newly imported row', async () => {
+        const { store, service, server } = fixture(spec)
+        await store[spec.load]()
+        service.importRow({ id: 'c', name: 'Imported' })
+        await store[spec.remove + 's'](['c'], { refresh: true })
+        assert.equal(service.loads, 2)
+        assert.equal(service.attempts.length, 1)
+        assert.deepEqual(server().map(row => row.id), ['a', 'b'])
+        assert.equal(service.logs.length, 1)
+      })
+
+      it(spec.file + ': multi-page deletion saves once, rolls back on conflict and audits removed rows', async () => {
+        const { store, service, server } = fixture(spec)
+        await store[spec.load]()
+        const remove = store[spec.remove + 's']
+        service.nextError = new Error('conflict')
+        await assert.rejects(remove(['a', 'b']), /conflict/)
+        assert.equal(store[spec.list].length, 2)
+        assert.equal(service.logs.length, 0)
+        await remove(['a', 'b', 'a'])
+        assert.equal(service.attempts.length, 2)
+        assert.deepEqual(server(), [])
+        assert.equal(service.logs.length, 2)
+      })
+    }
+
     it(`${spec.file}: failed create preserves its input and does not duplicate a retry`, async () => {
       const { store, service, server } = fixture(spec)
       await store[spec.load]()
@@ -188,4 +239,31 @@ describe('Store mutations only become visible after successful persistence', () 
       assert.equal(store.error, null)
     })
   }
+})
+
+describe('Player row edits', () => {
+  it('keeps the original row on conflict, strips scan data, and refreshes before a subsequent bulk save', async () => {
+    const { store, service, server } = fixture(cases.find(item => item.file === 'player'))
+    service.supportsPlayerEdit = () => true
+    await store.loadPlayers()
+    const original = server()[0]
+    store.players[0].materials = [{ name: 'pdf' }]
+    store.players[0].missingTypes = ['报名表']
+    store.setCurrentPlayer(store.players[0])
+    service.savePlayerEdit = async (before, changes) => {
+      assert.deepEqual(before, original)
+      assert.deepEqual(changes, { name: 'Renamed' })
+      throw new Error('conflict')
+    }
+    await assert.rejects(store.updatePlayer('a', { name: 'Renamed' }), /conflict/)
+    assert.equal(store.currentPlayer.name, 'Original A')
+    assert.equal(service.logs.length, 0)
+    service.savePlayerEdit = async (before, changes) => ({ ...before, ...changes })
+    await store.updatePlayer('a', { name: 'Renamed' })
+    assert.equal(store.currentPlayer.name, 'Renamed')
+    assert.equal(service.attempts.length, 0)
+    await assert.rejects(store.deletePlayer('a'), /变更/)
+    assert.equal(service.loads, 2)
+    assert.equal(server().length, 2)
+  })
 })

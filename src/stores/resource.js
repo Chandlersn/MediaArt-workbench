@@ -24,7 +24,7 @@ export const useResourceStore = defineStore('resource', () => {
   const load = async () => {
     loading.value = true
     try {
-      await dataService.load()
+      await dataService.load(['config'])
       const config = dataService.getData('config') || {}
       loadedConfig = JSON.parse(JSON.stringify(config))
       configRevision = dataService.getRevision('config')

@@ -8,6 +8,7 @@
 export const STORAGE_KEYS = {
   ACCESS_TOKEN: 'workbench_access_token',
   REFRESH_TOKEN: 'workbench_refresh_token',
+  SESSION: 'workbench_login_session',
   USER_INFO: 'workbench_user',
   TOKEN_EXPIRES: 'workbench_token_expires',
   THEME: 'theme'
@@ -50,8 +51,17 @@ export function getUserInfo() {
   }
 }
 
-// 保存认证数据
-export function saveAuthData(accessToken, refreshToken, expiresIn, user) {
+// 登录建立新会话，刷新只轮换令牌。兼容升级前已登录且没有会话标识的标签页。
+export function getAuthSession() {
+  const user = getUserInfo()
+  return JSON.stringify([localStorage.getItem(STORAGE_KEYS.SESSION), user?.id, user?.username, user?.role])
+}
+
+export function saveAuthData(accessToken, refreshToken, expiresIn, user, renewing = false) {
+  if (!renewing) {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16))).join('-')
+    localStorage.setItem(STORAGE_KEYS.SESSION, id)
+  }
   localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken)
   localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken)
 
@@ -67,6 +77,7 @@ export function saveAuthData(accessToken, refreshToken, expiresIn, user) {
 
 // 清除认证数据
 export function clearAuthData() {
+  localStorage.removeItem(STORAGE_KEYS.SESSION)
   localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
   localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)
   localStorage.removeItem(STORAGE_KEYS.USER_INFO)

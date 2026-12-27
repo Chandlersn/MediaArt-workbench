@@ -13,6 +13,20 @@ import shutil
 # 添加项目根目录到 Python 路径
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+# 模块导入即可能构造单例。收集阶段也只允许测试进程使用独立的业务根。
+_test_root = tempfile.TemporaryDirectory(prefix='mediaart-pytest-')
+os.environ['WORKBENCH_HOME'] = _test_root.name
+os.environ['WORKBENCH_DATA_DIR'] = os.path.join(_test_root.name, 'data')
+
+
+def pytest_sessionfinish(session, exitstatus):
+    database = sys.modules.get('server.database.db')
+    if database:
+        for connection in getattr(database._local, 'connections', {}).values():
+            connection.close()
+    _test_root.cleanup()
+
+
 # JWT 在测试收集时就会初始化；测试进程始终使用假密钥，不读取或生成业务密钥文件。
 os.environ['WORKBENCH_JWT_SECRET'] = 'mediaart-unit-tests-only-key-not-for-production-use'
 

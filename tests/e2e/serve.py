@@ -25,6 +25,7 @@ def main():
         os.chdir(fixture)
         os.environ['WORKBENCH_HOST'] = '127.0.0.1'
         os.environ['WORKBENCH_PORT'] = os.environ.get('WORKBENCH_E2E_PORT', '18080')
+        os.environ['WORKBENCH_HOME'] = str(fixture)
         os.environ['WORKBENCH_JWT_SECRET'] = 'mediaart-browser-tests-only-never-a-business-secret'
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
 

@@ -317,21 +317,22 @@
           <button class="modal-close" @click="showBackup = false">&times;</button>
         </div>
         <div class="modal-body">
-          <p class="empty-hint">业务数据备份包含证书、模板配置和清单；附件文件、打印历史和提交链接需另行保留。</p>
+          <p class="empty-hint">业务快照只恢复所含数据。整库回滚还会覆盖账号、打印历史和提交链接。两者均不含附件文件。</p>
           <div v-if="backupLoading" class="status-loading">加载备份列表中...</div>
           <div v-else-if="backups.length === 0" class="empty-hint">
             暂无服务端备份，点击"创建备份"生成第一份备份
           </div>
           <div v-else class="backup-list">
-            <div v-for="backup in backups" :key="backup.name" class="backup-item">
+            <div v-for="backup in backups" :key="backup.name" class="backup-item" :title="backup.name">
               <div class="backup-info">
                 <span class="backup-name">{{ backup.date }}</span>
                 <span class="backup-time" v-if="backup.time">{{ backup.time }}</span>
                 <!-- 自动备份由系统每日创建、只保留最近 20 份；手动备份不参与轮转，会一直留着 -->
-                <span class="backup-badge badge-auto" v-if="backup.is_auto" title="系统每日自动创建，只保留最近 20 份">自动</span>
+                <span class="backup-badge badge-manual" v-if="backup.scope === 'database'">SQLite 整库</span>
+                <span class="backup-badge badge-auto" v-else-if="backup.is_auto" title="系统每日自动创建，只保留最近 20 份">自动</span>
                 <span class="backup-badge badge-manual" v-else title="手动创建，不参与自动清理，会一直保留">手动</span>
-                <span class="backup-badge" v-if="backup.has_data">有数据</span>
-                <span class="backup-badge badge-warning" v-else>数据缺失</span>
+                <span class="backup-badge" v-if="backup.has_data && backup.scope !== 'database'">JSON 快照</span>
+                <span class="backup-badge badge-warning" v-else-if="!backup.has_data">数据缺失</span>
               </div>
               <div class="backup-actions">
                 <button class="btn-secondary btn-sm" :disabled="!backup.has_data || restoring" @click="restoreBackup(backup)">
@@ -470,6 +471,7 @@
 
 <script setup>
 import { ref, onMounted, onActivated } from 'vue'
+import { loadDashboard } from '../services/dashboard.js'
 import { CleanupUI } from '../services/cleanup'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
@@ -627,20 +629,13 @@ const syncDbToJson = async () => {
 
 const loadStats = async () => {
   try {
-    await dataService.load()
-    const data = {
-      projects: dataService.getData('projects'),
-      organizations: dataService.getData('organizations'),
-      players: dataService.getData('players'),
-      knowledge: dataService.getData('knowledge')
+    const summary = await loadDashboard()
+    stats.value = {
+      projects: summary.projectCount ?? '—',
+      organizations: summary.organizationCount ?? '—',
+      players: summary.playerCount ?? '—',
+      knowledge: summary.knowledgeCount ?? '—'
     }
-    stats.value.projects = Array.isArray(data.projects) ? data.projects.length : 0
-    stats.value.organizations = Array.isArray(data.organizations) ? data.organizations.length : 0
-    stats.value.players = Array.isArray(data.players) ? data.players.length : 0
-    stats.value.knowledge =
-      (data.knowledge?.solutions?.length || 0) +
-      (data.knowledge?.practices?.length || 0) +
-      (data.knowledge?.training?.length || 0)
   } catch (e) {
     console.error('加载统计数据失败:', e)
   }
@@ -718,7 +713,7 @@ const loadArchivePath = async () => {
     updateArchivePathStatus()
   } catch (e) {
     try {
-      await dataService.load()
+      await dataService.load(['config'])
       const settings = dataService.getData('config') || {}
       archivePath.value = settings.archivePath || ''
       updateArchivePathStatus()
@@ -867,7 +862,7 @@ const loadResourcePath = async () => {
     updateResourcePathStatus()
   } catch (e) {
     try {
-      await dataService.load()
+      await dataService.load(['config'])
       const settings = dataService.getData('config') || {}
       resourcePath.value = settings.resourcePath || ''
       updateResourcePathStatus()
@@ -943,7 +938,7 @@ let categoryQueue = Promise.resolve()
 
 const loadResourceCategories = async () => {
   try {
-    await dataService.load()
+    await dataService.load(['config'])
     const settings = dataService.getData('config') || {}
     categoriesRevision = dataService.getRevision('config')
     if (!categoriesRevision) throw new Error('没有读取资源分类的权限')
@@ -1087,9 +1082,13 @@ const createBackup = async () => {
 }
 
 const restoreBackup = async (backup) => {
+  const database = backup.scope === 'database'
+  const scope = database
+    ? '将回滚整个 SQLite 数据库，包括账号、打印历史和提交链接。附件文件保持不变。'
+    : '仅恢复 JSON 所含的业务数据。附件、打印历史和提交链接保持不变。'
   const confirmed = await confirm({
-    title: '恢复备份确认',
-    message: `确定要恢复备份 "${backup.name}" 吗？将覆盖备份中包含的业务数据；附件文件、打印历史和提交链接不在此备份范围内。`,
+    title: database ? '确认回滚整个数据库' : '恢复备份确认',
+    message: `确认恢复 ${backup.date} ${backup.time} 的备份“${backup.name}”吗？${scope}`,
     type: 'warning'
   })
   if (!confirmed) return
@@ -1097,7 +1096,7 @@ const restoreBackup = async (backup) => {
   restoring.value = true
   restoreTarget.value = backup.name
   try {
-    const result = await post('/api/data/restore', { backup_name: backup.name })
+    const result = await post('/api/data/restore', { backup_name: backup.name, scope: backup.scope })
     if (result.success) {
       success('备份中的业务数据已恢复！')
       window.location.reload()
@@ -1193,12 +1192,14 @@ const buildFields = (records, labels) => {
 }
 
 const showExportModal = async () => {
+  const keys = ['projects', 'organizations', 'players']
   try {
-    await dataService.load()
+    await dataService.load(keys)
   } catch (e) {
-    console.error('导出前加载数据失败:', e)
+    error('导出前加载数据失败，请重试')
+    return
   }
-  const data = dataService.getData()
+  const data = Object.fromEntries(keys.map(key => [key, dataService.getData(key)]))
   projectFields.value = buildFields(data.projects, PROJECT_FIELD_LABELS)
   orgFields.value = buildFields(data.organizations, ORG_FIELD_LABELS)
   playerFields.value = buildFields(data.players, PLAYER_FIELD_LABELS)
@@ -1270,18 +1271,21 @@ const exportDataJSON = async () => {
 }
 
 const exportDataCSV = async () => {
+  const keys = ['projects', 'organizations', 'players', 'finances', 'knowledge']
+    .filter(key => exportOptions.value[key] ||
+      (exportOptions.value.finances && ['projects', 'organizations'].includes(key)))
+  if (!keys.length) {
+    warning('请至少选择一项数据')
+    return
+  }
   try {
-    await dataService.load()
+    await dataService.load(keys)
   } catch (e) {
     console.error('加载数据失败:', e)
     alert({ title: '提示', message: '数据加载失败', type: 'warning' })
     return
   }
-  const data = dataService.getData()
-  if (!data) {
-    alert({ title: '提示', message: '数据加载失败', type: 'warning' })
-    return
-  }
+  const data = Object.fromEntries(keys.map(key => [key, dataService.getData(key)]))
 
   let csvContent = '\uFEFF'
   let hasData = false
@@ -1350,22 +1354,36 @@ const exportDataCSV = async () => {
     csvContent += '=== 财务数据 ===\n'
     csvContent += 'ID,类型,分类,金额,日期,关联机构,关联项目,摘要,备注\n'
 
+    const orgNames = new Map(data.organizations.map(o => [o.id, o.name]))
+    const projectNames = new Map(data.projects.map(p => [p.id, p.name]))
     data.finances.forEach(f => {
-      const org = data.organizations?.find(o => o.id === f.orgId)
-      const project = data.projects?.find(p => p.id === f.projectId)
       csvContent += `${[
         f.id,
         f.type,
         f.category,
         f.amount,
         f.date,
-        escapeCSV(org?.name || ''),
-        escapeCSV(project?.name || ''),
+        escapeCSV(orgNames.get(f.orgId) || ''),
+        escapeCSV(projectNames.get(f.projectId) || ''),
         escapeCSV(f.title || ''),
         escapeCSV(f.note || '')
       ].join(',')}\n`
     })
     csvContent += '\n'
+  }
+
+  if (exportOptions.value.knowledge) {
+    const items = Object.values(data.knowledge || {}).flat()
+    if (items.length) {
+      hasData = true
+      csvContent += '=== 知识库数据 ===\nID,分类,标题,摘要,作者,日期,标签,内容,关联\n'
+      for (const item of items) {
+        const date = String(item.date || item.updatedAt || item.createdAt || '').slice(0, 10)
+        const row = [item.id, item.type, item.title, item.description, item.author, date,
+          JSON.stringify(item.tags || []), JSON.stringify(item.fields || {}), JSON.stringify(item.links || [])]
+        csvContent += row.map(value => escapeCSV(value ?? '')).join(',') + '\n'
+      }
+    }
   }
 
   if (!hasData) {

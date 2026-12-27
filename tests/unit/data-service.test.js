@@ -4,7 +4,7 @@ import nodeAssert from 'node:assert/strict'
 function createService(get, post) {
   const source = fs.readFileSync(new URL('../../src/services/dataService.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/export /g, '')
-  return new Function('get', 'post', `${source}; return {load, getData, getRevision, setData, save, isLoaded}`)(get, post)
+  return new Function('get', 'post', `${source}; return {load, getData, getRevision, setData, save, isLoaded, clearData, supportsPlayerEdit, savePlayerEdit}`)(get, post)
 }
 
 const snapshot = () => ({ projects: [{ id: 'p1', name: 'Original' }],
@@ -119,5 +119,76 @@ describe('数据保存与冲突保护', () => {
     await Promise.all([loading, saving])
     nodeAssert.equal(service.getData('projects')[0].name, 'Edited during load')
     nodeAssert.equal(service.getRevision('projects'), 'p-v2')
+  })
+})
+
+describe('按需读取与会话隔离', () => {
+  it('同一轮合并数据段，保留未刷新的已加载段，权限收回时清空被省略的段和版本', async () => {
+    const paths = []
+    let data = snapshot()
+    const service = createService(async url => {
+      paths.push(url)
+      return { data: structuredClone(data) }
+    })
+    await Promise.all([service.load(['projects']), service.load(['organizations', 'projects'])])
+    nodeAssert.deepEqual(paths, ['/api/data/load?sections=organizations,projects'])
+    nodeAssert.equal(service.isLoaded('users'), false)
+    nodeAssert.equal(service.getRevision('projects'), 'p-v1')
+    data = { _revisions: {} }
+    await service.load(['projects'])
+    nodeAssert.equal(service.getRevision('projects'), undefined)
+    nodeAssert.equal(service.isLoaded('projects'), false)
+    nodeAssert.equal(service.getRevision('organizations'), 'o-v1')
+    nodeAssert.throws(() => service.setData('projects', [], 'p-v1'))
+  })
+
+  it('在途请求不能冒充尚未请求的数据段，整份读取可覆盖并发部分读取', async () => {
+    const paths = []
+    const service = createService(async url => {
+      paths.push(url)
+      return { data: snapshot() }
+    })
+    const first = service.load(['projects'])
+    await Promise.resolve()
+    await Promise.all([first, service.load(['organizations']), service.load()])
+    nodeAssert.deepEqual(paths, ['/api/data/load?sections=projects', '/api/data/load'])
+    nodeAssert.equal(service.isLoaded('users'), true)
+  })
+
+  it('账号切换后新请求不等待旧请求，迟到的响应不写入当前缓存', async () => {
+    let release
+    const service = createService(url => url.endsWith('projects')
+      ? new Promise(resolve => { release = resolve })
+      : Promise.resolve({ data: snapshot() }))
+    const old = service.load(['projects'])
+    await Promise.resolve()
+    service.clearData()
+    await service.load(['organizations'])
+    release({ data: snapshot() })
+    await nodeAssert.rejects(old, /登录状态/)
+    nodeAssert.equal(service.isLoaded('projects'), false)
+    nodeAssert.equal(service.getRevision('organizations'), 'o-v1')
+  })
+})
+
+describe('单行选手修改', () => {
+  it('提交一条原始记录，用返回行更新并作废旧整段版本', async () => {
+    const row = { id: 'p1', name: '甲' }
+    const data = { players: [row], _revisions: { players: 'v1' } }
+    const service = createService(async () => ({ data, playerEdit: true }), async (url, payload) => {
+      assert.equal(url, '/api/data/save')
+      assert.deepEqual(payload, { _playerEdit: { before: row, changes: { note: '新备注' } } })
+      return { success: true, player: { ...row, note: '新备注' } }
+    })
+    await service.load(['players'])
+    assert.equal(service.supportsPlayerEdit(), true)
+    const changes = { note: '新备注' }
+    const result = service.savePlayerEdit(row, changes)
+    changes.note = '在途变更'
+    assert.equal((await result).note, '新备注')
+    assert.equal(service.isLoaded('players'), false)
+    assert.throws(() => service.setData('players', [row], 'v1'))
+    service.clearData()
+    assert.equal(service.supportsPlayerEdit(), false)
   })
 })

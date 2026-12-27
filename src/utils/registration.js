@@ -1,0 +1,124 @@
+import { phone, idCard } from './formValidator.js'
+import { parseCsv } from './importCsv.js'
+
+const aliases = {
+  name: '姓名 选手姓名 参赛选手姓名 学员姓名 学生姓名 参赛者姓名 参赛人 姓名全称 名字 姓名必填 name',
+  gender: '性别 男女 gender',
+  category: '类别 艺术类别 专业 参赛类别 参赛专业 科目 参赛科目 category',
+  level: '级别 等级 组别 参赛组别 分组 level',
+  phone: '电话 联系电话 手机 手机号 手机号码 联系方式 家长电话 家长手机号 家长联系电话 phone',
+  idCard: '身份证 身份证号 身份证号码 证件号 证件号码 idcard',
+  org: '机构 机构名称 所属机构 培训机构 单位 所属单位 学校 学校名称 选送单位 报送机构 代表队 org',
+  project: '项目 项目名称 所属项目 赛事 赛事名称 活动名称 project',
+  stage: '阶段 赛段 赛程 参赛阶段 stage',
+  note: '备注 说明 note'
+}
+const clean = value => String(value ?? '').trim()
+const normal = value => clean(value).normalize('NFKC').replace(/[\s*：:()【】]/gu, '').toLowerCase()
+const columns = new Map(Object.entries(aliases).flatMap(([field, words]) => words.split(' ').map(w => [normal(w), field])))
+
+export function readSheet(matrix, fileName, sheet = '') {
+  const source = [fileName, sheet].filter(Boolean).join(' / ')
+  const head = matrix.slice(0, 20).findIndex(row => row.some(cell => columns.get(normal(cell)) === 'name'))
+  if (head === -1) throw new Error('前 20 行未找到姓名列')
+  const fields = matrix[head].map(label => columns.get(normal(label)))
+  const used = fields.filter(Boolean)
+  if (new Set(used).size !== used.length) throw new Error('存在重复的同义列，请合并后重试')
+  const rows = []
+  for (let i = head + 1; i < matrix.length; i++) {
+    const input = matrix[i]
+    if (!input?.some(v => clean(v))) continue
+    const values = {}
+    fields.forEach((field, j) => { if (field) values[field] = clean(input[j]) })
+    if (!Object.values(values).some(Boolean) || /^(合计|总计|小计)(?:[:：\s\d]|$)/.test(values.name)) continue
+    if (columns.get(normal(values.name)) === 'name') continue
+    rows.push({ values, source: source + ' · 第 ' + (i + 1) + ' 行', sheet, base: fileName.replace(/\.[^.]+$/, '') })
+  }
+  if (!rows.length) throw new Error('未找到有效数据行')
+  const ignored = matrix[head].filter((field, i) => clean(field) && !fields[i])
+  return { rows, ignored }
+}
+
+export async function readRegistrations(files) {
+  const entries = []
+  const warnings = []
+  function collect(file, sheet, parse) {
+    try {
+      const { rows, ignored } = readSheet(parse(), file, sheet)
+      entries.push(...rows)
+      if (ignored.length) warnings.push([file, sheet].filter(Boolean).join(' / ') + ' 未导入列 ' + ignored.join('、'))
+    } catch (e) { warnings.push([file, sheet].filter(Boolean).join(' / ') + ' · ' + e.message) }
+  }
+  for (const file of files) {
+    try {
+      if (file.size > 16 * 1024 * 1024) throw new Error('单表超过 16 MB，请拆分')
+      const bytes = await file.arrayBuffer()
+      if (/\.csv$/i.test(file.name)) {
+        let text
+        try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+        catch { text = new TextDecoder('gb18030', { fatal: true }).decode(bytes) }
+        collect(file.name, '', () => parseCsv(text, { matrix: true }))
+      } else if (/\.xlsx?$/i.test(file.name)) {
+        const { read, utils } = await import('xlsx')
+        const book = read(bytes, { type: 'array', cellFormula: false, cellHTML: false, sheetRows: 50001 })
+        book.SheetNames.forEach((name, i) => {
+          if (book.Workbook?.Sheets?.[i]?.Hidden) {
+            warnings.push(file.name + ' / ' + name + ' · 已跳过隐藏工作表')
+            return
+          }
+          collect(file.name, name, () => {
+            const sheet = book.Sheets[name]
+            const range = utils.decode_range(sheet['!fullref'] || sheet['!ref'] || 'A1')
+            if (range.e.r >= 50000 || range.e.c >= 256 || (range.e.r + 1) * (range.e.c + 1) > 2000000) {
+              throw new Error('表格范围过大，请拆分或清除多余空行和空列')
+            }
+            return utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: true, range: 0 })
+          })
+        })
+      } else throw new Error('仅支持 Excel 和 CSV')
+    } catch (e) { warnings.push(file.name + ' · ' + e.message) }
+  }
+  return { entries, warnings }
+}
+
+function lookup(list) {
+  const index = new Map()
+  for (const item of list) {
+    const key = normal(item.name)
+    index.set(key, index.has(key) ? null : item.id)
+  }
+  return index
+}
+
+export function previewRegistration(entries, context, defaults = {}) {
+  const orgs = lookup(context.organizations)
+  const projects = lookup(context.projects)
+  const identity = (name, org, project) => JSON.stringify([normal(name), org || '', project || ''])
+  const seen = new Set(context.players.map(p => identity(p.name, p.orgId, p.projectId)))
+  const cards = new Set(context.players.filter(p => p.idCard).map(p => identity(p.idCard, '', p.projectId)))
+  return entries.map(({ values, source, sheet, base }, index) => {
+    const { org, project, ...player } = values
+    const issues = []
+    if (!player.name) issues.push('缺少姓名')
+    else if (/[<>:"/\\|?*\p{Cc}]|\.\.|\.$/u.test(player.name)) issues.push('姓名包含归档不支持的字符')
+    const inferred = [...new Set([sheet, base].map(s => orgs.get(normal(s))).filter(v => v !== undefined))]
+    if (org) player.org_id = orgs.get(normal(org))
+    else if (inferred.length > 1 || inferred.includes(null)) issues.push('表名对应多个机构')
+    else player.org_id = inferred[0] || defaults.org || ''
+    player.project_id = project ? projects.get(normal(project)) : defaults.project || ''
+    if (org && !player.org_id) issues.push('机构不存在或重名 · ' + org)
+    if (project && !player.project_id) issues.push('项目不存在或重名 · ' + project)
+    player.stage ||= defaults.stage || '初赛'
+    if (/[<>:"/\\|?*\p{Cc}]|\.\.|\.$/u.test(player.stage)) issues.push('赛段包含归档不支持的字符')
+    if (phone(player.phone)) issues.push('电话格式有误')
+    if (idCard(player.idCard)) issues.push('身份证无效，请使用文本格式')
+    const key = identity(player.name, player.org_id, player.project_id)
+    const card = player.idCard && identity(player.idCard, '', player.project_id)
+    const duplicate = seen.has(key) || Boolean(card && cards.has(card))
+    if (!issues.length) {
+      seen.add(key)
+      if (card) cards.add(card)
+    }
+    return { index, source, player, error: issues.join('，'), duplicate, checked: !issues.length && !duplicate }
+  })
+}

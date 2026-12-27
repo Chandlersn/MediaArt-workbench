@@ -243,7 +243,7 @@ const loadTemplates = async () => {
   if (editor.value) return
   try {
     await enqueueTemplates(async () => {
-      await dataService.load()
+      await dataService.load(['printTemplates', 'certificates'])
       templates.value = dataService.getData('printTemplates') || []
       templatesRevision = dataService.getRevision('printTemplates')
       previewRecord.value = (dataService.getData('certificates') || [])[0] || null

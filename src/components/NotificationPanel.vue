@@ -76,7 +76,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { notificationService } from '../services/notificationService'
 
 const props = defineProps({
@@ -97,8 +97,6 @@ const unreadCount = ref(0)
 const currentFilter = ref('all')
 const listRef = ref(null)
 
-let pollTimer = null
-
 const filters = [
   { label: '全部', value: 'all' },
   { label: '未读', value: 'unread' },
@@ -115,6 +113,7 @@ const emptyText = computed(() => {
 
 const loadNotifications = async () => {
   loading.value = true
+  currentPage.value = 1
 
   try {
     const params = {
@@ -210,43 +209,11 @@ const getTypeConfig = (type) => {
   return notificationService.getTypeConfig(type)
 }
 
-const startPolling = () => {
-  pollTimer = setInterval(async () => {
-    try {
-      const count = await notificationService.getUnreadCount()
-      if (count !== unreadCount.value) {
-        unreadCount.value = count
-        emit('update:unreadCount', count)
-
-        if (props.visible) {
-          await loadNotifications()
-        }
-      }
-    } catch (e) {
-      // 静默失败
-    }
-  }, 30000) // 每30秒轮询一次
-}
-
-const stopPolling = () => {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
+// App 统一管理未读数轮询及页面可见性，面板按需加载列表。
 watch(() => props.visible, (newVal) => {
   if (newVal) {
     loadNotifications()
   }
-})
-
-onMounted(() => {
-  startPolling()
-})
-
-onUnmounted(() => {
-  stopPolling()
 })
 
 defineExpose({

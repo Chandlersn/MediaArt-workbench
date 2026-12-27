@@ -38,7 +38,7 @@ const GLOBALS = new Set([
   'DataTransfer', 'DragEvent',
   'Image', 'Audio', 'Event', 'CustomEvent', 'MutationObserver', 'IntersectionObserver',
   'requestAnimationFrame', 'cancelAnimationFrame', 'alert', 'confirm', 'prompt',
-  'Math', 'JSON', 'Object', 'Array', 'String', 'Number', 'Boolean', 'Date', 'RegExp',
+  'Math', 'JSON', 'Object', 'Array', 'Function', 'String', 'Number', 'Boolean', 'Date', 'RegExp',
   'Error', 'TypeError', 'RangeError', 'Promise', 'Map', 'Set', 'WeakMap', 'WeakSet',
   'Symbol', 'Proxy', 'Reflect', 'Intl', 'BigInt', 'ArrayBuffer', 'Uint8Array',
   'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent',

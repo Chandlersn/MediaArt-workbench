@@ -1,24 +1,34 @@
 /** HTTP 请求统一携带凭证；并发 401 共享刷新结果，每个请求最多重试一次。 */
-import { getAccessToken, clearAuthData } from '../utils/auth-constants'
-import { refreshToken } from './auth'
+import { getAuthSession, getAccessToken, clearAuthData } from '../utils/auth-constants.js'
+import { refreshToken } from './auth.js'
 
 const BASE_URL = ''
-let refreshPromise = null
+let pendingRefresh
 
-function requireLogin(message = '登录已过期，请重新登录') {
+function checkSession(session) {
+  if (session !== getAuthSession()) throw new Error('登录状态已改变，请重新操作')
+}
+
+function requireLogin(session, message = '登录已过期，请重新登录') {
+  checkSession(session)
   clearAuthData()
   window.dispatchEvent(new CustomEvent('auth:required'))
   return new Error(message)
 }
 
-function refreshAuth() {
-  if (!refreshPromise) {
-    refreshPromise = Promise.resolve()
-      .then(() => refreshToken())
-      .catch(() => { throw requireLogin() })
-      .finally(() => { refreshPromise = null })
-  }
-  return refreshPromise
+function refreshAuth(session, token) {
+  if (pendingRefresh?.session === session) return pendingRefresh.promise
+  const promise = Promise.resolve().then(() => {
+    checkSession(session)
+    if (getAccessToken() === token) return refreshToken()
+  }).catch(() => {
+    checkSession(session)
+    if (getAccessToken() === token) throw requireLogin(session)
+  }).finally(() => {
+    if (pendingRefresh?.promise === promise) pendingRefresh = null
+  })
+  pendingRefresh = { session, promise }
+  return promise
 }
 
 async function parseResponse(res) {
@@ -40,33 +50,39 @@ export function getAuthHeaders(extra = {}) {
 
 /** 返回原始 Response，适用于 FormData、JSON 和二进制请求。 */
 export async function fetchWithAuth(url, options = {}) {
+  const session = getAuthSession()
   for (let attempt = 0; attempt < 2; attempt++) {
+    checkSession(session)
     const requestToken = getAccessToken()
     const res = await fetch(`${BASE_URL}${url}`, {
       ...options,
       headers: getAuthHeaders(options.headers || {})
     })
+    checkSession(session)
     if (res.status !== 401) return res
 
     const data = await res.clone().json().catch(() => ({}))
+    checkSession(session)
+    if (requestToken !== getAccessToken() && attempt === 0) continue
     const errorText = `${data.error || ''} ${data.message || ''}`.toLowerCase()
     if (errorText.includes('revoked') || errorText.includes('撤销')) {
-      throw requireLogin('Token 已被撤销，请重新登录')
+      throw requireLogin(session, 'Token 已被撤销，请重新登录')
     }
-    if (attempt === 1) throw requireLogin()
+    if (attempt === 1) throw requireLogin(session)
 
-    // 另一个请求可能已在本次 401 到达前完成刷新；直接用新凭证重试。
-    if (!getAccessToken() || getAccessToken() === requestToken) await refreshAuth()
+    await refreshAuth(session, requestToken)
   }
 }
 
 async function requestJSON(path, method, body) {
+  const session = getAuthSession()
   const res = await fetchWithAuth(path, {
     method,
     headers: { 'Content-Type': 'application/json' },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {})
   })
   const data = await parseResponse(res)
+  checkSession(session)
   if (!res.ok) throw new Error(data.message || `请求失败 (${res.status})`)
   return data
 }
@@ -78,8 +94,10 @@ export const del = path => requestJSON(path, 'DELETE')
 
 /** 获取带鉴权的预览内容，由调用方创建和回收 Blob URL。 */
 export async function getBlob(path) {
+  const session = getAuthSession()
   const res = await fetchWithAuth(path, { method: 'GET' })
-  if (res.ok) return res.blob()
-  const data = await parseResponse(res)
+  const data = res.ok ? await res.blob() : await parseResponse(res)
+  checkSession(session)
+  if (res.ok) return data
   throw new Error(data.message || `请求失败 (${res.status})`)
 }

@@ -1,11 +1,17 @@
 import { ref } from 'vue'
+import { getAuthSession } from '../utils/auth-constants.js'
 
 const dialogs = ref([])
 let dialogId = 0
 
+export function cancelSessionDialogs() {
+  for (const dialog of [...dialogs.value]) dialog.onCancel()
+}
+
 export function useConfirmDialog() {
   const confirm = (options) => {
     return new Promise((resolve) => {
+      const session = getAuthSession()
       const id = ++dialogId
       const dialog = {
         id,
@@ -15,7 +21,7 @@ export function useConfirmDialog() {
         cancelText: options.cancelText || '取消',
         type: options.type || 'warning',
         onConfirm: () => {
-          resolve(true)
+          resolve(getAuthSession() === session)
           removeDialog(id)
         },
         onCancel: () => {
@@ -37,6 +43,7 @@ export function useConfirmDialog() {
 
   const alert = (options) => {
     return new Promise((resolve) => {
+      const session = getAuthSession()
       const id = ++dialogId
       const dialog = {
         id,
@@ -46,10 +53,13 @@ export function useConfirmDialog() {
         cancelText: null,
         type: options.type || 'info',
         onConfirm: () => {
-          resolve(true)
+          resolve(getAuthSession() === session)
           removeDialog(id)
         },
-        onCancel: null
+        onCancel: () => {
+          resolve(false)
+          removeDialog(id)
+        }
       }
 
       dialogs.value.push(dialog)
@@ -62,6 +72,7 @@ export function useConfirmDialog() {
    */
   const prompt = (options = {}) => {
     return new Promise((resolve) => {
+      const session = getAuthSession()
       const id = ++dialogId
       const dialog = {
         id,
@@ -75,7 +86,7 @@ export function useConfirmDialog() {
         inputPlaceholder: options.placeholder || '',
         onConfirm: () => {
           const val = (dialog.inputValue || '').trim()
-          resolve(val === '' ? null : val)
+          resolve(getAuthSession() === session && val !== '' ? val : null)
           removeDialog(id)
         },
         onCancel: () => {

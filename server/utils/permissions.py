@@ -102,8 +102,8 @@ DEFAULT_ROLE_MATRIX: Dict[str, Dict[str, List[str]]] = {
 # ========== 持久化 ==========
 
 def _config_path() -> str:
-    base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return os.path.join(base, 'config', 'role_permissions.json')
+    from server.config import BASE_DIR
+    return os.path.join(BASE_DIR, 'config', 'role_permissions.json')
 
 
 def _validate_matrix(matrix: Any) -> bool:

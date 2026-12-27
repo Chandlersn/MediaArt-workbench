@@ -17,9 +17,10 @@
  *       国赛为 特金/金/银/铜/退赛 + 小计。导出严格保持该列布局。
  */
 import * as XLSX from 'xlsx'
+import { ROUND_ORDER } from '../utils/certificateLedger.js'
 
 /** 赛事阶段排序：参照台账中明细按该顺序排列（省赛在前，国赛在后） */
-export const ROUND_ORDER = ['省级展演', '全国展演']
+export { ROUND_ORDER }
 
 const AWARD_KEYS = ['特金奖', '金奖', '银奖', '铜奖', '退赛']
 

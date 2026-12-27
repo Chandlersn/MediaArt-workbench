@@ -31,14 +31,16 @@
       <button
         class="btn-secondary"
         @click="toggleSelectAll"
+        :disabled="loading || failed || deleting"
       >
         {{ isAllSelected ? '取消全选' : '全选' }}
       </button>
     </div>
 
     <div class="project-list">
-      <div v-if="filteredProjects.length === 0" class="empty-state">
-        {{ searchKeyword || filterStatus !== 'all' ? '没有找到匹配的项目' : '暂无项目' }}
+      <button v-if="failed" class="btn-secondary" @click="loadProjectsPaginated">加载失败，点击重试</button>
+      <div v-else-if="filteredProjects.length === 0" class="empty-state">
+        {{ loading ? '加载中…' : searchKeyword || filterStatus !== 'all' ? '没有找到匹配的项目' : '暂无项目' }}
       </div>
       <div
         v-for="project in filteredProjects"
@@ -52,8 +54,9 @@
             <input
               type="checkbox"
               class="card-checkbox"
+              :disabled="deleting"
               :checked="selectedIds.has(project.id)"
-              @click.stop="toggleSelect(project.id)"
+              @click.stop="toggleSelect(project)"
             />
             <h3 class="project-name">{{ project.name }}</h3>
           </div>
@@ -74,7 +77,7 @@
         </div>
         <div class="project-card-footer">
           <span class="project-meta">
-            机构: {{ getOrgCount(project) }} | 选手: {{ getPlayerCount(project) }}
+            机构: {{ getOrgCount(project) }} | 选手: {{ project.playerCount ?? '-' }}
           </span>
         </div>
       </div>
@@ -89,8 +92,8 @@
     />
 
     <div v-if="selectedIds.size > 0" class="batch-actions">
-      <span>已选择 {{ selectedIds.size }} 项</span>
-      <button @click="batchDelete" class="danger">批量删除</button>
+      <span>跨页已选择 {{ selectedIds.size }} 项</span>
+      <button @click="batchDelete" class="danger" :disabled="deleting || loading">批量删除</button>
       <button @click="clearSelection">取消选择</button>
     </div>
 
@@ -103,19 +106,15 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, onActivated } from 'vue'
-import { useProjectStore, useOrganizationStore, usePlayerStore } from '../stores'
+import { ref } from 'vue'
+import { useProjectStore } from '../stores'
+import { useEntityList } from '../composables/useEntityList'
 import { parseOrgIds } from '../utils/dataHelpers'
 import Pagination from '../components/Pagination.vue'
 import BulkImportModal from '../components/BulkImportModal.vue'
-import { get } from '../services/http.js'
 import CustomSelect from '../components/CustomSelect.vue'
-import { useConfirmDialog } from '../composables/useConfirmDialog'
 
 const projectStore = useProjectStore()
-const orgStore = useOrganizationStore()
-const playerStore = usePlayerStore()
-const { confirm } = useConfirmDialog()
 
 const showImportModal = ref(false)
 // 机构关联不放进导入：名称可能打错/有别名，静默匹配失败会写错关联，导入后手动挂更可靠
@@ -126,70 +125,14 @@ const IMPORT_ENTITY = {
   template: '项目名称,项目类型,状态,开始日期,结束日期,负责人,项目描述'
 }
 
-const searchKeyword = ref('')
-const filterStatus = ref('all')
-const currentPage = ref(1)
-const pageSize = ref(10)
-const totalCount = ref(0)
-const totalPages = ref(0)
-const projects = ref([])
-const loading = ref(false)
-const selectedIds = ref(new Set())
-
-// 加载分页数据
-const loadProjectsPaginated = async () => {
-  loading.value = true
-  try {
-    const params = new URLSearchParams({
-      page: currentPage.value,
-      pageSize: pageSize.value,
-      search: searchKeyword.value
-    })
-    const result = await get(`/api/projects/list?${params}`)
-
-    if (result.success) {
-      projects.value = result.data
-      totalCount.value = result.total
-      totalPages.value = result.totalPages
-    }
-  } catch (e) {
-    console.error('加载项目失败:', e)
-  } finally {
-    loading.value = false
-  }
-}
-
-const handlePageChange = (page) => {
-  currentPage.value = page
-  loadProjectsPaginated()
-}
-
-const handlePageSizeChange = (newPageSize) => {
-  pageSize.value = newPageSize
-  currentPage.value = 1
-  loadProjectsPaginated()
-}
-
-onMounted(async () => {
-  await loadProjectsPaginated()
-  await orgStore.loadOrganizations()
-  await playerStore.loadPlayers()
+const {
+  searchKeyword, filter: filterStatus, rows: filteredProjects, loading, failed, reload: loadProjectsPaginated,
+  currentPage, pageSize, totalCount, handlePageChange, handlePageSizeChange, selectedIds,
+  isAllSelected, toggleSelect, toggleSelectAll, clearSelection, deleting, batchDelete
+} = useEntityList({
+  endpoint: '/api/projects/list', label: '项目', filterKey: 'status',
+  remove: (ids, verify) => projectStore.deleteProjects(ids, { refresh: true, verify })
 })
-
-onActivated(async () => {
-  await loadProjectsPaginated()
-  await orgStore.loadOrganizations()
-  await playerStore.loadPlayers()
-})
-
-// 搜索时重新加载
-watch(searchKeyword, () => {
-  currentPage.value = 1
-  loadProjectsPaginated()
-})
-
-// filteredProjects 现在就是 projects（后端已过滤）
-const filteredProjects = computed(() => projects.value)
 
 const getStatusClass = (status) => {
   const classMap = {
@@ -211,53 +154,6 @@ const getOrgCount = (project) => {
   return parseOrgIds(project.orgIds).length
 }
 
-const getPlayerCount = (project) => {
-  return playerStore.getPlayersByProject(project.id).length
-}
-
-const isAllSelected = computed(() => {
-  const pageIds = filteredProjects.value.map(p => p.id)
-  return pageIds.length > 0 && pageIds.every(id => selectedIds.value.has(id))
-})
-
-const toggleSelect = (id) => {
-  const newSet = new Set(selectedIds.value)
-  if (newSet.has(id)) {
-    newSet.delete(id)
-  } else {
-    newSet.add(id)
-  }
-  selectedIds.value = newSet
-}
-
-const toggleSelectAll = () => {
-  const pageIds = filteredProjects.value.map(p => p.id)
-  const newSet = new Set(selectedIds.value)
-  if (isAllSelected.value) {
-    pageIds.forEach(id => newSet.delete(id))
-  } else {
-    pageIds.forEach(id => newSet.add(id))
-  }
-  selectedIds.value = newSet
-}
-
-const clearSelection = () => {
-  selectedIds.value = new Set()
-}
-
-const batchDelete = async () => {
-  const count = selectedIds.value.size
-  const ok = await confirm({
-    title: '删除确认',
-    message: `确定要删除选中的 ${count} 个项目吗？此操作不可撤销。`,
-    type: 'danger'
-  })
-  if (!ok) return
-  for (const id of selectedIds.value) {
-    await projectStore.deleteProject(id)
-  }
-  selectedIds.value = new Set()
-}
 </script>
 
 <style scoped>

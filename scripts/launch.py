@@ -35,6 +35,7 @@ except Exception:
     pass
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+WORK_HOME = os.path.abspath(os.getenv('WORKBENCH_HOME') or BASE_DIR)
 BACKEND_PORT = int(os.environ.get('WORKBENCH_PORT', os.environ.get('PORT', 8080)))
 DEV_PORT = int(os.environ.get('VITE_DEV_SERVER_PORT', 3004))
 
@@ -221,7 +222,7 @@ def build_frontend() -> bool:
 
 def user_count():
     """返回 users 表记录数；表不存在或读取失败返回 None（视为需要初始化）。"""
-    db_file = os.path.join(BASE_DIR, 'data', 'workbench.db')
+    db_file = os.path.join(WORK_HOME, 'data', 'workbench.db')
     if not os.path.isfile(db_file):
         return None
     import sqlite3
@@ -257,7 +258,7 @@ def ensure_admin() -> None:
         return
 
     # 把刚生成的账号密码读出来，明确告诉用户（否则用户不知道该用什么登录）
-    pwd_file = os.path.join(BASE_DIR, 'data', 'initial_password.txt')
+    pwd_file = os.path.join(WORK_HOME, 'data', 'initial_password.txt')
     creds = {}
     try:
         with open(pwd_file, 'r', encoding='utf-8') as f:

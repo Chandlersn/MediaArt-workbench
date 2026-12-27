@@ -5,6 +5,7 @@ import os
 import sqlite3
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+BASE_DIR = os.path.abspath(os.getenv('WORKBENCH_HOME') or BASE_DIR)
 DB_PATH = os.path.join(BASE_DIR, 'data', 'workbench.db')
 
 def verify():

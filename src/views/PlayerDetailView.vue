@@ -146,6 +146,8 @@
         </div>
       </div>
 
+      <PlayerEvents :key="player.id" :player-id="String(player.id)" />
+
       <div class="detail-section">
         <div class="section-header-with-action">
           <h3>赛事历程</h3>
@@ -154,11 +156,11 @@
           </button>
         </div>
         <div class="linked-list">
-          <div v-if="!player.history || player.history.length === 0" class="empty-state">
+          <div v-if="!stageHistory.length" class="empty-state">
             暂无赛事记录
           </div>
           <div
-            v-for="(record, index) in (player.history || player.stageHistory || [])"
+            v-for="(record, index) in stageHistory"
             :key="index"
             class="linked-item"
           >
@@ -197,6 +199,7 @@
       source="player"
       :owner-name="player?.name || ''"
       :file-name="previewTarget.fileName"
+      :player-id="previewTarget.playerId"
       :material-type="previewTarget.materialType"
     />
 
@@ -237,7 +240,7 @@
           </div>
           <div class="form-actions">
             <button class="btn-secondary" @click="showAdvanceModal = false">取消</button>
-            <button class="btn-primary" @click="advancePlayer">确定</button>
+            <button class="btn-primary" @click="advancePlayer" :disabled="advancing">确定</button>
           </div>
         </div>
       </div>
@@ -253,7 +256,9 @@ import { fetchWithAuth, getBlob } from '../services/http.js'
 import { knowledgeSedimentRoute } from '../utils/dataHelpers'
 import * as dataService from '../services/dataService.js'
 import CustomSelect from '../components/CustomSelect.vue'
+import FileDropArea from '../components/FileDropArea.vue'
 import FilePreviewPanel from '../components/FilePreviewPanel.vue'
+import PlayerEvents from '../components/events/PlayerEvents.vue'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
 const { success, error, warning } = useToast()
@@ -385,7 +390,14 @@ const goToOrg = () => {
   }
 }
 
+const advancing = ref(false)
+const stageHistory = computed(() => {
+  const list = player.value?.stageHistory ?? player.value?.history
+  return Array.isArray(list) ? list : []
+})
+
 const advancePlayer = async () => {
+  if (advancing.value) return
   if (!advanceForm.value.stage) {
     warning('请选择阶段名称')
     return
@@ -394,25 +406,27 @@ const advancePlayer = async () => {
   const stage = advanceForm.value.stage === '__custom__' ? advanceForm.value.customStage : advanceForm.value.stage
   const result = advanceForm.value.result === '__custom__' ? advanceForm.value.customResult : advanceForm.value.result
 
-  // 兼容 history 和 stageHistory 两种字段
-  const history = player.value.history || player.value.stageHistory || []
-  history.push({
-    stage,
-    result: result || '晋级',
-    note: advanceForm.value.note,
+  if (!stage.trim()) return warning('请输入阶段名称')
+  const id = player.value.id
+  const entry = {
+    stage: stage.trim(), result: result || '晋级', note: advanceForm.value.note,
     date: new Date().toISOString().split('T')[0]
-  })
-
-  // 同时更新选手的当前阶段
-  await playerStore.updatePlayer(player.value.id, {
-    history,
-    stage
-  })
-  showAdvanceModal.value = false
-  advanceForm.value = { stage: '', customStage: '', result: '', customResult: '', note: '' }
-  await playerStore.loadPlayers()
-  await loadPlayerMaterials()
-  success('晋级记录已保存')
+  }
+  advancing.value = true
+  try {
+    await playerStore.updatePlayer(id, {
+      stage: entry.stage, stageHistory: [...stageHistory.value, entry]
+    })
+    if (player.value?.id !== id) return
+    showAdvanceModal.value = false
+    advanceForm.value = { stage: '', customStage: '', result: '', customResult: '', note: '' }
+    await loadPlayerMaterials()
+    success('晋级记录已保存')
+  } catch (e) {
+    error('晋级记录保存失败，' + e.message)
+  } finally {
+    advancing.value = false
+  }
 }
 
 const confirmDelete = async () => {
@@ -457,6 +471,7 @@ const uploadMaterial = async () => {
   const formData = new FormData()
   formData.append('file', selectedFile.value)
   formData.append('playerName', player.value.name)
+  if (player.value.id) formData.append('playerId', player.value.id)
   formData.append('materialType', materialType.value)
   if (uploadTitle.value.trim()) {
     formData.append('title', uploadTitle.value.trim())
@@ -498,7 +513,7 @@ const uploadMaterial = async () => {
 
 const downloadMaterial = async (material) => {
   try {
-    const url = `/api/download-player-material?playerName=${encodeURIComponent(player.value.name)}&fileName=${encodeURIComponent(material.name)}&materialType=${encodeURIComponent(material.type || material.materialType || '')}`
+    const url = `/api/download-player-material?playerName=${encodeURIComponent(player.value.name)}&playerId=${encodeURIComponent(material.playerId || '')}&fileName=${encodeURIComponent(material.name)}&materialType=${encodeURIComponent(material.type || material.materialType || '')}`
     const blob = await getBlob(url)
     const objUrl = URL.createObjectURL(blob)
     const link = document.createElement('a')
@@ -521,6 +536,7 @@ const previewTarget = ref({ fileName: '', materialType: '' })
 const previewMaterial = (material) => {
   previewTarget.value = {
     fileName: material.name,
+    playerId: material.playerId,
     materialType: material.type || material.materialType || ''
   }
   showPreview.value = true
@@ -544,6 +560,7 @@ const deleteMaterial = async (material) => {
       body: JSON.stringify({
         playerName: player.value.name,
         fileName: material.name,
+        playerId: material.playerId,
         materialType: material.type || material.materialType || ''
       })
     })

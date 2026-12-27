@@ -4,6 +4,7 @@
  */
 
 import {
+  getAuthSession,
   getAccessToken,
   getRefreshToken,
   getUserInfo,
@@ -12,7 +13,7 @@ import {
   isLoggedIn,
   isTokenExpiringSoon,
   isAccessTokenExpired
-} from '../utils/auth-constants'
+} from '../utils/auth-constants.js'
 
 const API_BASE = ''
 
@@ -31,43 +32,28 @@ export {
  * 刷新 Token
  */
 export async function refreshToken() {
-  const refreshToken = getRefreshToken()
-
-  if (!refreshToken) {
-    clearAuthData()
-    throw new Error('没有刷新 Token')
-  }
-
-  try {
-    const response = await fetch(`${API_BASE}/api/auth/refresh`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({ refresh_token: refreshToken })
-    })
-
-    const data = await response.json()
-
-    if (data.success) {
-      saveAuthData(data.access_token, data.refresh_token, data.expires_in, data.user)
-      console.log('Token 刷新成功')
-      return data
-    } else {
-      clearAuthData()
-      throw new Error(data.message || 'Token 刷新失败')
-    }
-  } catch (error) {
-    console.error('Token 刷新失败:', error)
-    clearAuthData()
-    throw error
-  }
+  const session = getAuthSession()
+  const previous = getRefreshToken()
+  if (!previous) throw new Error('没有刷新 Token')
+  const response = await fetch(`${API_BASE}/api/auth/refresh`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ refresh_token: previous })
+  })
+  const data = await response.json()
+  if (session !== getAuthSession()) throw new Error('登录状态已改变')
+  // 同一账号的其他标签页已刷新，保留最新的凭证。
+  if (previous !== getRefreshToken()) return
+  if (!data.success) throw new Error(data.message || 'Token 刷新失败')
+  saveAuthData(data.access_token, data.refresh_token, data.expires_in, data.user, true)
+  return data
 }
 
 /**
  * 登录
  */
 export async function login(username, password) {
+  const session = getAuthSession()
   try {
     const response = await fetch(`${API_BASE}/api/auth/login`, {
       method: 'POST',
@@ -79,6 +65,7 @@ export async function login(username, password) {
 
     const data = await response.json()
 
+    if (getAuthSession() !== session) throw new Error('登录状态已改变')
     if (data.success) {
       saveAuthData(data.access_token, data.refresh_token, data.expires_in, data.user)
       console.log('登录成功:', data.user.username)
@@ -96,8 +83,9 @@ export async function login(username, password) {
  * 登出
  */
 export async function logout() {
+  const token = getAccessToken()
+  clearAuthData()
   try {
-    const token = getAccessToken()
     if (token) {
       await fetch(`${API_BASE}/api/auth/logout`, {
         method: 'POST',
@@ -107,6 +95,5 @@ export async function logout() {
   } catch (e) {
     console.warn('通知服务端注销失败:', e)
   }
-  clearAuthData()
-  console.log('已登出')
+
 }

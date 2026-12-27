@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from server.database import get_data_store
 
 # 文件路径
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from server.config import BASE_DIR
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 JSON_FILE = os.path.join(DATA_DIR, 'workbench_data.json')
 

@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url'
 const mainPath = fileURLToPath(new URL('../../electron/main.cjs', import.meta.url))
 const mainSource = fs.readFileSync(mainPath, 'utf8')
 
-function loadMain(platform = 'win32') {
+function loadMain(platform = 'win32', packaged = false) {
   const spawns = []
   const events = {}
   const timeouts = []
   const context = vm.createContext({
     require(name) {
       if (name === 'electron') return {
-        app: { isPackaged: false, on: (name, callback) => { events[name] = callback } },
+        app: { isPackaged: packaged, on: (name, callback) => { events[name] = callback } },
         ipcMain: { handle() {} }
       }
       if (name === 'path') return path
@@ -27,7 +27,7 @@ function loadMain(platform = 'win32') {
       }
       throw new Error(`Unexpected dependency: ${name}`)
     },
-    process: { platform },
+    process: { platform, env: { ACCIO_PYTHON_PATH: 'wrong.exe', WORKBENCH_PYTHON: 'missing.exe' } },
     __dirname: path.dirname(mainPath),
     console: { log() {}, error() {} },
     clearInterval() {},
@@ -82,5 +82,26 @@ describe('Electron Python process ownership', () => {
     main.context.stopPythonServer()
     nodeAssert.deepEqual(signals, ['SIGTERM'])
     nodeAssert.equal(main.spawns.length, 0)
+  })
+})
+
+describe('Desktop readiness', () => {
+  it('always uses the isolated packaged interpreter for Windows shortcuts', () => {
+    const { context } = loadMain('win32', true)
+    const base = path.resolve('安装 目录', 'resources')
+    const script = path.join(base, 'scripts', 'desktop.py')
+    const launch = context.getPythonLaunch(base, script)
+    assert.equal(launch.command, path.join(base, 'runtime', 'python.exe'))
+    assert.deepEqual(Array.from(launch.args), ['-I', '-B', '-X', 'utf8', script, '--legacy-root', base])
+  })
+
+  it('requires a valid workbench status and the expected server instance', () => {
+    const { context } = loadMain()
+    const ok = { success: true, status: 'ok', database: 'sqlite', version: '2.3', counts: { users: 1 } }
+    assert.equal(context.validBackend({}, undefined, undefined), false)
+    assert.equal(context.validBackend(ok, undefined, 'child'), false)
+    assert.equal(context.validBackend(ok, 'foreign', 'child'), false)
+    assert.equal(context.validBackend(ok, 'child', 'child'), true)
+    assert.equal(context.validBackend(ok), true)
   })
 })

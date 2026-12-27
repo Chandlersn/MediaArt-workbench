@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, shallowRef, computed } from 'vue'
 import * as dataService from '../services/dataService.js'
 import { useAuditLogStore } from './auditLog'
 
@@ -84,7 +84,8 @@ const renderTemplate = (tpl, vars) => {
 }
 
 export const useCertificateStore = defineStore('certificate', () => {
-  const certificates = ref([])          // 全量（跨会话）
+  // 证书按不可变快照发布。修改时替换数组及改动的行，保留旧快照供失败回滚。
+  const certificates = shallowRef([])
   const certSettings = ref(normalizeSettings(null))
   const activeSessionId = ref(readSessionSelection())
   const loading = ref(false)
@@ -101,20 +102,25 @@ export const useCertificateStore = defineStore('certificate', () => {
 
   const AWARD_ORDER = ['特金奖', '金奖', '银奖', '铜奖', '退赛']
 
-  // 会话列表（由证书按 sessionId 聚合，名称取 certSettings.sessionMeta）
-  const sessions = computed(() => {
-    const counts = {}
+  // 分组和计数共用索引，切换批次时无需重新遍历全量证书。
+  const rowsBySession = computed(() => {
+    const groups = Object.create(null)
     for (const c of certificates.value) {
       const sid = c.sessionId || LEGACY_SESSION
-      counts[sid] = (counts[sid] || 0) + 1
+      if (!groups[sid]) groups[sid] = []
+      groups[sid].push(c)
     }
-    return Object.keys(counts).map(sid => {
+    return groups
+  })
+  const sessions = computed(() => {
+    const groups = rowsBySession.value
+    return Object.keys(groups).map(sid => {
       const meta = certSettings.value.sessionMeta?.[sid] || {}
       const name = meta.name || (sid === LEGACY_SESSION ? '历史导入' : `批次 ${sid.slice(-4)}`)
       return {
         id: sid,
         name,
-        count: counts[sid],
+        count: groups[sid].length,
         kind: meta.kind || (sid === LEGACY_SESSION ? 'legacy' : 'import'),
         createdAt: meta.createdAt || ''
       }
@@ -128,7 +134,7 @@ export const useCertificateStore = defineStore('certificate', () => {
   // 当前会话可见证书
   const visibleCertificates = computed(() => {
     const aid = activeSessionId.value || LEGACY_SESSION
-    return certificates.value.filter(c => (c.sessionId || LEGACY_SESSION) === aid)
+    return rowsBySession.value[aid] || []
   })
 
   const templates = computed(() => certSettings.value.templates)
@@ -146,7 +152,7 @@ export const useCertificateStore = defineStore('certificate', () => {
     loading.value = true
     error.value = null
     try {
-      await dataService.load()
+      await dataService.load(['certificates', 'certSettings'])
       const raw = dataService.getData('certificates') || []
       // 旧数据（无 sessionId）统一归入 legacy 会话，保证可见、可切换
       certificates.value = raw.map(c => ({ ...c, sessionId: c.sessionId || LEGACY_SESSION }))
@@ -168,7 +174,13 @@ export const useCertificateStore = defineStore('certificate', () => {
 
   const transaction = (operation) => enqueue(async () => {
     await ensureLoaded()
-    const before = JSON.parse(JSON.stringify({ certificates: certificates.value, certSettings: certSettings.value, activeSessionId: activeSessionId.value, lastImport: lastImport.value }))
+    // 设置中的 sessionMeta、templates、defaults 也必须整块替换。
+    const before = {
+      certificates: certificates.value,
+      certSettings: { ...certSettings.value },
+      activeSessionId: activeSessionId.value,
+      lastImport: lastImport.value
+    }
     loading.value = true
     error.value = null
     try {
@@ -202,7 +214,7 @@ export const useCertificateStore = defineStore('certificate', () => {
 
   const getCertById = (certNumber, sessionId) => {
     const sid = sessionId || activeSessionId.value || LEGACY_SESSION
-    return certificates.value.find(c => c.certNumber === certNumber && (c.sessionId || LEGACY_SESSION) === sid) || null
+    return rowsBySession.value[sid]?.find(c => c.certNumber === certNumber) || null
   }
 
   const getCertsByProject = (projectId) => {
@@ -391,12 +403,14 @@ export const useCertificateStore = defineStore('certificate', () => {
       const sid = certData.sessionId || activeSessionId.value || LEGACY_SESSION
       const idx = certificates.value.findIndex(c => c.certNumber === certData.certNumber && (c.sessionId || LEGACY_SESSION) === sid)
       const merged = { ...certData, sessionId: sid, updatedAt: now }
+      const next = certificates.value.slice()
       if (idx >= 0) {
-        certificates.value[idx] = merged
+        next[idx] = merged
       } else {
         merged.createdAt = merged.createdAt || now
-        certificates.value.push(merged)
+        next.push(merged)
       }
+      certificates.value = next
       await persistSections(['certificates'])
       return merged
     } catch (e) {
@@ -413,7 +427,9 @@ export const useCertificateStore = defineStore('certificate', () => {
     const idx = certificates.value.findIndex(c => c.certNumber === certNumber && (c.sessionId || LEGACY_SESSION) === sid)
     if (idx < 0) return null
     const merged = { ...certificates.value[idx], ...patch, sessionId: sid, updatedAt: new Date().toISOString() }
-    certificates.value[idx] = merged
+    const next = certificates.value.slice()
+    next[idx] = merged
+    certificates.value = next
     await persistSections(['certificates'])
     return merged
   })
@@ -546,29 +562,41 @@ export const useCertificateStore = defineStore('certificate', () => {
       }
 
       const targets = playerList.filter(p => p && (p.name || '').trim() && (!projectId || p.projectId === projectId))
-      const pool = certificates.value
-      const used = new Set(pool.map(c => c.certNumber))
-      let seq = nextSequence(round, pool, genOpts)
+      if (!targets.length) return { created: 0, updated: 0, skipped: 0 }
+      const pool = certificates.value.slice()
+      const used = new Set()
+      const indexByPlayer = new Map()
+      // 历史无赛段的证书仍可匹配。跨批次重复时只修改原先 find 命中的第一条。
+      for (const [index, c] of pool.entries()) {
+        if (opts.assignNumbers) used.add(c.certNumber)
+        if ((!c.certRound || c.certRound === round) && !indexByPlayer.has(c.playerId)) {
+          indexByPlayer.set(c.playerId, index)
+        }
+      }
+      let seq = opts.assignNumbers ? nextSequence(round, pool, genOpts) : 0
       let created = 0
       let updated = 0
       let skipped = 0
       const now = new Date().toISOString()
-      const additions = []
       const updatedSessions = new Set()
       const sessionId = genSessionId()
       const sessionName = `从选手同步 · ${round}`
 
       for (const p of targets) {
         const orgName = orgNameById.get(p.orgId) || p.orgName || ''
-        const existing = pool.find(c => c.playerId === p.id && (c.certRound || round) === round)
-        if (existing) {
-          existing.playerName = p.name || existing.playerName
-          existing.orgName = orgName || existing.orgName
-          existing.orgId = p.orgId || existing.orgId
-          existing.groupName = p.category || existing.groupName
-          existing.receivingOrg = existing.receivingOrg || orgName
-          existing.projectId = existing.projectId || p.projectId || projectId
-          existing.updatedAt = now
+        const index = indexByPlayer.get(p.id)
+        if (index !== undefined) {
+          const existing = pool[index]
+          pool[index] = {
+            ...existing,
+            playerName: p.name || existing.playerName,
+            orgName: orgName || existing.orgName,
+            orgId: p.orgId || existing.orgId,
+            groupName: p.category || existing.groupName,
+            receivingOrg: existing.receivingOrg || orgName,
+            projectId: existing.projectId || p.projectId || projectId,
+            updatedAt: now
+          }
           updatedSessions.add(existing.sessionId || LEGACY_SESSION)
           updated++
           continue
@@ -586,7 +614,7 @@ export const useCertificateStore = defineStore('certificate', () => {
         } while (used.has(certNumber))
         used.add(certNumber)
 
-        additions.push({
+        pool.push({
           certNumber,
           sessionId,
           projectId: p.projectId || projectId,
@@ -614,8 +642,8 @@ export const useCertificateStore = defineStore('certificate', () => {
       }
 
       if (!created && !updated) return { created, updated, skipped }
+      certificates.value = pool
       if (created) {
-        certificates.value = pool.concat(additions)
         certSettings.value.sessionMeta = {
           ...certSettings.value.sessionMeta,
           [sessionId]: { name: sessionName, createdAt: now, kind: 'sync' }

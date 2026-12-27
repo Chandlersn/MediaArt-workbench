@@ -9,7 +9,8 @@ import os
 def setup_logger():
     """Setup and configure the server logger."""
     # Create logs directory if it doesn't exist
-    log_dir = os.path.join(os.path.dirname(__file__), '..', 'logs')
+    from server.config import BASE_DIR
+    log_dir = os.path.join(BASE_DIR, 'logs')
     os.makedirs(log_dir, exist_ok=True)
     
     # Configure logging

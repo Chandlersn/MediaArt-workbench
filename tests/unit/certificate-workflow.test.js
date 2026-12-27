@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import { ref, computed } from 'vue'
+import { ref, shallowRef, computed } from 'vue'
 import { defineStore, createPinia, setActivePinia } from 'pinia'
 
 const clone = value => JSON.parse(JSON.stringify(value))
@@ -42,9 +42,9 @@ function workflow(initial = {}, storageOverride) {
   }
   const makeStore = () => {
     setActivePinia(createPinia())
-    return new Function('defineStore', 'ref', 'computed', 'dataService', 'useAuditLogStore', 'sessionStorage', 'console',
+    return new Function('defineStore', 'ref', 'shallowRef', 'computed', 'dataService', 'useAuditLogStore', 'sessionStorage', 'console',
       `${source('src/stores/certificate.js')}\nreturn useCertificateStore();`)(
-      defineStore, ref, computed, dataService, () => ({ addLog: async () => {} }), storage, quietConsole)
+      defineStore, ref, shallowRef, computed, dataService, () => ({ addLog: async () => {} }), storage, quietConsole)
   }
   return { store: makeStore(), makeStore, server, calls, preferences }
 }
@@ -92,6 +92,36 @@ describe('Certificate workflow', () => {
     assert.equal(store.activeSessionId, 's1')
     assert.equal(store.visibleCertificates[0].playerName, 'Updated')
     assert.equal(store.sessions.length, 2)
+  })
+
+  it('synchronizes the first matching round across batches, accepting a legacy empty round', async () => {
+    const { store, server } = workflow({ certificates: [
+      { ...previousCertificate, certRound: 'national' },
+      { ...previousCertificate, sessionId: 's2', certRound: '' },
+      { ...previousCertificate, sessionId: 's3' }
+    ] })
+    const result = await store.syncFromPlayers([{ id: 'a', name: 'Updated' }, { id: 'b', name: 'B' }], [],
+      { certRound: 'province', assignNumbers: false })
+    assert.deepEqual(result, { created: 0, updated: 1, skipped: 1 })
+    assert.deepEqual(server.certificates.map(c => c.playerName), ['Original', 'Updated', 'Original'])
+    assert.equal(store.activeSessionId, 's2')
+    assert.equal(store.getCertById('P0001').playerName, 'Updated')
+    assert.equal(store.getCertById('P0001', 's1').playerName, 'Original')
+  })
+
+  it('refreshes derived rows after edits and rolls back failed writes without mutating previous rows', async () => {
+    const { store, calls } = workflow({ certificates: [previousCertificate, otherCertificate] })
+    await store.loadCertificates()
+    const original = store.visibleCertificates
+    await store.updateCert('P0001', { packed: '已打包' })
+    assert.equal(original[0].packed, undefined)
+    assert.equal(store.getCertStats().packed, 1)
+    const saved = store.certificates
+    calls.failSave = true
+    await assert.rejects(store.saveCert({ ...previousCertificate, packed: '未打包' }), /write denied/)
+    assert.equal(store.certificates, saved)
+    assert.equal(store.getCertStats().packed, 1)
+    assert.equal(store.visibleCertificates[0].packed, '已打包')
   })
 
   it('mixed synchronization creates a batch only for new certificates', async () => {

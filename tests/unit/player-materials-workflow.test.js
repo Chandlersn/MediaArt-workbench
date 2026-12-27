@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import { ref, computed, reactive, watch } from 'vue'
+import { ref, computed, reactive, watch, shallowRef, toRaw } from 'vue'
 import { defineStore, createPinia, setActivePinia } from 'pinia'
 
 const read = path => fs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
@@ -16,9 +16,11 @@ function materialsWorkflow(playerOverrides = {}) {
     materialTypes: [{ name: 'ID' }],
     _revisions: { players: 'p1', config: 'c1', materialTypes: 'm1' }
   }
-  const io = { materials: [], scanFails: false, scanCalls: 0, loadGate: null, requests: [], loadStarted: null }
+  const io = { materials: [], scanFails: false, scanCalls: 0, batches: [], loads: 0,
+    loadGate: null, requests: [], loadStarted: null }
   const get = async url => {
-    if (url === '/api/data/load') {
+    if (url.split('?')[0] === '/api/data/load') {
+      io.loads++
       io.loadStarted?.()
       if (io.loadGate) await io.loadGate
       return { success: true, data: clone(state) }
@@ -30,13 +32,40 @@ function materialsWorkflow(playerOverrides = {}) {
     }
     throw new Error(`unexpected GET ${url}`)
   }
+  const post = async (url, { names }) => {
+    if (url !== '/api/scan-player-files') throw new Error(`unexpected POST ${url}`)
+    io.batches.push(names)
+    if (io.scanFails) throw new Error('scan unavailable')
+    if (io.batchScan) return io.batchScan(names)
+    return { success: true, results: names.map(() => ({ success: true, materials: clone(io.materials) })) }
+  }
   const dataService = new Function('get', 'post', `${strip(read('src/services/dataService.js'))}
-    return {load,getData,getRevision,setData,save,isLoaded};`)(get, async () => { throw new Error('unexpected data write') })
-  const module = new Function('defineStore', 'ref', 'dataService', 'useAuditLogStore', 'get', 'console',
+    return {load,getData,getRevision,setData,save,isLoaded,supportsPlayerEdit,savePlayerEdit};`)(get, async () => { throw new Error('unexpected data write') })
+  const module = new Function('defineStore', 'ref', 'dataService', 'useAuditLogStore', 'get', 'post', 'console',
     `${strip(read('src/stores/player.js'))}\nreturn {usePlayerStore,resolvePlayerMaterialStatus};`)(
-    defineStore, ref, dataService, () => ({ addLog: async () => {} }), get, quietConsole)
+    defineStore, ref, dataService, () => ({ addLog: async () => {} }), get, post, quietConsole)
   const store = module.usePlayerStore()
   return { state, io, dataService, store, resolve: module.resolvePlayerMaterialStatus }
+}
+
+function listView({ store, dataService, io }) {
+  let mount
+  let unmount
+  const env = {
+    ref, computed, watch, shallowRef, toRaw, dataService,
+    usePlayerStore: () => store, useToast: () => ({ error: assert.fail }), useConfirmDialog: () => ({}),
+    fetchWithAuth: async (url, options) => {
+      const { players } = JSON.parse(options.body)
+      io.requests.push({ url, players })
+      return { json: async () => ({ success: true, imported: players.length, failed: 0 }) }
+    },
+    onMounted: fn => { mount = fn }, onBeforeUnmount: fn => { unmount = fn }
+  }
+  const script = read('src/views/PlayersView.vue').match(/<script setup>([\s\S]*?)<\/script>/)[1]
+  const view = new Function(...Object.keys(env), `${strip(script)}
+    return {allPlayers,filteredPlayers,searchKeyword,filterCategory,missingMaterialsTotal,getOrgName,getProjectName,
+      executeImport,importPreview,importResult};`)(...Object.values(env))
+  return { ...view, mount, unmount }
 }
 
 function detailView(workflow) {
@@ -90,6 +119,13 @@ describe('Player material workflow', () => {
     assert.deepEqual(exact.missingTypes, [])
   })
 
+  it('filters archived copies by owner while retaining legacy documents', () => {
+    const { resolve } = materialsWorkflow()
+    const s = resolve({ id: 'a', stage: '初赛' }, { 初赛: ['照片', '报名表', '伴奏'] }, [],
+      { success: true, materials: [{ type: '照片', playerId: 'b' }, { type: '报名表', playerId: 'a' }, { type: '伴奏' }] })
+    assert.deepEqual(s.missingTypes, ['照片'])
+  })
+
   it('scan materials use only the current stage or common files and respect organization-specific requirements', () => {
     const { resolve } = materialsWorkflow()
     const result = resolve({ stage: 'Final', orgId: 'org1' }, { Final: ['ID', 'Video', 'Common', 'OtherOrg'] },
@@ -137,14 +173,118 @@ describe('Player material workflow', () => {
 
   it('the list and reminder paths share scan results rather than separate historical algorithms', async () => {
     const workflow = materialsWorkflow({ history: [{ stage: 'Final', materials: [{ type: 'ID' }] }] })
-    const list = clone(workflow.state.players)
-    const source = read('src/views/PlayersView.vue')
-    const helper = source.slice(source.indexOf('const computeMissingMaterials ='), source.indexOf('const filteredAllPlayers ='))
-    const compute = new Function('dataService', 'playerStore', `${helper}\nreturn computeMissingMaterials;`)(workflow.dataService, workflow.store)
-    assert.equal(await compute(list), 1)
+    const view = listView(workflow)
+    await view.mount()
+    const list = view.allPlayers.value
+    assert.equal(view.missingMaterialsTotal.value, 1)
     assert.equal(list[0].missingCount, 1)
     assert.deepEqual(list[0].materials, [])
     assert.equal(await workflow.store.getMissingMaterialsCount(), 1)
+  })
+
+  it('loads one snapshot, scans only distinct required names and keeps stable order during search', async () => {
+    const workflow = materialsWorkflow()
+    const { io, state, store } = workflow
+    state.config.stageMaterials.Initial = ['Video']
+    state.materialTypes = [{ name: 'ID', orgId: 'o1' }, { name: 'ID', orgId: 'o2' }]
+    state.organizations = [{ id: 'o1', name: '机构' }]
+    state.projects = [{ id: 1, name: '项目' }]
+    const common = { category: '音乐', stage: 'Final', orgId: 'o1', projectId: '1' }
+    state.players = [
+      { ...common, id: 'a', name: 'Alex' },
+      { ...common, id: 'b', name: 'Bo' },
+      { ...common, id: 'c', name: 'Alex', stage: 'Initial' },
+      { ...common, id: 'd', name: 'Other', orgId: 'o2', category: '舞蹈', missingCount: 7 },
+      { ...common, id: 'e', name: 'NoStage', stage: 'undefined' }
+    ]
+    io.batchScan = () => ({ success: true, results: [
+      { success: true, materials: [{ type: 'ID' }] }, { success: false }
+    ] })
+    const view = listView(workflow)
+    await view.mount()
+    assert.equal(io.loads, 1)
+    assert.equal(io.scanCalls, 0)
+    assert.deepEqual(io.batches, [['Alex', 'Bo']])
+    assert.equal(view.missingMaterialsTotal.value, 2)
+    const ids = () => view.filteredPlayers.value.map(p => p.id)
+    assert.deepEqual(ids(), ['b', 'c', 'a', 'd', 'e'])
+    assert.equal(view.allPlayers.value[3].missingCount, 0)
+    assert.equal(view.getOrgName(view.allPlayers.value[0]), '机构')
+    assert.equal(view.getProjectName(view.allPlayers.value[0]), '项目')
+    view.searchKeyword.value = 'AL'
+    assert.deepEqual(ids(), ['c', 'a'])
+    view.filterCategory.value = '舞蹈'
+    assert.deepEqual(ids(), [])
+    view.searchKeyword.value = ''
+    assert.deepEqual(ids(), ['d'])
+    assert.deepEqual(clone(store.players), state.players)
+  })
+
+  it('limits request size, reads rules once per pass and stops scanning after navigation', async () => {
+    const workflow = materialsWorkflow()
+    const { state, io, dataService } = workflow
+    state.players = Array.from({ length: 1002 }, (_, id) => ({ id, name: `选手${id}`, stage: 'Final' }))
+    const reads = []
+    const getData = dataService.getData
+    dataService.getData = key => { reads.push(key); return getData(key) }
+    const view = listView(workflow)
+    await view.mount()
+    assert.deepEqual(io.batches.map(names => names.length), [500, 500, 2])
+    assert.equal(io.scanCalls, 0)
+    assert.equal(view.missingMaterialsTotal.value, 1002)
+    assert.equal(reads.filter(key => key === 'config').length, 1)
+    assert.equal(reads.filter(key => key === 'materialTypes').length, 1)
+    io.batches = []
+    const nextView = listView(workflow)
+    io.batchScan = () => { nextView.unmount(); return { success: false } }
+    await nextView.mount()
+    assert.equal(io.batches.length, 1)
+  })
+
+  it('maps template columns, rejects ambiguous references and accepts legacy keys without a second lookup', async () => {
+    const workflow = materialsWorkflow()
+    const { state, io } = workflow
+    state.organizations = [{ id: 'org', name: '机构' }]
+    state.projects = [{ id: 'p', name: '项目' }, { id: 'p2', name: '同名' }, { id: 'p3', name: '同名' }]
+    const view = listView(workflow)
+    await view.mount()
+    view.importPreview.value = [
+      { 姓名: 'A', 所属项目: '项目', 所属机构: '机构', 艺术类别: '美术', 专业等级: '三级', 联系电话: '123', 当前阶段: '决赛' },
+      { 姓名: 'B', 所属项目: '同名' },
+      { 姓名: 'C', 所属机构: '未知机构' },
+      { 姓名: 'D', project_id: 'p3', org_id: 'org', 类别: '音乐', 级别: '五级', 电话: '456', 阶段: '初赛' }
+    ]
+    await view.executeImport()
+    assert.equal(io.requests.length, 1)
+    const [a, d] = io.requests[0].players
+    assert.deepEqual([a.category, a.level, a.phone, a.stage, a.project_id, a.org_id], ['美术', '三级', '123', '决赛', 'p', 'org'])
+    assert.deepEqual([d.category, d.level, d.phone, d.stage, d.project_id, d.org_id], ['音乐', '五级', '456', '初赛', 'p3', 'org'])
+    assert.equal(view.importResult.value.imported, 2)
+    assert.equal(view.importResult.value.failed, 2)
+    assert.match(view.importResult.value.errors[0], /第 3 行.*同名/)
+    assert.match(view.importResult.value.errors[1], /第 4 行.*未知机构/)
+    view.importPreview.value = [{ 姓名: 'B', 所属项目: '同名' }]
+    await view.executeImport()
+    assert.equal(view.importResult.value.failed, 1)
+    assert.equal(io.requests.length, 1)
+  })
+
+  it('isolates per-player errors and never misassigns incomplete or failed batches', async () => {
+    const workflow = materialsWorkflow()
+    const { state, io, store } = workflow
+    const player = { stage: 'Final', history: [{ stage: 'Final', materials: [{ type: 'ID' }] }] }
+    state.players = [{ ...player, id: 1, name: 'A' }, { ...player, id: 2, name: 'B' }]
+    io.batchScan = () => ({ success: true, results: [
+      { success: false }, { success: true, materials: [] }
+    ] })
+    assert.deepEqual((await store.getMissingMaterialsPlayers()).map(p => p.id), [2])
+    io.batchScan = () => ({ success: true, results: [{ success: true, materials: [] }] })
+    await store.loadPlayers()
+    assert.equal(await store.getMissingMaterialsCount(), 0)
+    io.scanFails = true
+    await store.loadPlayers()
+    assert.equal(await store.getMissingMaterialsCount(), 0)
+    assert.equal(io.batches.length, 3)
   })
 
   it('cold detail waits for the player before requesting its materials', async () => {

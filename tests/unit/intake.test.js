@@ -1,0 +1,70 @@
+import { previewRegistration, readSheet, readRegistrations } from '../../src/utils/registration.js'
+import { groupReminders, guessType, nameMatcher, reminderText } from '../../src/utils/intake.js'
+
+const context = {
+  organizations: [{ id: 'o1', name: '艺术团' }, { id: 'o2', name: '青禾' }],
+  projects: [{ id: 'p', name: '展演' }],
+  players: [{ name: '王明', orgId: 'o1', projectId: 'p' }]
+}
+
+describe('智能报名表', () => {
+  it('finds headers and source lines and separates conflicting and invalid rows', () => {
+    const data = readSheet([
+      ['名单'], [], ['参赛者姓名', '所属机构', '所属项目', '联系电话', '其他'],
+      ['王明', '', '展演'], ['钱立'], ['钱立', '艺术团'], ['王明', '青禾'],
+      ['李青', '未建机构'], ['李佳', '', '', '123'], ['合计 6 人']
+    ], '报名.xlsx', '艺术团')
+    assert.deepEqual(data.ignored, ['其他'])
+    const rows = previewRegistration(data.rows, context, { project: 'p', org: 'o2' })
+    assert.equal(rows.length, 6)
+    assert.deepEqual(rows.map(r => r.checked), [false, true, false, true, false, false])
+    assert.equal(rows[0].source, '报名.xlsx / 艺术团 · 第 4 行')
+    assert.equal(rows[1].player.org_id, 'o1')
+    assert.equal(rows[3].player.org_id, 'o2')
+    assert.match(rows[4].error, /机构/)
+    assert.match(rows[5].error, /电话/)
+  })
+  it('refuses ambiguous headers and ambiguous organizations', () => {
+    assert.throws(() => readSheet([['姓名', '学员姓名']], '表.xlsx'), /同义列/)
+    const source = readSheet([['姓名'], ['小王']], '青禾.xlsx', '艺术团')
+    assert.equal(previewRegistration(source.rows, context)[0].checked, false)
+    const data = readSheet([['姓名', '机构'], ['小王', '青禾']], '表.xls')
+    const ambiguous = { ...context, organizations: [...context.organizations, { id: 'o3', name: '青禾' }] }
+    assert.match(previewRegistration(data.rows, ambiguous)[0].error, /重名/)
+  })
+  it('parses quoted multiline CSV, includes sheet errors and does not select bad ID numbers', async () => {
+    const csv = (name, text) => ({ name, arrayBuffer: async () => new TextEncoder().encode(text).buffer })
+    const result = await readRegistrations([
+      csv('bad.csv', '姓名\n"未闭合'), csv('艺术团.csv', '\uFEFF名字,备注,身份证号\n王明,"a,\nb",1234')
+    ])
+    assert.equal(result.warnings.length, 1)
+    assert.equal(result.entries[0].values.note, 'a,\nb')
+    assert.equal(previewRegistration(result.entries, context)[0].checked, false)
+  })
+})
+
+describe('文件整理与催收', () => {
+  it('keeps every ambiguous hit and only infers one compatible type', () => {
+    const match = nameMatcher([{ name: '李安' }, { name: '李安安' }, { name: '李安安' }, { name: '杨林' }])
+    assert.equal(match('李安安证件照.jpg').length, 3)
+    assert.equal(match('杨_林-演出.mp4').length, 1)
+    assert.equal(match('照片.png').length, 0)
+    assert.equal(guessType('杨林.mp4', ['伴奏', '视频']), '视频')
+    assert.equal(guessType('李安.jpg', ['照片', '证件照']), '')
+    assert.equal(guessType('李安_报名表.pdf', ['报名表', '证件照']), '报名表')
+  })
+  it('keeps unverified, complete and out-of-scope players out of reminder text', () => {
+    const p = { orgId: 'o1', projectId: 'p', stage: '初赛', scanState: 'scanned', missingTypes: ['报名表'] }
+    const orgs = new Map([['o1', '一校'], ['o2', '二校']])
+    const [first, second] = groupReminders([
+      { ...p, name: '陈云', phone: '111' }, { ...p, name: '已齐', missingTypes: [] },
+      { ...p, name: '失败', scanState: 'failed' }, { ...p, name: '未知', scanState: 'unconfigured' },
+      { ...p, name: '重名', scanState: 'ambiguous' }, { ...p, name: '复赛', stage: '复赛' },
+      { ...p, name: '他校', orgId: 'o2' }, { ...p, name: '外部', projectId: 'x' }
+    ], orgs, 'p', '初赛')
+    assert.deepEqual([first.ready, first.total, first.count, first.unknown.length, second.total], [1, 5, 1, 3, 1])
+    const message = reminderText(first, '王老师', new Map([['p', '展演']]), '2027-01-01')
+    assert.match(message, /陈云（展演 · 初赛） 缺 报名表/)
+    assert.doesNotMatch(message, /他校|111|复赛|外部|失败|已齐|未知|重名/)
+  })
+})

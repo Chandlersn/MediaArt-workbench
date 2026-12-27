@@ -168,10 +168,10 @@
         <span>共 <span id="financeTotalCount">{{ filteredRecords.length }}</span> 条记录</span>
         <span>每页:</span>
         <CustomSelect v-model="pageSize" @change="changePageSize">
-          <option value="10">10</option>
-          <option value="20">20</option>
-          <option value="50">50</option>
-          <option value="100">100</option>
+          <option :value="10">10</option>
+          <option :value="20">20</option>
+          <option :value="50">50</option>
+          <option :value="100">100</option>
         </CustomSelect>
       </div>
       <div class="pagination-controls">
@@ -207,7 +207,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Modal from '../components/Modal.vue'
 import { useFinanceStore } from '../stores/finance'
@@ -228,6 +228,7 @@ const trendChartEl = ref(null)
 const categoryChartEl = ref(null)
 let trendChart = null
 let categoryChart = null
+let renderedMode
 
 const filterSearch = ref('')
 const filterYear = ref('all')
@@ -243,11 +244,14 @@ const deleteId = ref(null)
 const pieChartMode = ref('income')
 
 onMounted(async () => {
-  await financeStore.loadRecords()
-  await projectStore.loadProjects()
-  await orgStore.loadOrganizations()
-  await nextTick()
-  initCharts()
+  await Promise.all([financeStore.loadRecords(), projectStore.loadProjects(), orgStore.loadOrganizations()])
+  if (!trendChart) initTrendChart()
+  if (!categoryChart) updatePieChart()
+})
+
+onUnmounted(() => {
+  trendChart?.destroy()
+  categoryChart?.destroy()
 })
 
 const projects = computed(() => projectStore.projects)
@@ -375,30 +379,20 @@ const visiblePages = computed(() => {
   return pages
 })
 
-const formatCurrency = (amount) => {
-  return new Intl.NumberFormat('zh-CN', {
-    style: 'currency',
-    currency: 'CNY',
-    minimumFractionDigits: 2
-  }).format(amount || 0)
-}
+const currency = new Intl.NumberFormat('zh-CN', {
+  style: 'currency', currency: 'CNY', minimumFractionDigits: 2
+})
+const formatCurrency = amount => currency.format(amount || 0)
 
 const formatDate = (dateStr) => {
   if (!dateStr) return '-'
   return new Date(dateStr).toLocaleDateString('zh-CN')
 }
 
-const getProjectName = (projectId) => {
-  if (!projectId) return ''
-  const project = projects.value.find(p => p.id === projectId)
-  return project?.name || ''
-}
-
-const getOrgName = (orgId) => {
-  if (!orgId) return ''
-  const org = organizations.value.find(o => o.id === orgId)
-  return org?.name || ''
-}
+const projectNames = computed(() => new Map(projects.value.map(p => [p.id, p.name])))
+const orgNames = computed(() => new Map(organizations.value.map(o => [o.id, o.name])))
+const getProjectName = id => (id && projectNames.value.get(id)) || ''
+const getOrgName = id => (id && orgNames.value.get(id)) || ''
 
 const handleAdd = () => {
   router.push('/finance/new')
@@ -483,29 +477,17 @@ const switchPieChart = (mode) => {
   updatePieChart()
 }
 
-const initCharts = () => {
-  if (typeof Chart === 'undefined') {
-    console.warn('Chart.js not loaded')
+const initTrendChart = () => {
+  const canvas = trendChartEl.value
+  if (!canvas) return
+  const monthlyData = getMonthlyData()
+  if (trendChart) {
+    trendChart.data.labels = monthlyData.labels
+    trendChart.data.datasets[0].data = monthlyData.income
+    trendChart.data.datasets[1].data = monthlyData.expense
+    trendChart.update('none')
     return
   }
-
-  nextTick(() => {
-    initTrendChart()
-    initPieChart()
-  })
-}
-
-const initTrendChart = () => {
-  const canvas = document.getElementById('financeTrendChart')
-  if (!canvas) return
-
-  if (trendChart) {
-    trendChart.destroy()
-    trendChart = null
-  }
-
-  const monthlyData = getMonthlyData()
-
   trendChart = new Chart(canvas, {
     type: 'line',
     data: {
@@ -547,28 +529,26 @@ const initTrendChart = () => {
   })
 }
 
-const initPieChart = () => {
-  const canvas = document.getElementById('financeCategoryChart')
-  if (!canvas) return
-
-  if (categoryChart) {
-    categoryChart.destroy()
-    categoryChart = null
-  }
-
-  updatePieChart()
-}
-
 const updatePieChart = () => {
-  const canvas = document.getElementById('financeCategoryChart')
+  const canvas = categoryChartEl.value
   if (!canvas) return
-
   const categoryData = getCategoryData(pieChartMode.value)
-
+  const modeChanged = renderedMode !== pieChartMode.value
+  renderedMode = pieChartMode.value
   if (categoryChart) {
-    categoryChart.destroy()
+    // Chart.js 按数组下标记住隐藏状态。切换收支或类别时须先恢复可见性。
+    const previous = categoryChart.data.labels
+    if (modeChanged || previous.length !== categoryData.labels.length ||
+        previous.some((name, i) => name !== categoryData.labels[i])) {
+      previous.forEach((_, index) => {
+        if (!categoryChart.getDataVisibility(index)) categoryChart.toggleDataVisibility(index)
+      })
+    }
+    categoryChart.data.labels = categoryData.labels
+    categoryChart.data.datasets[0].data = categoryData.values
+    categoryChart.update('none')
+    return
   }
-
   categoryChart = new Chart(canvas, {
     type: 'doughnut',
     data: {
@@ -632,11 +612,9 @@ const getCategoryData = (type) => {
 
 watch(filteredRecords, () => {
   currentPage.value = 1
-  nextTick(() => {
-    initTrendChart()
-    updatePieChart()
-  })
-})
+  initTrendChart()
+  updatePieChart()
+}, { flush: 'post' })
 </script>
 
 <style scoped>

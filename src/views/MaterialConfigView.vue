@@ -403,7 +403,7 @@ const saveConfig = async () => {
 
 const loadConfig = async () => {
   try {
-    const result = await get('/api/data/load')
+    const result = await get('/api/data/load?sections=materialTypes,config,archiveConfig')
 
     if (result.data) {
       if (result.data.materialTypes) {

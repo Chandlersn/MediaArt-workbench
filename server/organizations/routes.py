@@ -5,6 +5,7 @@ Organizations API routes module.
 import logging
 from typing import Dict, Any
 from server.database.store import data_store
+from server.api.entity_list import list_entities
 from server.utils.auth_middleware import require_permission
 
 logger = logging.getLogger(__name__)
@@ -45,25 +46,7 @@ class OrganizationsRouter:
 
     @require_permission('organizations', 'view')
     def list_organizations(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """Get all organizations with optional filtering."""
-        query_params = request_context.get('query_params', {})
-        search = query_params.get('search', [''])[0]
-        type_filter = query_params.get('type', ['all'])[0]
-
-        orgs = data_store.organizations.get_all(order_by='created_at DESC')
-
-        if search:
-            search_lower = search[0].lower() if isinstance(search, list) else search.lower()
-            orgs = [o for o in orgs if search_lower in o.get('name', '').lower()]
-
-        if type_filter and type_filter != 'all':
-            orgs = [o for o in orgs if o.get('type') == type_filter]
-
-        return {
-            'status': 200,
-            'body': {'success': True, 'data': orgs, 'total': len(orgs)},
-            'headers': {'Content-Type': 'application/json'}
-        }
+        return list_entities(data_store.organizations, request_context)
 
     @require_permission('organizations', 'view')
     def get_organization(self, org_id, request_context=None) -> Dict[str, Any]:

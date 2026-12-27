@@ -91,6 +91,7 @@ const props = defineProps({
   // file 用于归档页/素材库，按相对路径取文件
   source: { type: String, required: true },
   ownerName: { type: String, default: '' },
+  playerId: { type: String, default: '' },
   fileName: { type: String, default: '' },
   materialType: { type: String, default: '' },
   filePath: { type: String, default: '' }
@@ -185,6 +186,7 @@ const mediaUrl = computed(() => {
     p.set('materialType', props.materialType)
   } else if (props.source === 'player') {
     p.set('playerName', props.ownerName)
+    if (props.playerId) p.set('playerId', props.playerId)
     p.set('fileName', props.fileName)
     p.set('materialType', props.materialType)
     p.set('preview', 'true')
@@ -205,6 +207,7 @@ const textUrl = computed(() => {
     p.set('path', props.filePath)
   } else {
     p.set('name', props.ownerName)
+    if (props.playerId) p.set('playerId', props.playerId)
     p.set('materialType', props.materialType)
   }
   return `/api/preview-text?${p.toString()}`
@@ -220,7 +223,7 @@ const revokeObjectUrl = () => {
 // 已加载的"来源+文件"签名，避免打开面板时两个 watcher 各触发一次重复请求
 const loadedSignature = ref('')
 const currentSignature = computed(() =>
-  `${props.source}|${props.ownerName}|${props.filePath}|${props.fileName}`
+  `${props.source}|${props.ownerName}|${props.playerId}|${props.filePath}|${props.fileName}`
 )
 
 const load = async () => {

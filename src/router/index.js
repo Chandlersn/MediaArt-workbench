@@ -73,6 +73,18 @@ const routes = [
     meta: { title: '编辑机构', requiresAuth: true }
   },
   {
+    path: '/events',
+    name: 'Events',
+    component: () => import('../views/EventsView.vue'),
+    meta: { title: '赛事现场', requiresAuth: true }
+  },
+  {
+    path: '/intake',
+    name: 'Intake',
+    component: () => import('../views/IntakeView.vue'),
+    meta: { title: '报名与资料', requiresAuth: true }
+  },
+  {
     path: '/players',
     name: 'Players',
     component: () => import('../views/PlayersView.vue'),

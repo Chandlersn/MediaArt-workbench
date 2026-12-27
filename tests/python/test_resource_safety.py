@@ -84,6 +84,46 @@ def test_normal_load_never_exposes_passwords(resource_api):
     assert store.users.get_by_id('u1')['password'] == 'fixture-hash'
 
 
+def test_dashboard_counts_and_recent_projects_without_full_snapshot(resource_api, monkeypatch):
+    request, store, _, _ = resource_api
+
+    def reject_snapshot(*args, **kwargs):
+        pytest.fail('Dashboard must not materialize all records or calculate revisions')
+
+    monkeypatch.setattr(store, 'load_all_data', reject_snapshot)
+    assert request('/api/data/dashboard', method='GET')['body']['data'] == {
+        'projectCount': 0, 'preparingCount': 0, 'recentProjects': [],
+        'playerCount': 0, 'organizationCount': 0, 'knowledgeCount': 0,
+    }
+    for i in range(7):
+        store.projects.create({
+            'id': str(i), 'name': f'Project {i}', 'type': 'show', 'description': 'private',
+            'status': '筹备中' if i < 2 else '进行中',
+            'createdAt': f'2026-01-0{i + 1}T00:00:00Z',
+            'updatedAt': ('2026-02-01T01:00:00+08:00' if i == 0 else
+                          '2026-01-31T18:00:00Z' if i == 1 else None),
+        })
+    store.players.create({'name': 'Player', 'idCard': 'private'})
+    store.organizations.create({'name': 'Organization'})
+    data = request('/api/data/dashboard', method='GET')['body']['data']
+    recent = data.pop('recentProjects')
+    assert data == {'projectCount': 7, 'preparingCount': 2, 'playerCount': 1, 'organizationCount': 1, 'knowledgeCount': 0}
+    assert [item['id'] for item in recent] == ['1', '0', '6', '5', '4']
+    assert all(set(item) == {'id', 'name', 'type', 'status'} for item in recent)
+
+
+def test_dashboard_honours_login_and_per_module_visibility(resource_api, monkeypatch):
+    request, store, module, _ = resource_api
+    assert module.ResourcesRouter().handle_request({'path': '/api/data/dashboard'})['status'] == 401
+    store.projects.create({'name': 'hidden'})
+    store.players.create({'name': 'visible'})
+    monkeypatch.setattr(module, 'has_permission',
+                        lambda role, section, action: (role, section, action) == ('viewer', 'players', 'view'))
+    response = request('/api/data/dashboard', method='GET', role='viewer')
+    assert response['status'] == 200
+    assert response['body']['data'] == {'playerCount': 1}
+
+
 def test_normal_load_does_not_scan_complete_log_history(resource_api, monkeypatch):
     request, store, _, _ = resource_api
 
@@ -180,4 +220,12 @@ def test_multiple_backups_have_unique_names_and_parseable_dates(resource_api):
     assert first != second
     assert module._split_backup_name(first)[1] != ''
     from server.database.maintenance import rotate_backups
+    # 手动备份（带 uuid）不参与自动轮转。只应淘汰两份自动备份中较旧的一份。
+    root = Path(module.BACKUP_DIR)
+    for name in ('2024-01-01_00-00', '2024-01-02_00-00'):
+        (root / name).mkdir()
     assert rotate_backups(module.BACKUP_DIR, keep=1) == 1
+    assert not (root / '2024-01-01_00-00').exists()
+    assert (root / '2024-01-02_00-00').is_dir()
+    for name in (first, second):
+        assert (root / name / 'workbench_data.json').is_file()

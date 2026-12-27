@@ -1,6 +1,6 @@
 {
   "name": "media-art-workbench",
-  "version": "2.3.0",
+  "version": "2.5.0",
   "description": "媒体艺术智能工作台 - 项目全生命周期管理工具",
   "type": "module",
   "scripts": {
@@ -53,6 +53,7 @@
     "appId": "com.mediaart.workbench",
     "productName": "媒体艺术智能工作台",
     "asar": false,
+    "afterPack": "./electron/afterPack.cjs",
     "directories": {
       "output": "dist-output-final"
     },
@@ -60,16 +61,9 @@
       "mirror": "https://npmmirror.com/mirrors/electron/"
     },
     "files": [
-      "dist/**/*",
-      "electron/**/*",
-      "node_modules/**/*",
-      "!node_modules/.cache/**",
-      "!node_modules/electron/**",
-      "!node_modules/electron-builder/**",
-      "!node_modules/vite/**",
-      "!node_modules/terser/**",
-      "!node_modules/concurrently/**",
-      "!node_modules/wait-on/**"
+      "electron/main.cjs",
+      "electron/preload.js",
+      "!node_modules/**/*"
     ],
     "extraMetadata": {
       "main": "electron/main.cjs",
@@ -80,35 +74,37 @@
     "extraResources": [
       {
         "from": "server",
-        "to": "server"
-      },
-      {
-        "from": "dist",
-        "to": "dist"
-      },
-      {
-        "from": "data",
-        "to": "data",
+        "to": "server",
         "filter": [
-          "**/*",
-          "!backup/**/*"
+          "**/*.py",
+          "database/schema.sql",
+          "swagger/index.html",
+          "swagger/openapi.yaml"
         ]
       },
       {
-        "from": "assets",
-        "to": "assets"
+        "from": "dist",
+        "to": "dist",
+        "filter": [
+          "index.html",
+          "js/*.js",
+          "css/*.css",
+          "images/*",
+          "fonts/*",
+          "assets/*"
+        ]
       },
       {
-        "from": "resources",
-        "to": "resources"
+        "from": "scripts",
+        "to": "scripts",
+        "filter": [
+          "desktop.py",
+          "init_admin.py"
+        ]
       },
       {
-        "from": "MediaArt_Archives",
-        "to": "MediaArt_Archives"
-      },
-      {
-        "from": "templates",
-        "to": "templates"
+        "from": "requirements.txt",
+        "to": "requirements.txt"
       }
     ],
     "win": {
@@ -126,10 +122,12 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "媒体艺术智能工作台"
+      "shortcutName": "媒体艺术智能工作台",
+      "include": "electron/installer.nsh"
     },
     "portable": {
       "artifactName": "${productName}-${version}-Portable.exe"
     }
-  }
+  },
+  "main": "electron/main.cjs"
 }

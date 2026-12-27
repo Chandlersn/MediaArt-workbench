@@ -22,7 +22,7 @@ export const useFinanceStore = defineStore('finance', () => {
     loading.value = true
     error.value = null
     try {
-      await dataService.load()
+      await dataService.load(['finances'])
       financeRecords.value = dataService.getData('finances') || []
       revision = dataService.getRevision('finances')
       loaded.value = true

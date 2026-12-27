@@ -7,6 +7,7 @@ OrganizationDetailView / PlayerDetailView / PlayersView 依赖：
     GET    /api/scan-project-files?name=          项目资料清单
     GET    /api/scan-org-files?name=              机构资料清单
     GET    /api/scan-player-files?name=           选手资料清单
+    POST   /api/scan-player-files {names:[...]}   按姓名顺序批量扫描（最多 500 个）
     GET    /api/download-project-material?projectName&fileName&materialType
     GET    /api/download-player-material?playerName&fileName&materialType
     GET    /api/get-org-material?orgName&fileName&materialType
@@ -19,7 +20,7 @@ OrganizationDetailView / PlayerDetailView / PlayersView 依赖：
 
     项目： 01_项目资料/<项目名>/<序号_类型>/<文件>
     机构： 03_合作机构/<机构名>/<序号_类型>/<文件>
-    选手： 02_选手档案/<选手名>/<序号_类型>/<文件>
+    选手： 02_选手档案/.by-id/<编码标识>/<序号_类型>/<文件>，兼容原姓名目录
 
 分类与目录口径来自 server/archive/taxonomy.py 的单一权威定义。
 ⚠️ 本模块此前误用 resources/ 根目录（数据实际在归档），导致详情页「资料区」恒为空，
@@ -32,16 +33,19 @@ OrganizationDetailView / PlayerDetailView / PlayersView 依赖：
 import os
 import json
 import uuid
+import hashlib
 import logging
 import mimetypes
 from typing import Dict, Any, List, Optional
 from urllib.parse import unquote
 
 from server.database.store import data_store
-from server.resources.routes import get_archives_dir, _content_disposition
+from server.resources.routes import get_archives_dir, _content_disposition, valid_entity_name
 from server.archive.taxonomy import strip_seq, MATERIAL_TYPE_TO_SUBDIR
 from server.utils.auth_middleware import extract_user_from_request
+from server.materials.intake import player_directory
 from server.utils.trash import send_to_trash
+from server.utils.permissions import has_permission
 
 logger = logging.getLogger(__name__)
 
@@ -84,21 +88,9 @@ def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts).isoformat()
 
 
-def _flist(dirpath: str) -> List[Dict[str, Any]]:
-    out = []
-    if not os.path.isdir(dirpath):
-        return out
-    for fn in sorted(os.listdir(dirpath)):
-        fp = os.path.join(dirpath, fn)
-        if os.path.isfile(fp):
-            try:
-                st = os.stat(fp)
-            except OSError:
-                continue
-            out.append({'name': fn, 'size': st.st_size,
-                        'mtime': int(st.st_mtime * 1000),
-                        'upload_date': _iso(st.st_mtime)})
-    return out
+def _entries(directory):
+    with os.scandir(directory) as entries:
+        return sorted(entries, key=lambda entry: entry.name)
 
 
 class MaterialsRouter:
@@ -110,7 +102,9 @@ class MaterialsRouter:
 
     def _entity_dir(self, kind: str, name: str) -> Optional[str]:
         """解析 <归档分类>/<实体名> 目录，越界或非法返回 None。"""
-        return _safe_under(self.root, _SUB[kind], _safe_component(name))
+        if not valid_entity_name(name):
+            return None
+        return _safe_under(self.root, _SUB[kind], name)
 
     def _auth(self, request_context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         user = extract_user_from_request(request_context)
@@ -136,9 +130,13 @@ class MaterialsRouter:
                 if (a := self._auth(request_context)):
                     return a
                 return self.scan('org', request_context)
-            if norm == '/api/scan-player-files' and method == 'GET':
+            if norm == '/api/scan-player-files' and method in ('GET', 'POST'):
                 if (a := self._auth(request_context)):
                     return a
+                if not has_permission(request_context['user'].get('role', 'viewer'), 'players', 'view'):
+                    return _ok({'success': False, 'message': '无权查看选手资料'}, 403)
+                if method == 'POST':
+                    return self.scan_players(request_context)
                 return self.scan('player', request_context)
 
             # 下载 / 预览（需登录；前端统一用 getBlob 带 Authorization 头请求）
@@ -149,6 +147,8 @@ class MaterialsRouter:
             if norm == '/api/download-player-material' and method == 'GET':
                 if (a := self._auth(request_context)):
                     return a
+                if not has_permission(request_context['user'].get('role', 'viewer'), 'players', 'view'):
+                    return _ok({'success': False, 'message': '无权查看选手资料'}, 403)
                 return self.download('player', request_context)
             if norm == '/api/get-org-material' and method == 'GET':
                 if (a := self._auth(request_context)):
@@ -167,23 +167,24 @@ class MaterialsRouter:
             if norm == '/api/delete-player-material' and method == 'DELETE':
                 if (a := self._auth(request_context)):
                     return a
+                role = request_context['user'].get('role', 'viewer')
+                if not has_permission(role, 'players', 'edit') or not has_permission(role, 'resources', 'delete'):
+                    return _ok({'success': False, 'message': '无权删除选手资料'}, 403)
                 return self.delete('player', request_context)
 
-            # 选手批量导入
-            if norm == '/api/import-players' and method == 'POST':
+            # 每批一次提交。Model.create 的嵌套事务保留逐行回滚和错误报告。
+            imports = {
+                '/api/import-players': self.import_players,
+                '/api/import-organizations': self.import_organizations,
+                '/api/import-projects': self.import_projects,
+            }
+            if norm in imports and method == 'POST':
                 if (a := self._auth(request_context)):
                     return a
-                return self.import_players(request_context)
-
-            # 机构 / 项目批量导入
-            if norm == '/api/import-organizations' and method == 'POST':
-                if (a := self._auth(request_context)):
-                    return a
-                return self.import_organizations(request_context)
-            if norm == '/api/import-projects' and method == 'POST':
-                if (a := self._auth(request_context)):
-                    return a
-                return self.import_projects(request_context)
+                module = norm.split('import-', 1)[1]
+                if not has_permission(request_context['user'].get('role', 'viewer'), module, 'edit'):
+                    return _ok({'success': False, 'message': '无权导入该模块'}, 403)
+                return self._run_import(request_context, imports[norm])
 
             return _ok({'success': False, 'error': 'Method Not Allowed'}, 405)
         except Exception as e:
@@ -192,49 +193,105 @@ class MaterialsRouter:
 
     # ---------- 扫描 ----------
     def scan(self, kind: str, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """列出 <归档分类>/<实体名>/ 下各二级目录（序号_类型）中的文件。
-
-        新上传保留准确类型；历史文件无元信息时按目录类型兜底。
-        """
         name = _qp(request_context, 'name', '')
-        base = self._entity_dir(kind, name)
-        materials: List[Dict[str, Any]] = []
-        if base and os.path.isdir(base):
-            from server.materials.metadata import load_metadata, get_metadata
-            metadata = load_metadata()
-            for sub in sorted(os.listdir(base)):
-                sub_dir = os.path.join(base, sub)
-                if not os.path.isdir(sub_dir):
+        cache = {}
+        result = self._scan_entity(kind, name, cache)
+        pid = _qp(request_context, 'playerId')
+        if kind == 'player' and pid:
+            result = self._with_owned(result, name, [pid], cache)
+        return _ok(result)
+
+    def scan_players(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
+        """单次请求共享一份元数据，保留重名项及各自的成功/失败状态。"""
+        try:
+            payload = json.loads(request_context.get('body') or b'{}')
+        except (ValueError, TypeError):
+            payload = None
+        names = payload.get('names') if isinstance(payload, dict) else None
+        if not isinstance(names, list) or not 1 <= len(names) <= 500:
+            return _ok({'success': False, 'message': '请提供 1 至 500 个选手姓名'}, 400)
+        owners = payload.get('owners', [[] for _ in names])
+        if (not isinstance(owners, list) or len(owners) != len(names)
+                or any(not isinstance(group, list) for group in owners)
+                or sum(map(len, owners)) > 10000):
+            return _ok({'success': False, 'message': '选手索引无效'}, 400)
+        cache, by_name, results = {}, {}, []
+        for name, group in zip(names, owners):
+            if not isinstance(name, str):
+                results.append({'success': False, 'message': '无效的选手姓名'})
+                continue
+            try:
+                if name not in by_name:
+                    by_name[name] = self._scan_entity('player', name, cache)
+                results.append(self._with_owned(by_name[name], name, group, cache))
+            except (OSError, ValueError):
+                logger.warning('读取选手资料失败', exc_info=True)
+                results.append({'success': False, 'message': '无法读取选手资料'})
+        return _ok({'success': True, 'results': results})
+
+    def _scan_entity(self, kind, name, cache):
+        return self._scan_directory(kind, name, cache, self._entity_dir(kind, name))
+
+    def _with_owned(self, result, name, owners, cache):
+        if not owners or not result.get('success'):
+            return result
+        files = list(result['materials'])
+        for pid in owners:
+            owned = self._scan_directory('player', name, cache, player_directory(self.root, pid))
+            if not owned.get('success'):
+                return owned
+            files.extend({**item, 'playerId': pid} for item in owned['materials'])
+        return {'success': True, 'materials': files}
+
+    def _scan_directory(self, kind, name, cache, base):
+        from server.materials.metadata import load_metadata, get_metadata
+        if not base:
+            return {'success': False, 'message': '无效的资料目录名'}
+        try:
+            folders = _entries(base)
+        except (FileNotFoundError, NotADirectoryError):
+            return {'success': True, 'materials': []}
+        # 仅在发现资料目录时读取，不跨请求缓存，外部替换的文件下次扫描立即可见。
+        if 'metadata' not in cache:
+            cache['metadata'] = load_metadata()
+        materials = []
+        for folder in folders:
+            if not folder.is_dir():
+                continue
+            mtype = strip_seq(folder.name)
+            for entry in _entries(folder.path):
+                if not entry.is_file():
                     continue
-                mtype = strip_seq(sub)
-                for f in _flist(sub_dir):
-                    # 赛段只存在于文件名中（{主体}_{赛段}__{类型}_{序号}.ext）——
-                    # 三级目录已不含赛段层，故从文件名回解，供详情页「按赛段分组」。
-                    stage = ''
-                    if kind == 'player' and '__' in f['name']:
-                        # 赛段约定写在 `__` 之前：{主体}_{赛段}__{标题}_{日期}.ext
-                        head = f['name'].rsplit('.', 1)[0].split('__', 1)[0]
-                        if head.startswith(name + '_'):
-                            stage = head[len(name) + 1:]
-                    exact = get_metadata(os.path.join(sub_dir, f['name']), metadata)
-                    materials.append({
-                        'type': (exact.get('type') or mtype) if exact else mtype,
-                        'file_name': f['name'],
-                        'name': f['name'],
-                        'upload_date': f['upload_date'],
-                        'stage': exact.get('stage', stage) if exact else stage,
-                    })
-        return _ok({'success': True, 'materials': materials})
+                try:
+                    stat = entry.stat()
+                except FileNotFoundError:
+                    continue
+                exact = get_metadata(entry.path, cache['metadata'], file_stat=stat,
+                                     archive_root=self.root) or {}
+                # 历史文件的赛段仅存在于 {主体}_{赛段}__{标题}_{日期}.ext 中。
+                stage = ''
+                if kind == 'player' and '__' in entry.name:
+                    head = entry.name.rsplit('.', 1)[0].split('__', 1)[0]
+                    if head.startswith(name + '_'):
+                        stage = head[len(name) + 1:]
+                materials.append({
+                    'type': exact.get('type') or mtype,
+                    'file_name': entry.name, 'name': entry.name,
+                    'upload_date': _iso(stat.st_mtime),
+                    'stage': exact.get('stage', stage),
+                })
+        return {'success': True, 'materials': materials}
 
     # ---------- 定位文件 ----------
     def locate(self, kind: str, entity_name: str, file_name: str,
-               material_type: str = '') -> Optional[str]:
+               material_type: str = '', player_id: str = '') -> Optional[str]:
         """在归档中定位某实体的资料文件。
 
         供下载/删除与 system 路由的文本预览共用，避免各自实现一套定位逻辑
         （此前文本预览用硬编码的 resources/ 目录找，永远找不到归档文件）。
         """
-        root = self._entity_dir(kind, entity_name)
+        root = (player_directory(self.root, player_id) if kind == 'player' and player_id
+                else self._entity_dir(kind, entity_name))
         fn = _safe_component(unquote(file_name or ''))
         mt = unquote(material_type or '').strip()
         if not root or not os.path.isdir(root) or not fn:
@@ -270,7 +327,7 @@ class MaterialsRouter:
             name = _qp(request_context, 'playerName', '')
         return self.locate(kind, name,
                            _qp(request_context, 'fileName', ''),
-                           _qp(request_context, 'materialType', ''))
+                           _qp(request_context, 'materialType', ''), _qp(request_context, 'playerId'))
 
     def download(self, kind: str, request_context: Dict[str, Any]) -> Dict[str, Any]:
         target = self._locate(kind, request_context)
@@ -303,6 +360,7 @@ class MaterialsRouter:
             qp['orgName'] = [data.get('orgName', '')]
         else:
             qp['playerName'] = [data.get('playerName', '')]
+            qp['playerId'] = [data.get('playerId', '')]
         qp['fileName'] = [data.get('fileName', '')]
         if data.get('materialType'):
             qp['materialType'] = [data.get('materialType')]
@@ -318,11 +376,39 @@ class MaterialsRouter:
         except Exception as e:
             return _ok({'success': False, 'message': str(e)}, 500)
 
+    def _run_import(self, context, handler):
+        headers = {k.lower(): v for k, v in context.get('headers', {}).items()}
+        request_id = headers.get('x-import-id')
+        with data_store.db.transaction(immediate=True) as conn:
+            if not request_id:
+                return handler(context)
+            if len(request_id) > 128:
+                return _ok({'success': False, 'message': '导入编号过长'}, 400)
+            user = context['user']
+            actor = user.get('user_id') or user.get('id') or user['username']
+            digest = hashlib.sha256(context['path'].encode() + b'\n' + context['body']).hexdigest()
+            conn.execute("DELETE FROM import_receipts WHERE created_at < datetime('now', '-1 day')")
+            prior = conn.execute('SELECT digest, result FROM import_receipts WHERE actor=? AND request_id=?',
+                                 (actor, request_id)).fetchone()
+            if prior:
+                if prior[0] != digest:
+                    return _ok({'success': False, 'message': '导入内容已变化，请重新预览'}, 409)
+                return _ok(json.loads(prior[1]))
+            result = handler(context)
+            if result['status'] == 200:
+                conn.execute('INSERT INTO import_receipts(actor, request_id, digest, result) VALUES (?,?,?,?)',
+                             (actor, request_id, digest, json.dumps(result['body'], ensure_ascii=False)))
+            return result
+
     # ---------- 选手导入 ----------
     def import_players(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         from server.utils.validators import validate_person_fields
         body = request_context.get('body', b'')
         payload = json.loads(body) if body else {}
+        if 'rosterRevision' in payload:
+            current = data_store.load_all_data({'players'})['_revisions']['players']
+            if payload['rosterRevision'] != current:
+                return _ok({'success': False, 'message': '名单已变化，请刷新并重新预览'}, 409)
         rows = payload.get('players') or []
         imported = 0
         failed = 0
@@ -380,7 +466,7 @@ class MaterialsRouter:
         payload = json.loads(body) if body else {}
         rows = payload.get('organizations') or []
 
-        existing_names = {(o.get('name') or '').strip() for o in data_store.organizations.get_all()}
+        existing_names = {(o.get('name') or '').strip() for o in data_store.db.fetchall('SELECT name FROM organizations')}
 
         imported = 0
         failed = 0
@@ -428,7 +514,7 @@ class MaterialsRouter:
         payload = json.loads(body) if body else {}
         rows = payload.get('projects') or []
 
-        existing_names = {(p.get('name') or '').strip() for p in data_store.projects.get_all()}
+        existing_names = {(p.get('name') or '').strip() for p in data_store.db.fetchall('SELECT name FROM projects')}
 
         imported = 0
         failed = 0

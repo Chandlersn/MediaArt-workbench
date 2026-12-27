@@ -6,10 +6,10 @@ const source = fs.readFileSync(new URL('../../src/services/http.js', import.meta
 const unauthorized = () => new Response(JSON.stringify({ message: 'expired' }), { status: 401 })
 
 function setup(fetchImpl, refreshImpl) {
-  const state = { token: 'expired', refreshes: 0, events: 0, calls: 0 }
-  const factory = new Function('getAccessToken', 'clearAuthData', 'refreshToken', 'fetch', 'window', 'CustomEvent',
+  const state = { session: 'A', token: 'expired', refreshes: 0, events: 0, calls: 0 }
+  const factory = new Function('getAuthSession', 'getAccessToken', 'clearAuthData', 'refreshToken', 'fetch', 'window', 'CustomEvent',
     `${source}\nreturn {get, post, put, del, getBlob, fetchWithAuth};`)
-  const http = factory(() => state.token, () => { state.token = null },
+  const http = factory(() => state.session, () => state.token, () => { state.token = null },
     async () => { state.refreshes++; return refreshImpl(state) },
     async (...args) => { state.calls++; return fetchImpl(state, ...args) },
     { dispatchEvent() { state.events++ } }, class {})
@@ -77,6 +77,30 @@ describe('HTTP token refresh regressions', () => {
     assert.equal((await withTimeout(waiting)).success, true)
     assert.equal(state.refreshes, 1)
     assert.equal(state.calls, 4)
+  })
+
+  it('never replays a previous account’s write under a new login', async () => {
+    let finish
+    const { http, state } = setup(() => new Promise(resolve => { finish = resolve }), () => {})
+    const request = http.post('/api/data/save', { projects: [] })
+    state.session = 'B'
+    state.token = 'second'
+    finish(unauthorized())
+    await assert.rejects(withTimeout(request), /登录状态已改变/)
+    assert.equal(state.calls, 1)
+    assert.equal(state.events, 0)
+    assert.equal(state.token, 'second')
+  })
+
+  it('drops JSON and binary content when the account changes while reading the body', async () => {
+    for (const method of ['get', 'getBlob']) {
+      const { http } = setup(state => ({
+        ok: true, status: 200,
+        async text() { state.session = 'B'; return '{"success":true}' },
+        async blob() { state.session = 'B'; return new Blob(['old']) }
+      }), () => {})
+      await assert.rejects(http[method]('/slow'), /登录状态已改变/)
+    }
   })
 
   it('revoked credentials reject without refreshing', async () => {

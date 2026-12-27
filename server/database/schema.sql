@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS projects (
 
 CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
 CREATE INDEX IF NOT EXISTS idx_projects_type ON projects(type);
+CREATE INDEX IF NOT EXISTS idx_projects_created ON projects(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_projects_status_created ON projects(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_projects_start_date ON projects(start_date);
 
 -- ========== 机构表 ==========
@@ -38,6 +40,8 @@ CREATE TABLE IF NOT EXISTS organizations (
 );
 
 CREATE INDEX IF NOT EXISTS idx_organizations_type ON organizations(type);
+CREATE INDEX IF NOT EXISTS idx_organizations_created ON organizations(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_organizations_type_created ON organizations(type, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_organizations_level ON organizations(level);
 
 -- ========== 选手表 ==========
@@ -333,11 +337,25 @@ CREATE INDEX IF NOT EXISTS idx_print_logs_time ON print_logs(printed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_print_logs_entity ON print_logs(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_print_logs_type ON print_logs(doc_type);
 
+-- 批量导入重试记录，同一用户和同一提交编号只执行一次。
+CREATE TABLE IF NOT EXISTS import_receipts (
+    actor TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    result TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (actor, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_import_receipts_time ON import_receipts(created_at);
+
 -- ========== 全局搜索全文索引（FTS5）==========
 -- 为什么不用 trigram：trigram 要求查询至少 3 个字符，
 --   中文两字词（「张三」「金奖」）在 trigram 下**恒为 0 结果**（已实测）。
 -- 方案：入库时把文本**按字符切开**（"张三" → "张 三"），查询时用 phrase 语法
 --   （"张 三" 表示「张」紧跟「三」），等价于子串匹配，任意长度都能走索引。
+-- 每个模块只保留一个待刷新标记，触发器随 DataStore 在旧表迁移后安装。
+CREATE TABLE IF NOT EXISTS search_dirty (module TEXT PRIMARY KEY);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
     doc_id        UNINDEXED,
     module        UNINDEXED,
@@ -354,3 +372,57 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_index USING fts5(
 -- 初始化数据版本
 INSERT OR IGNORE INTO data_version (id, version, schema_version)
 VALUES (1, '2.3', '1.0');
+
+-- 每个账号独立的待办和机构跟进。保留历史名称，删除业务对象不会丢失记录。
+CREATE TABLE IF NOT EXISTS work_items (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('task', 'followup')),
+    title TEXT NOT NULL,
+    due_date TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    org_id TEXT NOT NULL DEFAULT '',
+    project_id TEXT NOT NULL DEFAULT '',
+    stage TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_work_items_owner ON work_items(owner, kind, created_at DESC);
+
+-- 保留赛时名单快照，选手晋级或项目改名后仍能重现原场次。
+CREATE TABLE IF NOT EXISTS event_runs (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    project_name TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    venue TEXT NOT NULL,
+    starts_at TEXT NOT NULL,
+    slot_minutes INTEGER NOT NULL CHECK(slot_minutes BETWEEN 1 AND 240),
+    break_every INTEGER NOT NULL CHECK(break_every BETWEEN 0 AND 10000),
+    break_minutes INTEGER NOT NULL CHECK(break_minutes BETWEEN 0 AND 240),
+    group_mode TEXT NOT NULL CHECK(group_mode IN ('all','category','categoryLevel')),
+    revision TEXT NOT NULL,
+    UNIQUE(project_id,stage)
+);
+CREATE INDEX IF NOT EXISTS idx_event_start ON event_runs(starts_at);
+
+CREATE TABLE IF NOT EXISTS event_entries (
+    id TEXT PRIMARY KEY NOT NULL,
+    run_id TEXT NOT NULL REFERENCES event_runs(id),
+    player_id TEXT NOT NULL,
+    position INTEGER NOT NULL CHECK(position > 0),
+    name TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    org_name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    level TEXT NOT NULL,
+    attendance TEXT NOT NULL DEFAULT 'pending' CHECK(attendance IN ('pending','present','absent')),
+    checked_at TEXT NOT NULL DEFAULT '',
+    score INTEGER CHECK(score IS NULL OR (attendance='present' AND typeof(score)='integer' AND score BETWEEN 0 AND 10000)),
+    advanced_to TEXT NOT NULL DEFAULT '',
+    advance_batch TEXT NOT NULL DEFAULT '',
+    history_revision TEXT NOT NULL DEFAULT '',
+    UNIQUE(run_id, position),
+    UNIQUE(run_id, player_id),
+    CHECK((advanced_to='' AND advance_batch='') OR (advanced_to!='' AND advance_batch!='' AND score IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS idx_event_player ON event_entries(player_id, run_id);

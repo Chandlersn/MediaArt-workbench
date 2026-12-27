@@ -214,11 +214,14 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     expect((await snapshot(page)).projects).toHaveLength(1)
     await page.goto('/#/settings')
     await page.getByRole('button', { name: '备份管理', exact: true }).click()
-    await page.locator('.backup-item').getByRole('button', { name: '恢复', exact: true }).click()
+    await page.getByTitle(backupName, { exact: true }).getByRole('button', { name: '恢复', exact: true }).click()
+    await expect(page.locator('.confirm-dialog')).toContainText(backupName)
     const restored = page.waitForResponse(r => r.url().endsWith('/api/data/restore'))
     const reloaded = page.waitForEvent('load')
     await page.locator('.confirm-dialog').getByRole('button', { name: '确定', exact: true }).click()
-    expect((await restored).status()).toBe(200)
+    const restoredResponse = await restored
+    expect(restoredResponse.status()).toBe(200)
+    expect(restoredResponse.request().postDataJSON().backup_name).toBe(backupName)
     await reloaded
     await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()
     const data = await snapshot(page)

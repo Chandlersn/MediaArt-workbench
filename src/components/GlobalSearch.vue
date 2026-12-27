@@ -11,6 +11,7 @@ const open = ref(false)
 const loading = ref(false)
 const facets = ref({ modules: {}, types: {} })
 let timer = null
+let sequence = 0
 
 // 维度筛选状态
 const ALL_MODULES = ['projects', 'players', 'organizations', 'certificates', 'finances', 'knowledge', 'printLogs', 'files']
@@ -30,8 +31,19 @@ const hasAnyFilter = () =>
   !!dateFrom.value || !!dateTo.value || modules.value.length < ALL_MODULES.length
 
 const search = async () => {
+  clearTimeout(timer)
+  const id = ++sequence
   const q = keyword.value.trim()
+  if (!modules.value.length) {
+    loading.value = false
+    results.value = {}
+    total.value = 0
+    facets.value = { modules: {}, types: {} }
+    open.value = true
+    return
+  }
   if (!q && !hasAnyFilter()) {
+    loading.value = false
     results.value = {}; total.value = 0; open.value = false; return
   }
   loading.value = true
@@ -44,20 +56,23 @@ const search = async () => {
     if (dateFrom.value) params.set('dateFrom', dateFrom.value)
     if (dateTo.value) params.set('dateTo', dateTo.value)
     const data = await get(`/api/search?${params.toString()}`)
+    if (id !== sequence) return
     results.value = (data && data.results) || {}
     total.value = (data && data.total) || 0
     facets.value = (data && data.facets) || { modules: {}, types: {} }
     open.value = true
   } catch (e) {
+    if (id !== sequence) return
     console.error('全局搜索失败:', e)
     results.value = {}
     total.value = 0
   } finally {
-    loading.value = false
+    if (id === sequence) loading.value = false
   }
 }
 
 const onInput = () => {
+  sequence++
   clearTimeout(timer)
   timer = setTimeout(search, 180)
 }
@@ -70,7 +85,7 @@ const toggleModule = (m) => {
 }
 
 const onFilterChange = () => {
-  if (open.value) search()
+  if (open.value) onInput()
 }
 
 const highlight = (text) => {
@@ -89,14 +104,21 @@ const formatSize = (n) => {
   return (n / 1024 / 1024).toFixed(1) + ' MB'
 }
 
+const close = () => {
+  sequence++
+  clearTimeout(timer)
+  open.value = false
+  loading.value = false
+}
+
 const go = (item) => {
   if (item && item.route) router.push(item.route)
-  open.value = false
+  close()
   keyword.value = ''
 }
 
 const onClickOutside = (e) => {
-  if (!e.target.closest('.global-search')) open.value = false
+  if (!e.target.closest('.global-search')) close()
 }
 
 const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -104,7 +126,7 @@ const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
 onMounted(() => document.addEventListener('click', onClickOutside))
 onUnmounted(() => {
   document.removeEventListener('click', onClickOutside)
-  clearTimeout(timer)
+  close()
 })
 </script>
 

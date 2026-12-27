@@ -41,7 +41,6 @@ class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     """Custom HTTP request handler for the workbench application."""
     
     def __init__(self, *args, **kwargs):
-        self.router = APIRouter()
         # 静态页面仅来自构建目录，开发态由 Vite 提供页面。
         super().__init__(*args, directory=STATIC_DIR, **kwargs)
 
@@ -162,7 +161,8 @@ class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             }
             
             # Route the request
-            response = self.router.route_request(request_context)
+            # 静态资源请求无需构造所有业务路由，也无需读取归档目录配置。
+            response = APIRouter().route_request(request_context)
             
             # Send response
             status_code = response.get('status', 200)
@@ -176,6 +176,10 @@ class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
                 body = body.encode('utf-8')
             elif not isinstance(body, bytes):
                 body = json.dumps(body, ensure_ascii=False).encode('utf-8')
+
+            instance = os.environ.get('WORKBENCH_DESKTOP_INSTANCE')
+            if instance and parsed_url.path == '/api/status':
+                headers['X-Workbench-Instance'] = instance
 
             # Set Content-Length header
             headers['Content-Length'] = str(len(body))

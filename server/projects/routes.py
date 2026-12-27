@@ -6,6 +6,7 @@ import logging
 from typing import Dict, Any
 from server.database.store import data_store
 from server.utils.auth_middleware import require_permission
+from server.api.entity_list import list_entities
 
 logger = logging.getLogger(__name__)
 
@@ -52,43 +53,7 @@ class ProjectsRouter:
 
     @require_permission('projects', 'view')
     def list_projects(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """Get all projects with pagination."""
-        query_params = request_context.get('query_params', {})
-        page = int(query_params.get('page', [1])[0])
-        page_size = int(query_params.get('pageSize', [10])[0])
-        search = query_params.get('search', [''])[0]
-        status_filter = query_params.get('status', ['all'])[0]
-
-        all_projects = data_store.projects.get_all(order_by='created_at DESC')
-
-        # Apply search filter
-        if search:
-            search_lower = search[0].lower() if isinstance(search, list) else search.lower()
-            all_projects = [p for p in all_projects if search_lower in p.get('name', '').lower()]
-
-        # Apply status filter
-        if status_filter and status_filter != 'all':
-            all_projects = [p for p in all_projects if p.get('status') == status_filter]
-
-        total = len(all_projects)
-        total_pages = max(1, (total + page_size - 1) // page_size)
-
-        # Pagination
-        offset = (page - 1) * page_size
-        paginated = all_projects[offset:offset + page_size]
-
-        return {
-            'status': 200,
-            'body': {
-                'success': True,
-                'data': paginated,
-                'total': total,
-                'totalPages': total_pages,
-                'page': page,
-                'pageSize': page_size
-            },
-            'headers': {'Content-Type': 'application/json'}
-        }
+        return list_entities(data_store.projects, request_context)
 
     @require_permission('projects', 'view')
     def get_project(self, project_id, request_context=None):

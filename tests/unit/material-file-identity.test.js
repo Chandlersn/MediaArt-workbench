@@ -39,7 +39,7 @@ describe('Material file identity in detail actions', () => {
         assert.equal(query.get('fileName'), material.name)
         assert.equal(query.get('materialType'), type)
       }
-      await operation(view, 'deleteMaterial', env)(view === 'Player' ? material : 0)
+      await operation(view, 'deleteMaterial', env)(material)
       const { payload } = requests.at(-1)
       assert.equal(payload[identityKey], '主体 & 名称')
       assert.equal(payload.fileName, material.name)

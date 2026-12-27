@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted, onActivated, watch } from 'vue'
 import Modal from '../components/Modal.vue'
+import FileDropArea from '../components/FileDropArea.vue'
 import FilePreviewPanel from '../components/FilePreviewPanel.vue'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'

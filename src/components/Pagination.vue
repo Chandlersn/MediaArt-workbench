@@ -63,7 +63,7 @@ const handlePageSizeChange = (size) => {
       >
         ‹
       </button>
-      <template v-for="page in pageNumbers" :key="page">
+      <template v-for="(page, index) in pageNumbers" :key="index">
         <span v-if="page === '...'" class="page-ellipsis">...</span>
         <button
           v-else

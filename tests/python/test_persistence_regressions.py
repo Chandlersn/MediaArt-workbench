@@ -84,6 +84,10 @@ def test_missing_section_revision_is_a_conflict(store):
 
 
 def test_single_section_save_never_loads_unrelated_large_tables(store, monkeypatch):
+    # 与服务启动时一致，在测量单段保存前完成当天唯一一次全量备份。
+    from server.database.maintenance import ensure_daily_backup
+    assert ensure_daily_backup(store.db.backup_dir, store.load_all_data)
+
     def unexpected_read(*_args, **_kwargs):
         pytest.fail('Project changes must not load unrelated audit/certificate data')
 
@@ -259,11 +263,20 @@ def test_wal_backup_contains_committed_rows_and_restores_through_sqlite(store, t
     copied = sqlite3.connect(str(Path(backup) / 'workbench.db'))
     try:
         assert copied.execute("SELECT name FROM projects WHERE id='p1'").fetchone()[0] == 'Committed WAL record'
+        # 模拟旧版备份，恢复后无需重启服务也应自动重建搜索表和触发器。
+        copied.execute('DROP TRIGGER search_projects_UPDATE')
+        copied.execute('DROP TABLE search_dirty')
+        copied.commit()
     finally:
         copied.close()
     store.projects.update('p1', {'name': 'Changed later'})
     assert migrator.rollback_from_backup(Path(backup).name)
     assert store.projects.get_by_id('p1')['name'] == 'Committed WAL record'
+    from server.search.index import search
+    assert search(store.db, ['projects'], 'Committed')
+    store.projects.update('p1', {'name': 'Renamed'})
+    assert not search(store.db, ['projects'], 'Committed')
+    assert search(store.db, ['projects'], 'Renamed')
 
 
 def test_import_discards_source_revisions_and_restores_empty_sections(store, tmp_path):

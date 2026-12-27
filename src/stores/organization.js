@@ -22,7 +22,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     loading.value = true
     error.value = null
     try {
-      await dataService.load()
+      await dataService.load(['organizations'])
       organizations.value = dataService.getData('organizations') || []
       revision = dataService.getRevision('organizations')
       loaded.value = true
@@ -38,8 +38,8 @@ export const useOrganizationStore = defineStore('organization', () => {
 
   const loadOrganizations = () => mutate(readOrganizations)
 
-  const ensureLoaded = async () => {
-    if (!loaded.value) await readOrganizations()
+  const ensureLoaded = async (refresh = false) => {
+    if (refresh || !loaded.value) await readOrganizations()
     if (!loaded.value) throw new Error(error.value || '数据加载失败，无法保存，请重试')
   }
 
@@ -138,24 +138,30 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   }
 
-  const deleteOrganization = id => mutate(async () => {
-    await ensureLoaded()
+  const deleteOrganization = id => deleteOrganizations([id])
+
+  const deleteOrganizations = (ids, { refresh = false, verify } = {}) => mutate(async () => {
+    await ensureLoaded(refresh)
     loading.value = true
     error.value = null
     try {
-      const org = organizations.value.find(o => o.id === id)
-      await persist(organizations.value.filter(o => o.id !== id))
+      const selected = new Set(ids)
+      const removed = organizations.value.filter(item => selected.has(item.id))
+      verify?.(removed)
+      if (!removed.length) return
+      await persist(organizations.value.filter(item => !selected.has(item.id)))
 
-      try {
-        const auditStore = useAuditLogStore()
-        await auditStore.addLog({
-          action: 'delete_organization',
-          actionType: 'delete',
-          target: '机构',
-          description: `删除机构"${org?.name || '未命名'}"`
-        })
-      } catch (e) {
-        console.warn('记录审计日志失败:', e)
+      for (const item of removed) {
+        try {
+          await useAuditLogStore().addLog({
+            action: 'delete_organization',
+            actionType: 'delete',
+            target: '机构',
+            description: '删除机构"' + (item.name || '未命名') + '"'
+          })
+        } catch (e) {
+          console.warn('记录审计日志失败:', e)
+        }
       }
     } catch (e) {
       console.error('删除机构失败:', e)
@@ -183,6 +189,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     updateOrganization,
     saveOrganization,
     deleteOrganization,
+    deleteOrganizations,
     getOrgStats
   }
 })

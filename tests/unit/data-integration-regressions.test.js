@@ -167,3 +167,26 @@ describe('Data service integration regressions', () => {
     assert.ok(control.payloads.every(item => !Object.hasOwn(item, 'config')))
   })
 })
+
+describe('Knowledge CSV', () => {
+  it('exports legacy dates, updated/created dates and an empty date without inventing a timestamp', async () => {
+    const source = read('src/views/SettingsView.vue')
+    const fragment = source.slice(source.indexOf('const exportDataCSV ='), source.indexOf('</script>'))
+    const rows = [
+      { id: '1', date: '2020-04-12', updatedAt: '2022-01-01' },
+      { id: '2', updatedAt: '2026-03-04T08:00:00', createdAt: '2025-01-01' },
+      { id: '3', createdAt: '2026-10-08 12:24:00' },
+      { id: '4' }
+    ]
+    let blob
+    const env = {
+      dataService: { load: async keys => assert.deepEqual(keys, ['knowledge']), getData: () => ({ guide: rows }) },
+      exportOptions: ref({ knowledge: true }),
+      URL: { createObjectURL: value => { blob = value }, revokeObjectURL() {} },
+      document: { createElement: () => ({ click() {} }), body: { appendChild() {}, removeChild() {} } }
+    }
+    await new Function(...Object.keys(env), fragment + '\nreturn exportDataCSV()')(...Object.values(env))
+    const csv = (await blob.text()).trim().split('\n').slice(2)
+    assert.deepEqual(csv.map(line => line.split(',')[5]), ['2020-04-12', '2026-03-04', '2026-10-08', ''])
+  })
+})

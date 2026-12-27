@@ -2,7 +2,9 @@
 import { post, get } from './http.js'
 
 let _data = null
-let _loadPromise = null
+let playerEdit = false
+let _loading = null
+let generation = 0
 let _queue = Promise.resolve()
 const _pending = new Map()
 const clone = value => JSON.parse(JSON.stringify(value))
@@ -13,19 +15,61 @@ function enqueue(operation) {
   return result
 }
 
-export async function load() {
-  if (_loadPromise) return _loadPromise
-  _loadPromise = enqueue(async () => {
-    const result = await get('/api/data/load')
-    if (result.success === false) throw new Error(result.message || '加载数据失败')
-    const data = result.data || result
-    if (!data || Array.isArray(data) || typeof data !== 'object' || !data._revisions) {
-      throw new Error('服务器未返回有效的数据版本，请重新启动服务后重试')
-    }
-    _data = data
-    return clone(_data)
-  }).finally(() => { _loadPromise = null })
-  return _loadPromise
+// 同一轮中的页面、各 Store 合并为一个一致快照。在途请求只能复用已覆盖的段。
+export async function load(sections) {
+  const full = sections === undefined
+  if (!full && (!Array.isArray(sections) || !sections.length ||
+      sections.some(key => typeof key !== 'string' || !/^[a-zA-Z]+$/.test(key)))) {
+    throw new Error('请指定有效的数据段')
+  }
+  let request = _loading
+  if (!request || (request.started && !request.full &&
+      (full || sections.some(key => !request.keys.has(key))))) {
+    request = { started: false, full, keys: new Set(sections), generation }
+    _loading = request
+    request.promise = enqueue(async () => {
+      if (generation !== request.generation) throw new Error('登录状态已改变，请重新加载')
+      request.started = true
+      const query = request.full ? '' : '?sections=' + [...request.keys].sort().join(',')
+      const result = await get('/api/data/load' + query)
+      if (generation !== request.generation) throw new Error('登录状态已改变，请重新加载')
+      if (result.success === false) throw new Error(result.message || '加载数据失败')
+      const data = result.data || result
+      if (!data || Array.isArray(data) || typeof data !== 'object' || !data._revisions) {
+        throw new Error('服务器未返回有效的数据版本，请重新启动服务后重试')
+      }
+      if (request.full || request.keys.has('players')) {
+        playerEdit = result.playerEdit === true && Array.isArray(data.players)
+      }
+      if (request.full) {
+        _data = data
+        return clone(data)
+      }
+      _data ??= { _revisions: {} }
+      for (const key of request.keys) {
+        // 权限收回时，响应可能省略整个段或只返回只读字典，绝不能保留旧版本。
+        if (Object.hasOwn(data, key)) _data[key] = data[key]
+        else delete _data[key]
+        if (Object.hasOwn(data._revisions, key)) _data._revisions[key] = data._revisions[key]
+        else delete _data._revisions[key]
+      }
+    }).finally(() => { if (_loading === request) _loading = null })
+  } else if (!request.started) {
+    if (full) request.full = true
+    else for (const key of sections) request.keys.add(key)
+  }
+  // 按段加载仅预填缓存，调用者通过 getData 获取副本，避免额外深拷贝整份快照。
+  const data = await request.promise
+  return full ? data : undefined
+}
+
+export function clearData() {
+  generation++
+  playerEdit = false
+  _queue = Promise.resolve()
+  _data = null
+  _loading = null
+  _pending.clear()
 }
 
 export function getData(key) {
@@ -55,23 +99,49 @@ export async function save() {
     if (_pending.get(key) === entry) _pending.delete(key)
   }
   if (!batch.size) return { success: true, _revisions: { ..._data._revisions } }
+  _loading = null
+  const session = generation
   return enqueue(async () => {
+    if (session !== generation) throw new Error('登录状态已改变，请重新加载')
     const payload = { _snapshot: true, _revisions: {} }
     for (const [key, entry] of batch) {
       payload[key] = entry.value
       payload._revisions[key] = entry.revision
     }
     const result = await post('/api/data/save', payload)
+    if (session !== generation) throw new Error('登录状态已改变，请重新加载')
     if (!result.success) throw new Error(result.message || '保存失败，未修改服务端数据')
     // 缓存只记录已提交的数据；值和版本一起更新，避免在途加载留下旧值配新版本。
     for (const [key, entry] of batch) {
-      _data[key] = clone(entry.value)
+      _data[key] = entry.value
       if (result._revisions?.[key]) _data._revisions[key] = result._revisions[key]
     }
     return result
   })
 }
 
-export function isLoaded() {
-  return _data !== null
+export function supportsPlayerEdit() {
+  return playerEdit
+}
+
+export function savePlayerEdit(before, changes) {
+  const payload = { _playerEdit: clone({ before, changes }) }
+  const session = generation
+  _loading = null
+  return enqueue(async () => {
+    if (session !== generation || !_data) throw new Error('登录状态已改变，请重新加载')
+    const result = await post('/api/data/save', payload)
+    if (session !== generation) throw new Error('登录状态已改变，请重新加载')
+    if (!result.success || result.player?.id !== payload._playerEdit.before.id) {
+      throw new Error(result.message || '无法确认选手保存结果，请刷新后核对')
+    }
+    // 其他行可能被另一窗口改过。下次整段写入必须重新加载名单与对应版本。
+    delete _data.players
+    delete _data._revisions.players
+    return result.player
+  })
+}
+
+export function isLoaded(key) {
+  return _data !== null && (key === undefined || Object.hasOwn(_data, key))
 }

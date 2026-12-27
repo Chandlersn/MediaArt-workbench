@@ -353,13 +353,72 @@ paths:
                     example: true
 
   # ==================== 数据管理接口 ====================
+  /api/data/dashboard:
+    get:
+      tags:
+        - 数据管理
+      summary: 查询概览统计和最近项目
+      description: 仅返回当前账号有权限查看的模块。最近项目按更新时间降序排列，缺失时使用创建时间。
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 同一数据库快照中的统计结果
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      projectCount:
+                        type: integer
+                      preparingCount:
+                        type: integer
+                      organizationCount:
+                        type: integer
+                      playerCount:
+                        type: integer
+                      knowledgeCount:
+                        type: integer
+                      recentProjects:
+                        type: array
+                        maxItems: 5
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            name:
+                              type: string
+                            type:
+                              type: string
+                              nullable: true
+                            status:
+                              type: string
+                              nullable: true
+
   /api/data/load:
     get:
       tags:
         - 数据管理
       summary: 加载数据
-      description: 加载工作台数据
+      description: 默认返回全部可见业务数据。指定数据段后仅返回所选范围，_revisions 不包含只读共享数据的版本。
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: sections
+          in: query
+          description: 用英文逗号分隔的数据段名
+          schema:
+            type: string
+            example: projects,organizations,config
       responses:
+        '400':
+          description: 包含未知数据段
         '200':
           description: 成功加载数据
           content:
@@ -376,13 +435,19 @@ paths:
                   exists:
                     type: boolean
                     description: 数据文件是否存在
+                  playerEdit:
+                    type: boolean
+                    description: 读取选手段时返回，指示支持单条编辑
 
   /api/data/save:
     post:
       tags:
         - 数据管理
       summary: 保存数据
-      description: 保存工作台数据（需要 editor 或更高权限）
+      description: |
+        整段保存需同时提交每个数据段加载时的 _revisions，删除记录还需删除权限。
+        支持单条编辑的客户端可只提交 _playerEdit，需要选手查看和编辑权限。
+        服务器在事务内比对原始行，修改指定字段并返回最新行。后续整段保存前须重新加载名单。
       security:
         - BearerAuth: []
       requestBody:
@@ -391,8 +456,25 @@ paths:
           application/json:
             schema:
               type: object
-              description: 工作台数据
+              description: 选择整段或单行保存，二者互斥
               properties:
+                _playerEdit:
+                  type: object
+                  required: [before, changes]
+                  additionalProperties: false
+                  properties:
+                    before:
+                      type: object
+                      description: 从加载响应取得的完整原始选手行，包含 id、时间戳与空值
+                    changes:
+                      type: object
+                      description: 要修改的字段，不能修改 id 和时间戳
+                      example: {note: 已核对}
+                _revisions:
+                  type: object
+                  additionalProperties: {type: string}
+                _snapshot:
+                  type: boolean
                 projects:
                   type: array
                   items:
@@ -409,10 +491,6 @@ paths:
                   type: array
                   items:
                     $ref: '#/components/schemas/Finance'
-                users:
-                  type: array
-                  items:
-                    $ref: '#/components/schemas/User'
       responses:
         '200':
           description: 数据保存成功
@@ -424,9 +502,15 @@ paths:
                   success:
                     type: boolean
                     example: true
-                  message:
-                    type: string
-                    example: 数据保存成功
+                  player:
+                    type: object
+                    description: 单条编辑后的完整记录
+                  _revisions:
+                    type: object
+                    description: 整段保存成功后返回的版本
+                    additionalProperties: {type: string}
+        '409':
+          description: 原始行或数据段已变化，需重新加载并核对
         '400':
           description: 数据校验失败
           content:
@@ -519,6 +603,9 @@ paths:
                         time:
                           type: string
                           example: "17:20:00"
+                        scope:
+                          type: string
+                          enum: [business, database, invalid]
                         has_data:
                           type: boolean
                           example: true
@@ -528,7 +615,7 @@ paths:
       tags:
         - 数据管理
       summary: 恢复备份
-      description: 从备份恢复数据（需要 admin 权限）
+      description: 管理员可恢复业务 JSON 的已有段或回滚整个 SQLite 库。两种方式都不恢复磁盘附件。
       security:
         - BearerAuth: []
       requestBody:
@@ -540,6 +627,10 @@ paths:
               required:
                 - backup_name
               properties:
+                scope:
+                  type: string
+                  enum: [business, database]
+                  description: 用于确认用户选择的恢复范围，服务端发现类型变化将返回 409
                 backup_name:
                   type: string
                   description: 备份名称
@@ -558,9 +649,11 @@ paths:
                   message:
                     type: string
                     example: 备份恢复成功
-                  data:
-                    type: object
-                    description: 恢复的数据
+                  scope:
+                    type: string
+                    enum: [business, database]
+        '409':
+          description: 恢复范围已变化
         '404':
           description: 备份不存在
           content:
@@ -997,7 +1090,8 @@ paths:
       tags:
         - 归档管理
       summary: 扫描选手文件
-      description: 扫描选手归档文件夹，返回已有的资料类型
+      security:
+        - BearerAuth: []
       parameters:
         - name: name
           in: query
@@ -1005,10 +1099,38 @@ paths:
           required: true
           schema:
             type: string
-            example: "张三"
+            example: 张三
       responses:
         '200':
-          description: 成功扫描选手文件
+          description: 单个选手的扫描结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayerScan'
+    post:
+      tags:
+        - 归档管理
+      summary: 批量扫描选手文件
+      description: 返回顺序与姓名列表一致，保留重复项。单人扫描失败时检查该项的 success 和 message。
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [names]
+              properties:
+                names:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: 各选手的扫描结果
           content:
             application/json:
               schema:
@@ -1016,35 +1138,14 @@ paths:
                 properties:
                   success:
                     type: boolean
-                    example: true
-                  player_name:
-                    type: string
-                    example: "张三"
-                  materials:
+                  results:
                     type: array
                     items:
-                      type: object
-                      properties:
-                        type:
-                          type: string
-                          example: "证件照"
-                        name:
-                          type: string
-                          example: "张三_初赛_证件照_20260306.jpg"
-                        folder:
-                          type: string
-                          example: "证件照"
-                        path:
-                          type: string
-                          example: "02_选手档案/张三/证件照/张三_初赛_证件照_20260306.jpg"
-                        size:
-                          type: integer
-                          example: 1024
-                  material_types:
-                    type: array
-                    items:
-                      type: string
-                    example: ["证件照", "身份证", "作品集"]
+                      $ref: '#/components/schemas/PlayerScan'
+        '400':
+          description: 姓名列表无效或数量超限
+        '403':
+          description: 无选手查看权限
 
   # ==================== 配置管理接口 ====================
   /api/config/archive-path:
@@ -1278,6 +1379,30 @@ components:
       description: JWT Token 认证
 
   schemas:
+    PlayerScan:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        materials:
+          type: array
+          items:
+            type: object
+            properties:
+              type:
+                type: string
+              file_name:
+                type: string
+              name:
+                type: string
+                description: 与 file_name 相同
+              upload_date:
+                type: string
+              stage:
+                type: string
+
     User:
       type: object
       properties:

@@ -32,7 +32,8 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-DATA_DIR = os.path.join(PROJECT_ROOT, 'data')
+from server.config import BASE_DIR
+DATA_DIR = os.path.join(BASE_DIR, 'data')
 INITIAL_PASSWORD_FILE = os.path.join(DATA_DIR, 'initial_password.txt')
 
 MIN_PASSWORD_LENGTH = 8

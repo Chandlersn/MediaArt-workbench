@@ -6,7 +6,15 @@ const http = require('http');
 let mainWindow;
 let loadingWindow;
 let pythonProcess;
-let serverCheckInterval;
+let desktopInstance;
+let preparing = false;
+let startupProblem = '';
+const STARTUP_PROBLEMS = {
+    PORT: '无法监听本机 8080 端口，请先关闭已运行的工作台或其他占用该端口的程序。',
+    PERMISSION: '无法读写用户数据目录，请检查目录权限和磁盘空间。',
+    DATABASE: '工作台数据库无法打开或旧库校验未通过。请保留原目录并核对升级前备份。',
+    RUNTIME: '程序运行组件缺失或损坏，请使用完整安装包修复安装。'
+};
 
 // 判断是否为开发模式
 const isDev = !app.isPackaged;
@@ -16,12 +24,15 @@ const VITE_DEV_SERVER_PORT = 3004;
 const PYTHON_SERVER_PORT = 8080;
 
 function getServerPath() {
-    if (app.isPackaged) {
-        const serverPath = path.join(process.resourcesPath, 'server', 'main.py');
-        console.log('Server path:', serverPath);
-        return serverPath;
-    }
-    return path.join(__dirname, '..', 'server', 'main.py');
+    return app.isPackaged
+        ? path.join(process.resourcesPath, 'scripts', 'desktop.py')
+        : path.join(__dirname, '..', 'server', 'main.py');
+}
+
+function getWorkHome() {
+    return app.isPackaged
+        ? path.join(app.getPath('appData'), 'MediaArt-workbench', 'workbench')
+        : (process.env.WORKBENCH_HOME || getBasePath());
 }
 
 function getBasePath() {
@@ -133,9 +144,7 @@ function createWindow() {
         // 开发模式下打开 DevTools
         mainWindow.webContents.openDevTools();
     } else {
-        mainWindow.loadURL(`http://localhost:${PYTHON_SERVER_PORT}`);
-        // 生产模式也打开 DevTools 方便调试
-        mainWindow.webContents.openDevTools();
+        mainWindow.loadURL(`http://127.0.0.1:${PYTHON_SERVER_PORT}`);
     }
 
     mainWindow.once('ready-to-show', () => {
@@ -175,58 +184,25 @@ function createMenu() {
     Menu.setApplicationMenu(null);
 }
 
+function getPythonLaunch(basePath, serverPath) {
+    if (app.isPackaged && process.platform === 'win32') {
+        return {
+            command: path.join(basePath, 'runtime', 'python.exe'),
+            args: ['-I', '-B', '-X', 'utf8', serverPath, '--legacy-root', basePath]
+        };
+    }
+    const local = path.join(basePath, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
+    const command = process.env.WORKBENCH_PYTHON || process.env.ACCIO_PYTHON_PATH
+        || (require('fs').existsSync(local) ? local : (process.platform === 'win32' ? 'python.exe' : 'python3'));
+    return { command, args: app.isPackaged ? [serverPath, '--legacy-root', basePath] : [serverPath] };
+}
+
 function startPythonServer() {
     const serverPath = getServerPath();
     const basePath = getBasePath();
-
-    console.log('=== Electron 启动调试 ===');
-    console.log('isDev:', isDev);
-    console.log('isPackaged:', app.isPackaged);
-    console.log('Server path:', serverPath);
-    console.log('Base path:', basePath);
-    console.log('File exists:', require('fs').existsSync(serverPath));
-    console.log('process.resourcesPath:', process.resourcesPath);
-    console.log('=========================');
-
-    updateLoadingStatus('启动Python服务...');
-
-    const fs = require('fs');
-    let pythonCmd;
-
-    if (process.platform === 'win32') {
-        const accioPythonPath = process.env.ACCIO_PYTHON_PATH;
-        if (accioPythonPath && fs.existsSync(accioPythonPath)) {
-            pythonCmd = accioPythonPath;
-        } else {
-            const localAppData = process.env.LOCALAPPDATA || '';
-            const roamingAppData = process.env.APPDATA || '';
-            const possiblePaths = [
-                path.join(roamingAppData, 'Accio', 'pre-install'),
-            ];
-            let foundAccio = false;
-            for (const accioDir of possiblePaths) {
-                if (fs.existsSync(accioDir)) {
-                    try {
-                        const subDirs = fs.readdirSync(accioDir);
-                        for (const sub of subDirs) {
-                            const pythonExe = path.join(accioDir, sub, 'python', 'python.exe');
-                            if (fs.existsSync(pythonExe)) {
-                                pythonCmd = pythonExe;
-                                foundAccio = true;
-                                break;
-                            }
-                        }
-                    } catch (e) { /* ignore */ }
-                }
-                if (foundAccio) break;
-            }
-            if (!foundAccio) {
-                pythonCmd = 'python';
-            }
-        }
-    } else {
-        pythonCmd = 'python3';
-    }
+    const { command: pythonCmd, args } = getPythonLaunch(basePath, serverPath);
+    startupProblem = '';
+    updateLoadingStatus('正在启动工作台服务…');
 
     // 添加 resources 目录到 Python 路径
     const pythonEnv = {
@@ -236,136 +212,134 @@ function startPythonServer() {
         PYTHONUTF8: '1'
     };
 
-    console.log('PYTHONPATH:', basePath);
-    console.log('尝试启动 Python:', pythonCmd, serverPath);
-
-    try {
-        pythonProcess = spawn(pythonCmd, [serverPath], {
-            cwd: basePath,
-            env: pythonEnv,
-            stdio: ['ignore', 'pipe', 'pipe'],  // 使用 pipe 以便能监听输出
-            detached: false,
-            shell: true
+    if (app.isPackaged) {
+        preparing = true;
+        desktopInstance = require('crypto').randomUUID();
+        Object.assign(pythonEnv, {
+            WORKBENCH_HOME: getWorkHome(),
+            WORKBENCH_DESKTOP_INSTANCE: desktopInstance,
+            WORKBENCH_PORT: String(PYTHON_SERVER_PORT),
+            WORKBENCH_HOST: '127.0.0.1',
+            PYTHONDONTWRITEBYTECODE: '1'
         });
-
-        if (!pythonProcess) {
-            throw new Error('spawn 返回 null，无法启动 Python 进程');
-        }
-
-        console.log('Python 进程已启动，PID:', pythonProcess.pid);
-    } catch (err) {
-        console.error('启动 Python 失败:', err);
-        if (loadingWindow) {
-            loadingWindow.close();
-        }
-        dialog.showErrorBox('启动错误',
-            '无法启动 Python 服务器。\n\n' +
-            '请确保已正确安装 Python：\n\n' +
-            '1. 从 python.org 下载并安装 Python 3.8+\n' +
-            '2. 安装时勾选 "Add Python to PATH"\n' +
-            '3. 重启电脑后再次运行\n\n' +
-            '错误信息：' + err.message
-        );
-        app.quit();
-        return;
     }
 
-    // 将 Python 输出转发到控制台
-    pythonProcess.stdout.on('data', (data) => {
-        const output = data.toString();
-        process.stdout.write(output);  // 转发到控制台
-        console.log('Python stdout:', output);
-        if (output.includes('运行中') || output.includes('localhost:8080')) {
-            updateLoadingStatus('服务已启动，正在连接...');
+    function failed(err) {
+        console.error('Python startup failed:', err.message);
+        pythonProcess = null;
+        startupProblem = app.isPackaged && process.platform === 'win32'
+            ? STARTUP_PROBLEMS.RUNTIME + ' (' + (err.code || 'spawn') + ')'
+            : '无法启动 Python，请检查解释器路径和项目依赖。';
+    }
+
+    try {
+        pythonProcess = spawn(pythonCmd, args, {
+            cwd: basePath,
+            env: pythonEnv,
+            stdio: ['ignore', 'pipe', 'pipe'],
+            detached: false,
+            windowsHide: true,
+            shell: false
+        });
+    } catch (err) {
+        failed(err);
+        return;
+    }
+    pythonProcess.on('error', failed);
+
+    const lines = require('readline').createInterface({ input: pythonProcess.stdout });
+    lines.on('line', output => {
+        if (output.startsWith('WORKBENCH_ERROR:')) {
+            startupProblem = STARTUP_PROBLEMS[output.slice('WORKBENCH_ERROR:'.length)] || '';
+            return;
         }
-    });
-
-    pythonProcess.stderr.on('data', (data) => {
-        const output = data.toString();
-        process.stderr.write(output);  // 转发到控制台
-        console.error('Python stderr:', output);
-    });
-
-    pythonProcess.on('error', (err) => {
-        console.error('Failed to start Python:', err);
-        if (loadingWindow) {
-            loadingWindow.close();
+        if (output === 'WORKBENCH_PREPARED') {
+            preparing = false;
+            return;
         }
-        dialog.showErrorBox('启动错误',
-            '无法启动 Python 服务器。\n\n' +
-            '请确保已正确安装 Python：\n\n' +
-            '1. 从 python.org 下载并安装 Python 3.8+\n' +
-            '2. 安装时勾选 "Add Python to PATH"\n' +
-            '3. 重启电脑后再次运行\n\n' +
-            '错误信息：' + err.message
-        );
-        app.quit();
+        if (app.isPackaged && output === 'WORKBENCH_ADMIN_CREATED') {
+            loadingWindow?.setAlwaysOnTop(false);
+            dialog.showMessageBox({
+                type: 'info', title: '首次登录',
+                message: '已创建管理员 admin，请登录后修改密码。',
+                detail: '初始密码保存在 ' + path.join(getWorkHome(), 'data', 'initial_password.txt')
+            });
+            return;
+        }
+        console.log('Python:', output);
     });
 
-    pythonProcess.on('exit', (code, signal) => {
-        console.log('Python process exited with code:', code, 'signal:', signal);
+    pythonProcess.stderr.on('data', data => console.error('Python:', data.toString()));
+    // close follows the final stdout line, including any specific startup error.
+    pythonProcess.on('close', (code, signal) => {
+        console.log('Python stopped:', code, signal);
+        if (pythonProcess && mainWindow && app.isPackaged) {
+            dialog.showErrorBox('工作台服务已停止', '请重启工作台，确认本地服务已恢复后再继续操作。');
+            app.quit();
+        }
+        if (!startupProblem && pythonProcess) {
+            startupProblem = '本地服务启动失败，退出代码 ' + (code ?? signal) + '。';
+        }
         pythonProcess = null;
     });
 }
 
-function checkServerReady(port) {
+function validBackend(status, instance, expected) {
+    return status?.success === true && status.status === 'ok' && status.database === 'sqlite'
+        && typeof status.version === 'string' && Number.isInteger(status.counts?.users)
+        && (!expected || instance === expected);
+}
+
+function checkServerReady(port, expected) {
+    const vite = port === VITE_DEV_SERVER_PORT;
     return new Promise((resolve) => {
-        const options = {
-            hostname: '127.0.0.1',
-            port: port || PYTHON_SERVER_PORT,
-            path: '/',
-            method: 'GET',
-            timeout: 3000
-        };
-
-        const req = http.request(options, (res) => {
-            console.log('Server response:', res.statusCode);
-            // 只要收到响应就认为服务器就绪
-            resolve(true);
+        const req = http.get({
+            hostname: '127.0.0.1', port, path: vite ? '/' : '/api/status', timeout: 2000
+        }, (res) => {
+            res.on('error', () => resolve(false));
+            if (res.statusCode !== 200 || vite) {
+                res.resume();
+                return resolve(res.statusCode === 200 && vite);
+            }
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', chunk => {
+                body += chunk;
+                if (body.length > 65536) {
+                    res.destroy();
+                    resolve(false);
+                }
+            });
+            res.on('end', () => {
+                try {
+                    resolve(validBackend(JSON.parse(body), res.headers['x-workbench-instance'], expected));
+                } catch {
+                    resolve(false);
+                }
+            });
         });
-
-        req.on('error', (e) => {
-            console.log('Server check error:', e.message);
-            resolve(false);
-        });
-
-        req.on('timeout', () => {
-            console.log('Server check timeout');
-            req.destroy();
-            resolve(false);
-        });
-
-        req.end();
+        req.on('error', () => resolve(false));
+        req.on('timeout', () => { req.destroy(); resolve(false); });
     });
 }
 
-async function waitForServer(maxAttempts = 120) {
-    updateLoadingStatus('等待服务就绪... (最多等待60秒)');
-
-    // 开发模式：检查 Vite 开发服务器
-    // 生产模式：检查 Python 后端服务器
-    const portToCheck = isDev ? VITE_DEV_SERVER_PORT : PYTHON_SERVER_PORT;
-    console.log('等待服务器启动，端口:', portToCheck, '最大尝试次数:', maxAttempts);
-
-    for (let i = 0; i < maxAttempts; i++) {
-        const ready = await checkServerReady(portToCheck);
-        if (ready) {
-            return true;
-        }
-        updateLoadingStatus(`等待服务就绪... (${i + 1}/${maxAttempts})`);
+async function waitForServer(reuse) {
+    if (preparing) updateLoadingStatus('正在核对用户数据，旧库及附件较多时请耐心等待…');
+    while (preparing && pythonProcess) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    for (let i = 0; i < 200; i++) {
+        if (!reuse && !pythonProcess) return false;
+        if (await checkServerReady(PYTHON_SERVER_PORT, desktopInstance)
+            && (!isDev || await checkServerReady(VITE_DEV_SERVER_PORT))) return true;
+        updateLoadingStatus(`正在准备数据并等待服务就绪... (${i + 1}/200)`);
         await new Promise(resolve => setTimeout(resolve, 300));
     }
     return false;
 }
 
 function stopPythonServer() {
-    if (serverCheckInterval) {
-        clearInterval(serverCheckInterval);
-        serverCheckInterval = null;
-    }
-
-    // 外部已启动的服务没有 pythonProcess；只关闭本次应用创建的存活子进程。
-    // 多个退出事件会调用此函数，先清空引用，保证只停止一次。
+    // 多个退出事件只关闭本次应用创建的存活子进程。
     const ownedProcess = pythonProcess;
     pythonProcess = null;
     if (!ownedProcess || !ownedProcess.pid || ownedProcess.exitCode !== null || ownedProcess.signalCode !== null) {
@@ -383,7 +357,7 @@ app.on('ready', async () => {
     createLoadingWindow();
 
     // 若后端已在运行（开发时手动启动），跳过 Python 启动
-    const alreadyRunning = await checkServerReady(PYTHON_SERVER_PORT);
+    const alreadyRunning = isDev && await checkServerReady(PYTHON_SERVER_PORT);
     if (!alreadyRunning) {
         startPythonServer();
     } else {
@@ -391,7 +365,7 @@ app.on('ready', async () => {
         updateLoadingStatus('检测到已运行的服务...');
     }
 
-    const serverReady = await waitForServer(60);
+    const serverReady = await waitForServer(alreadyRunning);
 
     if (serverReady) {
         updateLoadingStatus('服务就绪，正在加载界面...');
@@ -400,20 +374,15 @@ app.on('ready', async () => {
         if (loadingWindow) {
             loadingWindow.close();
         }
-        dialog.showErrorBox('启动超时',
-            '服务器启动超时。\n\n' +
-            '请检查：\n' +
-            '1. Python是否正确安装\n' +
-            '2. 端口8080是否被占用\n' +
-            '3. 杀毒软件是否拦截'
-        );
+        const problem = startupProblem || '本地服务未能在规定时间内就绪，请检查 8080 端口。';
+        dialog.showErrorBox('工作台未启动', problem + '\n\n数据目录 ' + getWorkHome());
         app.quit();
     }
 });
 
 app.on('window-all-closed', () => {
-    stopPythonServer();
     if (process.platform !== 'darwin') {
+        stopPythonServer();
         app.quit();
     }
 });
@@ -451,10 +420,10 @@ ipcMain.handle('open-external', async (event, url) => {
     // 如果是相对路径，转换为本地文件路径
     if (url.startsWith('/resources/')) {
         const resourcePath = url.replace('/resources/', '');
-        // 资源文件存储在用户文档目录
-        const userDocs = process.env.USERPROFILE || process.env.HOME;
-        const persistentDir = path.join(userDocs, 'Documents', 'MediaArt_Workbench');
-        const fullPath = path.join(persistentDir, 'resources', resourcePath);
+        // 默认素材库和 Python 服务使用同一数据根。
+        const folder = path.resolve(getWorkHome(), 'resources');
+        const fullPath = path.resolve(folder, resourcePath);
+        if (!fullPath.startsWith(folder + path.sep)) return { success: false };
         console.log('Opening file:', fullPath);
         shell.openPath(fullPath);
         return { success: true };
@@ -482,6 +451,5 @@ ipcMain.handle('is-packaged', async () => {
 });
 
 ipcMain.handle('resolve-path', async (event, relativePath) => {
-    const basePath = getBasePath();
-    return path.join(basePath, relativePath);
+    return path.join(getWorkHome(), relativePath);
 });

@@ -81,6 +81,7 @@ import { ref, computed, watch } from 'vue'
 import Modal from './Modal.vue'
 import FileDropArea from './FileDropArea.vue'
 import { fetchWithAuth } from '../services/http.js'
+import { parseCsv, newImportId } from '../utils/importCsv.js'
 import { useToast } from '../composables/useToast'
 
 /**
@@ -146,62 +147,21 @@ const onFileSelect = (e) => {
   file.value = e.target.files?.[0] || null
 }
 
-/**
- * 解析 CSV。
- *
- * ⚠️ 必须自己处理引号：机构名/项目名里出现英文逗号是常事
- * （如 `机构A,分院`），简单 split(',') 会把一个字段切成两列，
- * 后面所有列都错位 —— 这类错误在预览里往往看不出，直到落库才发现。
- */
-const parseCsv = (text) => {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n').filter((l) => l.trim() !== '')
-  if (lines.length < 2) return { headers: [], rows: [] }
-
-  const splitLine = (line) => {
-    const out = []
-    let cur = ''
-    let inQuotes = false
-    for (let i = 0; i < line.length; i += 1) {
-      const ch = line[i]
-      if (inQuotes) {
-        if (ch === '"') {
-          if (line[i + 1] === '"') { cur += '"'; i += 1 } // 转义的双引号
-          else inQuotes = false
-        } else cur += ch
-      } else if (ch === '"') {
-        inQuotes = true
-      } else if (ch === ',') {
-        out.push(cur)
-        cur = ''
-      } else {
-        cur += ch
-      }
-    }
-    out.push(cur)
-    return out.map((v) => v.trim())
-  }
-
-  const head = splitLine(lines[0])
-  const data = []
-  for (let i = 1; i < lines.length; i += 1) {
-    const values = splitLine(lines[i])
-    // 整行全空则跳过（尾部多余空行）
-    if (values.every((v) => v === '')) continue
-    const row = {}
-    head.forEach((h, j) => { row[h] = values[j] || '' })
-    data.push(row)
-  }
-  return { headers: head, rows: data }
-}
+let importId
 
 const goPreview = () => {
   if (!file.value) return
   const reader = new FileReader()
   reader.onload = (e) => {
-    const parsed = parseCsv(String(e.target.result || ''))
-    headers.value = parsed.headers
-    rows.value = parsed.rows
-    step.value = 3
+    try {
+      const parsed = parseCsv(String(e.target.result || ''))
+      headers.value = parsed.headers
+      rows.value = parsed.rows
+      importId = newImportId()
+      step.value = 3
+    } catch (e) {
+      toastError(e.message)
+    }
   }
   reader.onerror = () => toastError('文件读取失败，请重新选择')
   reader.readAsText(file.value, 'utf-8')
@@ -213,7 +173,7 @@ const submit = async () => {
   try {
     const response = await fetchWithAuth(props.entity.endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Import-Id': importId },
       body: JSON.stringify({ [props.entity.payloadKey]: rows.value })
     })
     const data = await response.json()

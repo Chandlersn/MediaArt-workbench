@@ -16,6 +16,10 @@ import re
 import json
 import shutil
 import logging
+import tempfile
+import threading
+from pathlib import Path
+from contextlib import contextmanager
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -30,11 +34,61 @@ logger = logging.getLogger(__name__)
 # 为什么手动备份不轮转：手动备份是用户主动创建的（通常在重要操作前），
 # 被自动轮转删掉会让他在真正需要时找不到 —— 而每份只有几十 KB、创建频率也低，
 # 不构成空间问题。
-_ANY_BACKUP_NAME = re.compile(r'^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?(?:_[0-9a-f]{8})?$')
-_AUTO_BACKUP_NAME = re.compile(r'^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?$')
+_ANY_BACKUP_NAME = re.compile(r'^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?(?:_[0-9a-f]{8}|_retry\d{6})?$')
+_AUTO_BACKUP_NAME = re.compile(r'^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}(?:-\d{2})?(?:_retry\d{6})?$')
 
-# 内存缓存：今天是否已经处理过自动备份，避免每次保存都去列目录
-_LAST_AUTO_BACKUP_DAY = None
+_daily_lock = threading.Lock()
+_last_valid = None
+
+
+def atomic_json(path, payload):
+    """同卷临时文件完成写入后再替换，失败保留原件。"""
+    path = Path(path)
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix='.pending-') as tmp:
+        stage = Path(tmp) / path.name
+        with stage.open('w', encoding='utf-8') as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, allow_nan=False)
+            stream.flush()
+            os.fsync(stream.fileno())
+        with stage.open(encoding='utf-8') as stream:
+            json.load(stream)
+        os.replace(stage, path)
+
+
+@contextmanager
+def publish_backup(root, name, source):
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=root, prefix='.pending-') as tmp:
+        stage = Path(tmp) / 'snapshot'
+        stage.mkdir()
+        yield stage
+        atomic_json(stage / 'manifest.json', {
+            'source': source, 'createdAt': datetime.now().isoformat(timespec='seconds'),
+            'scope': 'database' if source == 'workbench.db' else 'business',
+        })
+        stage.rename(root / name)
+
+
+def backup_scope(directory):
+    """旧迁移目录中的 JSON 是同步输入或旧导出，不能用来回滚数据库。"""
+    path = Path(directory)
+    manifest = path / 'manifest.json'
+    if manifest.exists():
+        try:
+            info = json.loads(manifest.read_text(encoding='utf-8'))
+            source = info.get('source') if isinstance(info, dict) else None
+            if source not in ('workbench.db', 'workbench_data.json'):
+                return 'invalid'
+        except (ValueError, OSError):
+            return 'invalid'
+    elif (path / 'workbench.db').is_file() or path.name.startswith(('pre_migration_', 'pre_export_', 'pre_restore_', 'migration_')):
+        source = 'workbench.db'
+    else:
+        source = 'workbench_data.json'
+    if not (path / source).is_file():
+        return 'invalid'
+    return 'database' if source == 'workbench.db' else 'business'
 
 
 def check_db_integrity(db_path):
@@ -67,63 +121,78 @@ def is_auto_backup(name):
     return bool(_AUTO_BACKUP_NAME.match(name or ''))
 
 
+def _signature(path):
+    stat = path.stat()
+    return stat.st_size, stat.st_mtime_ns
+
+
+def _validate_business_backup(data):
+    from server.database.db import DataStore, WRITABLE_SECTIONS
+    if not isinstance(data, dict) or not WRITABLE_SECTIONS.intersection(data):
+        raise ValueError('备份不包含业务数据')
+    DataStore._validate_snapshot(data)
+
+
 def has_backup_for_day(backup_dir, day):
-    """备份目录里是否已有指定日期的备份（自动或手动都算）。"""
-    if not backup_dir or not os.path.isdir(backup_dir):
+    """只认能读取的业务快照，空目录或半写入的文件不影响重试。"""
+    global _last_valid
+    if not backup_dir:
         return False
+    root = Path(backup_dir).resolve()
     try:
-        for name in os.listdir(backup_dir):
-            if name.startswith(day + '_') and _ANY_BACKUP_NAME.match(name):
+        for path in root.iterdir():
+            if not path.name.startswith(day + '_') or not _ANY_BACKUP_NAME.fullmatch(path.name):
+                continue
+            if backup_scope(path) != 'business':
+                continue
+            source = path / 'workbench_data.json'
+            try:
+                data = json.loads(source.read_text(encoding='utf-8'))
+                _validate_business_backup(data)
+                _last_valid = (root, day, source, _signature(source))
                 return True
+            except (ValueError, OSError):
+                continue
     except OSError:
         return False
     return False
 
 
 def ensure_daily_backup(backup_dir, payload_provider, keep=20, force=False):
-    """每天创建一份自动备份（当天已有则跳过）。
-
-    命名用**纯时间戳**（`YYYY-MM-DD_HH-MM`）：既落在 `rotate_backups` 的保留策略里，
-    也与手动备份（时间戳 + uuid）区分得开。
-
-    调用点有两个：启动时、以及每天首次保存后 —— 这样即便后端长期不重启，
-    跨天之后也会自动补一份。
-
-    @param payload_provider: 无参函数，返回要备份的数据。**延迟调用** ——
-                             只在确实要写备份时才去读库，平时不产生开销。
-    @return: 备份目录名；未创建时返回 None
-    """
-    global _LAST_AUTO_BACKUP_DAY
+    """多线程写入只发布一份。目录和日期均匹配、文件未变时复用校验结果。"""
+    global _last_valid
     if not backup_dir:
         return None
-
-    day = datetime.now().strftime('%Y-%m-%d')
-    if not force and _LAST_AUTO_BACKUP_DAY == day:
-        return None
-
-    try:
-        if has_backup_for_day(backup_dir, day):
-            _LAST_AUTO_BACKUP_DAY = day
+    with _daily_lock:
+        try:
+            root = Path(backup_dir).resolve()
+            now = datetime.now()
+            day = now.strftime('%Y-%m-%d')
+            if not force and _last_valid and _last_valid[:2] == (root, day):
+                try:
+                    if _signature(_last_valid[2]) == _last_valid[3]:
+                        return None
+                except OSError:
+                    pass
+            if has_backup_for_day(root, day):
+                return None
+            # 同一秒内重试也不覆盖已有的残缺文件。
+            name = now.strftime('%Y-%m-%d_%H-%M-%S')
+            if (root / name).exists():
+                name += now.strftime('_retry%f')
+            payload = payload_provider()
+            _validate_business_backup(payload)
+            filename = 'workbench_data.json'
+            with publish_backup(root, name, filename) as stage:
+                atomic_json(stage / filename, payload)
+            source = root / name / filename
+            _last_valid = (root, day, source, _signature(source))
+            rotate_backups(root, keep=keep)
+            logger.info('已创建每日自动备份 %s', name)
+            return name
+        except Exception as e:
+            logger.warning('创建每日自动备份失败（不影响使用）: %s', e)
             return None
-
-        os.makedirs(backup_dir, exist_ok=True)
-        name = datetime.now().strftime('%Y-%m-%d_%H-%M')
-        target = os.path.join(backup_dir, name)
-        os.makedirs(target, exist_ok=True)
-
-        payload = payload_provider()
-        with open(os.path.join(target, 'workbench_data.json'), 'w', encoding='utf-8') as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
-
-        _LAST_AUTO_BACKUP_DAY = day
-        removed = rotate_backups(backup_dir, keep=keep)
-        logger.info(f"已创建每日自动备份 {name}"
-                    + (f"（轮转删除 {removed} 份旧备份）" if removed else ""))
-        return name
-    except Exception as e:
-        # 备份失败绝不能影响主流程（保存 / 启动）
-        logger.warning(f"创建每日自动备份失败（不影响使用）: {e}")
-        return None
 
 
 def rotate_backups(backup_dir, keep=20):

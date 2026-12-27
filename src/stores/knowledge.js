@@ -88,7 +88,7 @@ export const useKnowledgeStore = defineStore('knowledge', () => {
     loading.value = true
     error.value = null
     try {
-      await dataService.load()
+      await dataService.load(['knowledge'])
       knowledge.value = normalize(dataService.getData('knowledge'))
       revision = dataService.getRevision('knowledge')
       loaded.value = true

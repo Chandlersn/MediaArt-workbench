@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import { ref, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import { createPinia, defineStore, setActivePinia } from 'pinia'
 
 // Execute the production script bodies with real Vue/Pinia and isolated I/O.
@@ -30,6 +30,7 @@ function fixture(initial = {}) {
     },
     getData: key => clone(state[key] ?? []),
     getRevision: key => revisions[key],
+    supportsPlayerEdit: () => false,
     setData(key, value, revision) {
       service.writes.push({ key, value: clone(value), revision })
       pending.set(key, { value: clone(value), revision })
@@ -52,9 +53,9 @@ function fixture(initial = {}) {
 }
 
 function loadStore(file, name, service) {
-  const factory = new Function('defineStore', 'ref', 'computed', 'dataService', 'useAuditLogStore', 'get', 'console',
+  const factory = new Function('defineStore', 'ref', 'shallowRef', 'computed', 'dataService', 'useAuditLogStore', 'get', 'console',
     `${stripImports(read(`src/stores/${file}.js`))}\nreturn ${name};`)
-  return factory(defineStore, ref, computed, service, () => ({ addLog: async () => {} }), async () => ({}), quietConsole)()
+  return factory(defineStore, ref, shallowRef, computed, service, () => ({ addLog: async () => {} }), async () => ({}), quietConsole)()
 }
 
 const storeCases = [

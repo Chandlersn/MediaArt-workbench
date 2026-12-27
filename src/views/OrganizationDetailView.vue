@@ -7,7 +7,9 @@
       </button>
     </div>
 
-    <div v-if="!org" class="empty-state">
+    <div v-if="loadingDetail" class="empty-state">加载中...</div>
+    <div v-else-if="!orgStore.loaded" class="empty-state" role="alert">机构数据加载失败，请刷新重试</div>
+    <div v-else-if="!org" class="empty-state">
       机构不存在或已删除
     </div>
 
@@ -60,7 +62,7 @@
             <CustomSelect
               v-model="materialType"
               placeholder="选择资料类型"
-              :options="orgMaterialTypes.map(mt => ({ value: mt.name, label: mt.name }))"
+              :options="materialOptions"
             />
             <FileDropArea
               accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.mp4,.avi,.mov"
@@ -72,12 +74,16 @@
             </button>
           </div>
           <div class="material-list">
-            <div v-if="!org.materials || org.materials.length === 0" class="empty-state">
+            <div v-if="scanFailed" class="empty-state" role="alert">
+              资料加载失败
+              <button class="btn-secondary btn-sm" @click="loadOrgMaterials">重试</button>
+            </div>
+            <div v-else-if="materials.length === 0" class="empty-state">
               暂无机构资料
             </div>
             <div
-              v-for="(material, index) in org.materials"
-              :key="index"
+              v-for="material in materials"
+              :key="material.type + '/' + material.name"
               class="material-item"
             >
               <div class="material-info">
@@ -87,7 +93,7 @@
               </div>
               <div class="material-actions">
                 <button class="btn-sm btn-preview" @click="previewMaterial(material)" title="预览资料">预览</button>
-                <button class="btn-sm btn-danger" @click="deleteMaterial(index)" title="删除资料">删除</button>
+                <button class="btn-sm btn-danger" @click="deleteMaterial(material)" title="删除资料">删除</button>
               </div>
             </div>
           </div>
@@ -196,11 +202,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, onActivated, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useOrganizationStore, usePlayerStore, useProjectStore } from '../stores'
 import { useCertificateStore } from '../stores/certificate'
-import { get, fetchWithAuth } from '../services/http.js'
+import { fetchWithAuth } from '../services/http.js'
+import { useEntityMaterials } from '../composables/useEntityMaterials'
+import FileDropArea from '../components/FileDropArea.vue'
 import { parseOrgIds, knowledgeSedimentRoute } from '../utils/dataHelpers'
 import CustomSelect from '../components/CustomSelect.vue'
 import FilePreviewPanel from '../components/FilePreviewPanel.vue'
@@ -216,7 +224,7 @@ const playerStore = usePlayerStore()
 const projectStore = useProjectStore()
 const certStore = useCertificateStore()
 
-const org = computed(() => orgStore.getOrgById(route.params.id))
+const org = computed(() => orgStore.loaded ? orgStore.getOrgById(route.params.id) : null)
 
 const orgPlayers = computed(() => {
   if (!org.value) return []
@@ -242,84 +250,32 @@ const goCerts = (extra = {}) => {
 const materialType = ref('')
 const uploadTitle = ref('')
 const selectedFile = ref(null)
-const orgMaterialTypes = ref([])
-
-// 加载机构资料类型
-const loadOrgMaterialTypes = async () => {
-  try {
-    const result = await get('/api/data/load')
-
-    if (result.data && result.data.archiveConfig && result.data.archiveConfig.organizations && result.data.archiveConfig.organizations.materialTypes) {
-      const types = result.data.archiveConfig.organizations.materialTypes
-      orgMaterialTypes.value = types.map((item, index) => ({
-        id: item.id || `omt${index + 1}`,
-        name: item.name || item,
-        icon: item.icon || '📄'
-      }))
-    } else {
-      orgMaterialTypes.value = []
-    }
-  } catch (e) {
-    console.error('加载机构资料类型失败:', e)
-    orgMaterialTypes.value = []
-  }
-}
-
-// 加载机构资料
-const loadOrgMaterials = async () => {
-  if (!org.value) return
-
-  try {
-    const result = await get(`/api/scan-org-files?name=${encodeURIComponent(org.value.name)}`)
-
-    if (result.materials) {
-      orgStore.updateOrganization(org.value.id, {
-        materials: result.materials.map(m => ({
-          type: m.type,
-          name: m.name,
-          uploadDate: m.upload_date || new Date().toISOString()
-        }))
-      })
-    } else {
-      orgStore.updateOrganization(org.value.id, { materials: [] })
-    }
-  } catch (e) {
-    console.error('加载机构资料失败:', e)
-    if (org.value) {
-      orgStore.updateOrganization(org.value.id, { materials: [] })
-    }
-  }
-}
-
-onMounted(() => {
-  orgStore.loadOrganizations()
-  playerStore.loadPlayers()
-  projectStore.loadProjects()
-  loadOrgMaterialTypes()
-  loadOrgMaterials()
-  certStore.loadCertificates()
-})
-
-onActivated(() => {
-  orgStore.loadOrganizations()
-  playerStore.loadPlayers()
-  projectStore.loadProjects()
-  loadOrgMaterials()
-  certStore.loadCertificates()
-})
+const loadingDetail = ref(true)
+const showPreview = ref(false)
+const {
+  materials, materialOptions, scanFailed, loadMaterialTypes, resetMaterials, refresh: loadOrgMaterials
+} = useEntityMaterials('org', org)
 
 watch(
-  () => route.params.id,
-  (newId, oldId) => {
-    if (newId !== oldId) {
-      orgStore.loadOrganizations()
-      playerStore.loadPlayers()
-      projectStore.loadProjects()
-      loadOrgMaterialTypes()
-      loadOrgMaterials()
-      certStore.loadCertificates()
-    }
-  }
+  () => route.name === 'OrganizationDetail' ? route.params.id : null,
+  async (id, _, onCleanup) => {
+    if (!id) return
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    loadingDetail.value = true
+    showPreview.value = false
+    resetMaterials()
+    materialType.value = ''
+    selectedFile.value = null
+    await Promise.all([
+      orgStore.loadOrganizations(), playerStore.loadPlayers(), projectStore.loadProjects(),
+      certStore.loadCertificates(), loadMaterialTypes()
+    ])
+    if (cancelled) return
+    loadingDetail.value = false
+    if (orgStore.loaded) await loadOrgMaterials()
+  },
+  { immediate: true }
 )
 
 // 资料上传相关函数
@@ -371,7 +327,6 @@ const uploadMaterial = async () => {
 }
 
 // 文件预览：媒体加载、鉴权与文本提取统一交给 FilePreviewPanel 组件
-const showPreview = ref(false)
 const previewTarget = ref({ fileName: '', materialType: '' })
 
 const previewMaterial = (material) => {
@@ -382,16 +337,15 @@ const previewMaterial = (material) => {
   showPreview.value = true
 }
 
-const deleteMaterial = async (index) => {
+const deleteMaterial = async (material) => {
+  const owner = org.value
   const confirmed = await confirm({
     title: '删除确认',
     message: '确定要删除这个资料吗？',
     type: 'warning'
   })
 
-  if (!confirmed) return
-
-  const material = org.value.materials[index]
+  if (!confirmed || owner !== org.value) return
   try {
     const response = await fetchWithAuth('/api/delete-org-material', {
       method: 'DELETE',

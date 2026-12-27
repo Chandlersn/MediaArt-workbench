@@ -3,6 +3,7 @@
     <div class="page-header">
       <h2>选手</h2>
       <div class="header-buttons">
+        <button class="btn-secondary" @click="$router.push('/intake')">合并报名表</button>
         <button class="btn-secondary" @click="showImportModal = true">
           批量导入
         </button>
@@ -12,7 +13,8 @@
       </div>
     </div>
 
-    <div id="playerMissingMaterialsAlert" class="missing-materials-alert" v-if="missingMaterialsTotal > 0">
+    <div v-if="loading" role="status">{{ allPlayers.length ? '正在核对资料…' : '正在加载选手…' }}</div>
+    <div id="playerMissingMaterialsAlert" class="missing-materials-alert" v-else-if="missingMaterialsTotal > 0">
       <div class="alert-content">
         <span class="alert-icon">⚠️</span>
         <span class="alert-text">待完善资料人员 ({{ missingMaterialsTotal }}人)</span>
@@ -43,14 +45,14 @@
     </div>
 
     <div class="player-list">
-      <div v-if="filteredPlayers.length === 0" class="empty-state">
+      <div v-if="!loading && filteredPlayers.length === 0" class="empty-state">
         {{ searchKeyword ? '没有找到匹配的选手' : '暂无选手' }}
       </div>
       <div
         v-for="player in filteredPlayers"
         :key="player.id"
         class="player-card"
-        :class="{ 'missing-materials': player.missingMaterials, 'selected': selectedIds.has(player.id) }"
+        :class="{ 'missing-materials': !loading && player.missingMaterials, 'selected': selectedIds.has(player.id) }"
         @click="$router.push(`/players/${player.id}`)"
       >
         <div class="player-card-header">
@@ -73,7 +75,7 @@
           <span class="player-meta">
             项目：{{ getProjectName(player) }} | 机构：{{ getOrgName(player) }}
           </span>
-          <span v-if="player.missingCount > 0" class="missing-badge" title="缺失资料">
+          <span v-if="!loading && player.missingCount > 0" class="missing-badge" title="缺失资料">
             缺{{ player.missingCount }}项
           </span>
         </div>
@@ -90,15 +92,15 @@
 
     <div v-if="selectedIds.size > 0" class="batch-actions">
       <span>已选择 {{ selectedIds.size }} 项</span>
-      <button @click="batchDelete" class="danger">批量删除</button>
+      <button @click="batchDelete" class="danger" :disabled="playerStore.loading">批量删除</button>
       <button @click="clearSelection">取消选择</button>
     </div>
 
-    <div v-if="showImportModal" class="modal-overlay" @click.self="showImportModal = false">
+    <div v-if="showImportModal" class="modal-overlay" @click.self="closeImportModal">
       <div class="modal-content" style="max-width: 600px;">
         <div class="modal-header">
           <h3>批量导入选手</h3>
-          <button class="modal-close" @click="showImportModal = false">&times;</button>
+          <button class="modal-close" @click="closeImportModal" :disabled="importing">&times;</button>
         </div>
         <div class="modal-body">
           <div v-if="importStep === 1">
@@ -133,8 +135,8 @@
               </p>
             </div>
             <div style="margin-top: 16px; display: flex; gap: 8px;">
-              <button class="btn-secondary" @click="importStep = 2">上一步</button>
-              <button class="btn-primary" @click="executeImport">确认导入</button>
+              <button class="btn-secondary" @click="importStep = 2" :disabled="importing">上一步</button>
+              <button class="btn-primary" @click="executeImport" :disabled="importing">{{ importing ? '导入中…' : '确认导入' }}</button>
             </div>
           </div>
           <div v-if="importStep === 4">
@@ -155,56 +157,47 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onActivated, watch } from 'vue'
-import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores'
+import { ref, shallowRef, computed, toRaw, onMounted, onBeforeUnmount, watch } from 'vue'
+import { parseCsv, newImportId } from '../utils/importCsv.js'
+import { usePlayerStore } from '../stores'
 import * as dataService from '../services/dataService.js'
 import Pagination from '../components/Pagination.vue'
-import { get, fetchWithAuth } from '../services/http.js'
+import { fetchWithAuth } from '../services/http.js'
 import CustomSelect from '../components/CustomSelect.vue'
+import FileDropArea from '../components/FileDropArea.vue'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
+import { useToast } from '../composables/useToast'
 
 const playerStore = usePlayerStore()
-const projectStore = useProjectStore()
-const orgStore = useOrganizationStore()
 const { confirm } = useConfirmDialog()
+const { error } = useToast()
 
 const searchKeyword = ref('')
 const filterCategory = ref('all')
 const currentPage = ref(1)
 const pageSize = ref(10)
-const allPlayers = ref([])
+const allPlayers = shallowRef([])
+const projectNames = shallowRef(new Map())
+const orgNames = shallowRef(new Map())
+const missingMaterialsTotal = ref(0)
 const loading = ref(false)
 const showImportModal = ref(false)
 const importStep = ref(1)
+const importing = ref(false)
+let importId
 const importFile = ref(null)
-const importPreview = ref([])
+const importPreview = shallowRef([])
 const importHeaders = ref([])
 const importResult = ref({ imported: 0, failed: 0, errors: [] })
 const selectedIds = ref(new Set())
 
-const computeMissingMaterials = async (playerList) => {
-  await dataService.load()
-  await Promise.all(playerList.map(player => playerStore.refreshPlayerMaterials(player)))
-  return playerList.filter(player => player.missingMaterials).length
-}
-
 const filteredAllPlayers = computed(() => {
-  let result = allPlayers.value
-
-  if (searchKeyword.value) {
-    const keyword = searchKeyword.value.toLowerCase()
-    result = result.filter(p => p.name && p.name.toLowerCase().includes(keyword))
-  }
-
-  if (filterCategory.value !== 'all') {
-    result = result.filter(p => p.category === filterCategory.value)
-  }
-
-  return result.sort((a, b) => {
-    if (a.missingMaterials && !b.missingMaterials) return -1
-    if (!a.missingMaterials && b.missingMaterials) return 1
-    return 0
-  })
+  const keyword = searchKeyword.value.toLowerCase()
+  const category = filterCategory.value
+  if (!keyword && category === 'all') return allPlayers.value
+  return allPlayers.value.filter(p =>
+    (category === 'all' || p.category === category) && (!keyword || p.searchName.includes(keyword))
+  )
 })
 
 const totalCount = computed(() => filteredAllPlayers.value.length)
@@ -215,20 +208,42 @@ const filteredPlayers = computed(() => {
   return filteredAllPlayers.value.slice(start, end)
 })
 
+const nameIndex = rows => new Map(rows.map(row => [String(row.id), row.name]))
+const getProjectName = player => (player.projectId && projectNames.value.get(String(player.projectId))) || '-'
+const getOrgName = player => (player.orgId && orgNames.value.get(String(player.orgId))) || '-'
+
+let loadId = 0
 const loadPlayers = async () => {
+  const id = ++loadId
+  const isCurrent = () => id === loadId
   loading.value = true
   try {
-    const result = await get('/api/players/list')
-
-    if (result.success) {
-      allPlayers.value = result.data
-
-      missingMaterialsTotal.value = await computeMissingMaterials(allPlayers.value)
+    const loaded = await playerStore.loadPlayers()
+    if (!isCurrent()) return
+    if (!loaded) throw new Error(playerStore.error || '选手数据加载失败')
+    projectNames.value = nameIndex(dataService.getData('projects'))
+    orgNames.value = nameIndex(dataService.getData('organizations'))
+    // 使用同一份快照。列表的搜索字段与扫描结果只写入局部副本，不进入保存数据。
+    const list = toRaw(playerStore.players).map(player => ({
+      ...player, searchName: String(player.name || '').toLowerCase()
+    }))
+    allPlayers.value = list
+    currentPage.value = Math.min(currentPage.value, Math.ceil(totalCount.value / pageSize.value) || 1)
+    const total = await playerStore.refreshMissingMaterials(list, isCurrent)
+    if (!isCurrent()) return
+    missingMaterialsTotal.value = total
+    // 按缺件状态稳定分组一次，后续筛选沿用该顺序。
+    if (total > 0 && total < list.length) {
+      const ordered = new Array(list.length)
+      let missing = 0
+      let complete = total
+      for (const player of list) ordered[player.missingMaterials ? missing++ : complete++] = player
+      allPlayers.value = ordered
     }
   } catch (e) {
-    console.error('加载选手失败:', e)
+    if (isCurrent()) error(`加载选手失败：${e.message}`)
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
 }
 
@@ -241,35 +256,12 @@ const handlePageSizeChange = (newPageSize) => {
   currentPage.value = 1
 }
 
-onMounted(async () => {
-  await loadPlayers()
-  await projectStore.loadProjects()
-  await orgStore.loadOrganizations()
-})
+onMounted(loadPlayers)
+onBeforeUnmount(() => { loadId++ })
 
-onActivated(async () => {
-  await loadPlayers()
-})
-
-watch(searchKeyword, () => {
+watch([searchKeyword, filterCategory], () => {
   currentPage.value = 1
 })
-
-watch(filterCategory, () => {
-  currentPage.value = 1
-})
-
-const missingMaterialsTotal = ref(0)
-
-const getProjectName = (player) => {
-  const project = projectStore.getProjectById(player.projectId)
-  return project?.name || '-'
-}
-
-const getOrgName = (player) => {
-  const org = orgStore.getOrgById(player.orgId)
-  return org?.name || '-'
-}
 
 const downloadTemplate = () => {
   const headers = '姓名,性别,艺术类别,专业等级,联系电话,身份证,所属项目,所属机构,当前阶段,备注'
@@ -291,45 +283,91 @@ const previewImport = () => {
   if (!importFile.value) return
   const reader = new FileReader()
   reader.onload = (e) => {
-    const text = e.target.result
-    const lines = text.trim().split('\n')
-    if (lines.length < 2) return
-    importHeaders.value = lines[0].split(',').map(h => h.trim())
-    importPreview.value = []
-    for (let i = 1; i < lines.length; i++) {
-      const values = lines[i].split(',').map(v => v.trim())
-      const row = {}
-      importHeaders.value.forEach((h, j) => {
-        row[h] = values[j] || ''
-      })
-      importPreview.value.push(row)
+    try {
+      const { headers, rows } = parseCsv(e.target.result)
+      importHeaders.value = headers
+      importPreview.value = rows
+      importId = newImportId()
+      importStep.value = 3
+    } catch (e) {
+      error(e.message)
     }
-    importStep.value = 3
   }
+  reader.onerror = () => error('文件读取失败，请重新选择')
   reader.readAsText(importFile.value, 'utf-8')
 }
 
+// 模板使用项目和机构名称，导入接口接收外键。只接受唯一匹配，避免同名时误关联。
+const idsByName = names => {
+  const ids = new Map()
+  for (const [id, name] of names) {
+    const key = String(name || '').trim()
+    if (key) ids.set(key, ids.has(key) ? null : id)
+  }
+  return ids
+}
+
+const prepareImport = rows => {
+  const projects = idsByName(projectNames.value)
+  const organizations = idsByName(orgNames.value)
+  const players = []
+  const errors = []
+  rows.forEach((row, index) => {
+    const projectId = row.project_id || projects.get(row.所属项目)
+    const orgId = row.org_id || organizations.get(row.所属机构)
+    if ((row.所属项目 && !projectId) || (row.所属机构 && !orgId)) {
+      const field = row.所属项目 && !projectId ? '所属项目' : '所属机构'
+      errors.push(`第 ${index + 2} 行：${field}“${row[field]}”不存在或重名，请核对后重试`)
+      return
+    }
+    players.push({
+      ...row,
+      category: row.category || row.艺术类别 || row.类别,
+      level: row.level || row.专业等级 || row.级别,
+      phone: row.phone || row.联系电话 || row.电话,
+      stage: row.stage || row.当前阶段 || row.阶段,
+      project_id: projectId,
+      org_id: orgId
+    })
+  })
+  return { players, errors }
+}
+
 const executeImport = async () => {
+  if (importing.value) return
+  importing.value = true
   try {
+    const { players, errors } = prepareImport(importPreview.value)
+    if (!players.length) {
+      importResult.value = { imported: 0, failed: errors.length, errors }
+      importStep.value = 4
+      return
+    }
     const response = await fetchWithAuth('/api/import-players', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ players: importPreview.value })
+      headers: { 'Content-Type': 'application/json', 'X-Import-Id': importId },
+      body: JSON.stringify({ players })
     })
     const result = await response.json()
-    importResult.value = result
+    if (!result.success) throw new Error(result.message || '导入失败')
+    importResult.value = {
+      ...result, failed: (result.failed || 0) + errors.length, errors: errors.concat(result.errors || [])
+    }
     importStep.value = 4
-    if (result.success && result.imported > 0) {
+    if (result.imported > 0) {
       await loadPlayers()
     }
   } catch (e) {
     console.error('导入失败:', e)
     importResult.value = { imported: 0, failed: importPreview.value.length, errors: [e.message] }
     importStep.value = 4
+  } finally {
+    importing.value = false
   }
 }
 
 const closeImportModal = () => {
+  if (importing.value) return
   showImportModal.value = false
   importStep.value = 1
   importFile.value = null
@@ -344,24 +382,17 @@ const isAllSelected = computed(() => {
 })
 
 const toggleSelect = (id) => {
-  const newSet = new Set(selectedIds.value)
-  if (newSet.has(id)) {
-    newSet.delete(id)
-  } else {
-    newSet.add(id)
-  }
-  selectedIds.value = newSet
+  if (selectedIds.value.has(id)) selectedIds.value.delete(id)
+  else selectedIds.value.add(id)
 }
 
 const toggleSelectAll = () => {
   const pageIds = filteredPlayers.value.map(p => p.id)
-  const newSet = new Set(selectedIds.value)
   if (isAllSelected.value) {
-    pageIds.forEach(id => newSet.delete(id))
+    pageIds.forEach(id => selectedIds.value.delete(id))
   } else {
-    pageIds.forEach(id => newSet.add(id))
+    pageIds.forEach(id => selectedIds.value.add(id))
   }
-  selectedIds.value = newSet
 }
 
 const clearSelection = () => {
@@ -369,18 +400,20 @@ const clearSelection = () => {
 }
 
 const batchDelete = async () => {
-  const count = selectedIds.value.size
+  const ids = [...selectedIds.value]
   const ok = await confirm({
     title: '删除确认',
-    message: `确定要删除选中的 ${count} 位选手吗？此操作不可撤销。`,
+    message: `确定要删除选中的 ${ids.length} 位选手吗？此操作不可撤销。`,
     type: 'danger'
   })
   if (!ok) return
-  for (const id of selectedIds.value) {
-    await playerStore.deletePlayer(id)
+  try {
+    await playerStore.deletePlayers(ids)
+    ids.forEach(id => selectedIds.value.delete(id))
+    await loadPlayers()
+  } catch (e) {
+    error(`批量删除失败：${e.message}`)
   }
-  selectedIds.value = new Set()
-  await loadPlayers()
 }
 </script>
 

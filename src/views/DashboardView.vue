@@ -9,36 +9,42 @@
 
     <p v-if="!authenticated" class="empty-state">登录后查看项目、选手和待办数据。请点击右上角“登录”。</p>
     <template v-else>
-    <div class="stats-grid">
+    <p v-if="failed" role="alert">
+      概览数据加载失败
+      <button class="btn-secondary btn-sm" @click="loadDashboardData">重试</button>
+    </p>
+    <div class="stats-grid" :aria-busy="!summary && !failed">
       <div class="stat-card">
         <div class="stat-icon">◈</div>
         <div class="stat-info">
-          <div class="stat-value">{{ projectStats.total }}</div>
+          <div class="stat-value">{{ summary?.projectCount ?? '—' }}</div>
           <div class="stat-label">项目总数</div>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon">◇</div>
         <div class="stat-info">
-          <div class="stat-value">{{ orgStats.total }}</div>
+          <div class="stat-value">{{ summary?.organizationCount ?? '—' }}</div>
           <div class="stat-label">合作机构</div>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon">◉</div>
         <div class="stat-info">
-          <div class="stat-value">{{ playerStats.total }}</div>
+          <div class="stat-value">{{ summary?.playerCount ?? '—' }}</div>
           <div class="stat-label">人才资源</div>
         </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon">☑</div>
         <div class="stat-info">
-          <div class="stat-value">{{ projectStats.preparing }}</div>
+          <div class="stat-value">{{ summary?.preparingCount ?? '—' }}</div>
           <div class="stat-label">筹备中</div>
         </div>
       </div>
     </div>
+
+    <DailyDesk v-if="authenticated" />
 
     <div class="quick-actions">
       <h3>快捷操作</h3>
@@ -58,14 +64,14 @@
       </div>
     </div>
 
-    <div class="recent-section">
+    <div v-if="summary?.recentProjects" class="recent-section">
       <h3>最近项目</h3>
       <div class="recent-list">
-        <div v-if="recentProjects.length === 0" class="empty-state">
+        <div v-if="summary.recentProjects.length === 0" class="empty-state">
           暂无项目
         </div>
         <div
-          v-for="project in recentProjects"
+          v-for="project in summary.recentProjects"
           :key="project.id"
           class="recent-item"
           @click="$router.push(`/projects/${project.id}`)"
@@ -83,43 +89,28 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onActivated } from 'vue'
-import { useProjectStore, useOrganizationStore, usePlayerStore } from '../stores'
+import { ref, onMounted } from 'vue'
+import DailyDesk from '../components/DailyDesk.vue'
+import { loadDashboard } from '../services/dashboard'
 import { isAuthenticated } from '../services/auth'
 
 // App 在登录状态变化时重新挂载当前页面，避免访客请求受保护的数据。
 const authenticated = isAuthenticated()
 
-const projectStore = useProjectStore()
-const orgStore = useOrganizationStore()
-const playerStore = usePlayerStore()
+const summary = ref(null)
+const failed = ref(false)
 
 const loadDashboardData = async () => {
   if (!authenticated) return
-  await Promise.all([
-    projectStore.loadProjects(),
-    orgStore.loadOrganizations(),
-    playerStore.loadPlayers()
-  ])
+  failed.value = false
+  try {
+    summary.value = await loadDashboard()
+  } catch {
+    failed.value = true
+  }
 }
 
 onMounted(loadDashboardData)
-onActivated(loadDashboardData)
-
-const projectStats = computed(() => projectStore.getProjectStats())
-const orgStats = computed(() => orgStore.getOrgStats())
-const playerStats = computed(() => playerStore.getPlayerStats())
-
-const recentProjects = computed(() => {
-  return projectStore.projects
-    .slice()
-    .sort((a, b) => {
-      const dateA = new Date(a.updatedAt || a.createdAt || 0)
-      const dateB = new Date(b.updatedAt || b.createdAt || 0)
-      return dateB - dateA
-    })
-    .slice(0, 5)
-})
 </script>
 
 <style scoped>

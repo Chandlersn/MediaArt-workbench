@@ -21,17 +21,13 @@ FTS5 自带的分词器对中文都不够用（均已实测）：
 
 ## 索引新鲜度
 
-`save_all_data` 成功后写 `searchIndexRev`（随机串）。
-搜索前对比 `searchIndexedRev`，不一致才重建 ——
-**保存路径不受影响**，重建只在「数据变了之后的第一次搜索」发生。
+业务表的变更在同一事务中标记关联模块，覆盖快照、批量导入和打印留痕。
+单行编辑同步更新已就绪的选手索引，其余在模块下次搜索时刷新。用独立 rowid 区间使 FTS5 能直接定位指定模块。
 """
 
 import json
-import uuid
-import logging
-from typing import Any, Dict, List, Optional, Tuple
-
-logger = logging.getLogger(__name__)
+from urllib.parse import urlencode
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 # 索引覆盖的模块（顺序即前端展示顺序）
 MODULE_ORDER = ('projects', 'players', 'organizations', 'certificates',
@@ -41,24 +37,17 @@ MODULE_ORDER = ('projects', 'players', 'organizations', 'certificates',
 KNOWLEDGE_TYPES = ('guide', 'troubleshoot', 'case', 'tip', 'reference')
 LEGACY_TYPE_MAP = {'solutions': 'guide', 'practices': 'tip', 'training': 'reference'}
 
-REV_KEY = 'searchIndexRev'          # 数据版本（save 时写）
-INDEXED_REV_KEY = 'searchIndexedRev'  # 已索引版本（重建后写）
-
-# 索引格式版本：**改动索引结构或索引内容时必须 +1**。
-# 否则数据没变、rev 没变，老索引不会重建 —— 新增的字段/模块会静默搜不到。
-INDEX_VERSION = 2
+INDEXED_REV_KEY = 'searchIndexedRev'
+# 改动索引格式、内容或 MODULE_ORDER 后递增，使旧库按需重建。
+INDEX_VERSION = 5
+MODULE_SPAN = 1 << 40
 
 
-# ---------- 小工具 ----------
-
-def _dicts(conn, sql: str, params: Tuple = ()) -> List[Dict[str, Any]]:
-    """执行查询并返回 dict 列表（不依赖 row_factory 的具体形态）。"""
-    cur = conn.execute(sql, params)
-    cols = [d[0] for d in (cur.description or [])]
-    out = []
-    for row in cur.fetchall():
-        out.append(dict(zip(cols, row)))
-    return out
+def _rows(conn, sql: str, params: Tuple = ()) -> Iterator[Dict[str, Any]]:
+    cursor = conn.execute(sql, params)
+    cols = [d[0] for d in cursor.description]
+    for row in cursor:
+        yield dict(zip(cols, row))
 
 
 def _json(value: Any, fallback: Any) -> Any:
@@ -71,21 +60,6 @@ def _json(value: Any, fallback: Any) -> Any:
         return parsed if isinstance(parsed, type(fallback)) else fallback
     except (ValueError, TypeError):
         return fallback
-
-
-def _get_setting(conn, key: str, default: str = '') -> str:
-    rows = _dicts(conn, 'SELECT value FROM settings WHERE key = ?', (key,))
-    if not rows:
-        return default
-    return str(rows[0].get('value') or default)
-
-
-def _set_setting(conn, key: str, value: str) -> None:
-    conn.execute(
-        'INSERT OR REPLACE INTO settings (key, value, updated_at) '
-        'VALUES (?, ?, datetime("now", "localtime"))',
-        (key, value)
-    )
 
 
 def split_chars(text: Any) -> str:
@@ -119,23 +93,16 @@ def _date_of(item: Dict[str, Any]) -> str:
     return ''
 
 
-def _parse_print_refs(raw: Any) -> List[str]:
-    """从 `print_logs.ref_ids` 里取出证书编号。
-
-    历史格式是纯字符串数组 `["C-001", ...]`；新格式是对象数组
-    `[{"certNumber": "C-001", "sessionId": "..."}]` —— 两种都要兼容，
-    否则老留痕会被静默漏掉。
-    """
+def _parse_print_refs(raw: Any):
+    """旧字符串只有编号，不能推断它来自当前证书批次。"""
     values = _json(raw, [])
     if not isinstance(values, list):
-        return []
-    out: List[str] = []
+        return
     for value in values:
         number = value.get('certNumber') if isinstance(value, dict) else value
-        number = str(number or '').strip()
-        if number:
-            out.append(number)
-    return out
+        session = value.get('sessionId') if isinstance(value, dict) else None
+        if isinstance(number, (str, int)) and str(number).strip():
+            yield str(number), None if session is None else str(session or 'legacy-import')
 
 
 def _join_text(*parts: Any) -> str:
@@ -155,178 +122,227 @@ def _join_text(*parts: Any) -> str:
 
 # ---------- 索引构建 ----------
 
-def _build_docs(conn) -> List[Tuple]:
-    """产出所有待索引的文档行（与 search/routes.py 的展示语义保持一致）。"""
-    proj_map = {r['id']: (r.get('name') or '')
-                for r in _dicts(conn, 'SELECT id, name FROM projects')}
-    org_map = {r['id']: (r.get('name') or '')
-               for r in _dicts(conn, 'SELECT id, name FROM organizations')}
-
-    docs: List[Tuple] = []
-
-    def add(module, doc_id, title, sub, category, entity_names, doc_date, route, searchable):
-        docs.append((
-            str(doc_id or ''), module, title or '', sub or '', category or '',
-            entity_names or '', doc_date or '', route or '', split_chars(searchable),
-        ))
-
-    # ---- 项目 ----
-    for p in _dicts(conn, 'SELECT * FROM projects'):
-        add('projects', p.get('id'), p.get('name') or '(未命名)',
-            p.get('type') or '', p.get('type') or '', p.get('name') or '',
-            _date_of(p), f"/projects/{p.get('id')}",
-            _join_text(p.get('name'), p.get('type'), p.get('manager'), p.get('description')))
-
-    # ---- 选手 ----
-    for p in _dicts(conn, 'SELECT * FROM players'):
-        names = []
-        if proj_map.get(p.get('project_id')):
-            names.append(proj_map[p['project_id']])
-        if org_map.get(p.get('org_id')):
-            names.append(org_map[p['org_id']])
-        add('players', p.get('id'), p.get('name') or '(未命名)',
-            p.get('category') or '', p.get('category') or '', ' '.join(names),
-            _date_of(p), f"/players/{p.get('id')}",
-            _join_text(p.get('name'), p.get('category'), p.get('phone'),
-                       p.get('note'), p.get('stage')))
-
-    # ---- 机构 ----
-    for o in _dicts(conn, 'SELECT * FROM organizations'):
-        add('organizations', o.get('id'), o.get('name') or '(未命名)',
-            o.get('type') or '', o.get('type') or '', o.get('name') or '',
-            _date_of(o), f"/organizations/{o.get('id')}",
-            _join_text(o.get('name'), o.get('type'), o.get('contact'),
-                       o.get('phone'), o.get('note')))
-
-    # ---- 证书（原实现漏了，这里补上：证书是核心数据，搜不到是明显缺口）----
-    for c in _dicts(conn, 'SELECT * FROM certificates'):
-        title = c.get('player_name') or '(未命名)'
-        sub = ' '.join(x for x in (c.get('award'), c.get('cert_round')) if x)
-        add('certificates', c.get('cert_number'), title, sub,
-            c.get('award') or '', c.get('org_name') or '',
-            _date_of(c), '/certificates',
-            _join_text(c.get('player_name'), c.get('award'), c.get('work_name'),
-                       c.get('cert_number'), c.get('cert_round'), c.get('group_name'),
-                       c.get('instructor'), c.get('org_name'), c.get('receiving_org'),
-                       c.get('language'), c.get('promotion')))
-
-    # ---- 财务 ----
-    for f in _dicts(conn, 'SELECT * FROM finances'):
-        add('finances', f.get('id'), f.get('title') or '(无摘要)',
-            f"{f.get('type') or ''} {f.get('category') or ''}".strip(),
-            f.get('type') or f.get('category') or '', '',
-            _date_of(f), '/finance',
-            _join_text(f.get('title'), f.get('category'), f.get('note'), f.get('type')))
-
-    # ---- 知识库（type 需按 legacy 映射归一，与 db.py 一致）----
-    for k in _dicts(conn, 'SELECT * FROM knowledge'):
-        raw_type = k.get('type') or 'guide'
-        ktype = LEGACY_TYPE_MAP.get(raw_type, raw_type)
-        if ktype not in KNOWLEDGE_TYPES:
-            ktype = raw_type
-        add('knowledge', k.get('id'), k.get('title') or '(未命名)',
-            ktype, ktype, '', _date_of(k), f"/knowledge/{k.get('id')}",
-            _join_text(k.get('title'), k.get('description'),
-                       _json(k.get('tags'), []), _json(k.get('fields'), {})))
-
-    # ---- 打印留痕 ----
-    # 留痕的 ref_ids 只存证书编号，单看搜不到人。这里把编号关联回证书，
-    # 把**选手名**一起索引进去 —— 这样搜「张三」能找到「张三的证书打印过」。
-    cert_names = {c.get('cert_number'): (c.get('player_name') or '')
-                  for c in _dicts(conn, 'SELECT cert_number, player_name FROM certificates')}
-    for log in _dicts(conn, 'SELECT * FROM print_logs'):
-        refs = _parse_print_refs(log.get('ref_ids'))
-        names = [cert_names[n] for n in refs if cert_names.get(n)]
-        printed_at = str(log.get('printed_at') or '')
-        add('printLogs', log.get('id'), log.get('title') or '(打印批次)',
-            f"{log.get('item_count') or 0} 份 · {printed_at[:16]}",
-            log.get('doc_type') or '', ' '.join(names),
-            printed_at[:10], '/print',
-            _join_text(log.get('title'), names, refs, printed_at))
-
-    return docs
+def _player_rows(conn, player_id=None):
+    # 与业务表的 rowid 对齐，可直接定位单条 FTS 记录，删除造成的空洞也不影响映射。
+    sql = """SELECT p.rowid, p.id, p.name, p.category, p.phone, p.note, p.stage,
+                    p.created_at, p.updated_at, pr.name project, o.name organization
+             FROM players p LEFT JOIN projects pr ON pr.id = p.project_id
+             LEFT JOIN organizations o ON o.id = p.org_id"""
+    if player_id is not None:
+        sql += ' WHERE p.id = ?'
+    start, end = _bounds('players')
+    for p in _rows(conn, sql, (player_id,) if player_id is not None else ()):
+        rowid = start + p['rowid']
+        if not start <= rowid <= end:
+            raise ValueError('选手行号超出搜索索引区间')
+        category = p['category'] or ''
+        body = _join_text(p['name'], category, p['phone'], p['note'], p['stage'])
+        yield (rowid, str(p['id']), 'players', p['name'] or '(未命名)', category, category,
+               _join_text(p['project'], p['organization']), _date_of(p),
+               f"/players/{p['id']}", split_chars(body))
 
 
-def rebuild(conn) -> int:
-    """全量重建搜索索引。返回索引文档数。"""
-    docs = _build_docs(conn)
-    # 清空旧索引。注意：`INSERT INTO ... VALUES('delete-all')` 只适用于
-    # contentless / external-content 的 FTS5 表，我们这张是普通表，只能用 DELETE。
-    conn.execute('DELETE FROM search_index')
-    if docs:
-        conn.executemany(
-            'INSERT INTO search_index '
-            '(doc_id, module, display_title, display_sub, category, '
-            ' entity_names, doc_date, route, body) '
-            'VALUES (?,?,?,?,?,?,?,?,?)',
-            docs
-        )
-    return len(docs)
+def _build_docs(conn, module: str) -> Iterator[Tuple]:
+    if module == 'players':
+        yield from _player_rows(conn)
+    else:
+        for i, doc in enumerate(_module_docs(conn, module), _bounds(module)[0]):
+            yield (i, *doc)
 
 
-def mark_dirty(conn) -> None:
-    """标记索引已过期（在数据保存成功后调用）。"""
-    _set_setting(conn, REV_KEY, uuid.uuid4().hex)
+def _module_docs(conn, module: str) -> Iterator[Tuple]:
+    """流式构建单个模块的文档，保留同编号不同批次的证书。"""
+    def doc(doc_id, title, sub, category, entity_names, doc_date, route, searchable):
+        return (str(doc_id or ''), module, title or '', sub or '', category or '',
+                entity_names or '', doc_date or '', route or '', split_chars(searchable))
+
+    if module == 'projects':
+        for p in _rows(conn, 'SELECT * FROM projects'):
+            yield doc(p.get('id'), p.get('name') or '(未命名)',
+                p.get('type') or '', p.get('type') or '', p.get('name') or '',
+                _date_of(p), f"/projects/{p.get('id')}",
+                _join_text(p.get('name'), p.get('type'), p.get('manager'), p.get('description')))
+
+    if module == 'organizations':
+        for o in _rows(conn, 'SELECT * FROM organizations'):
+            yield doc(o.get('id'), o.get('name') or '(未命名)',
+                o.get('type') or '', o.get('type') or '', o.get('name') or '',
+                _date_of(o), f"/organizations/{o.get('id')}",
+                _join_text(o.get('name'), o.get('type'), o.get('contact'),
+                           o.get('phone'), o.get('note')))
+
+    if module == 'certificates':
+        for c in _rows(conn, 'SELECT * FROM certificates'):
+            title = c.get('player_name') or '(未命名)'
+            sub = ' '.join(x for x in (c.get('award'), c.get('cert_round')) if x)
+            number = c['cert_number']
+            session = c.get('session_id') or 'legacy-import'
+            identity = json.dumps([number, session], ensure_ascii=False, separators=(',', ':'))
+            route = '/certificates?' + urlencode({'sessionId': session, 'certNumber': number})
+            yield doc(identity, title, sub,
+                c.get('award') or '', c.get('org_name') or '',
+                _date_of(c), route,
+                _join_text(c.get('player_name'), c.get('award'), c.get('work_name'),
+                           c.get('cert_number'), c.get('cert_round'), c.get('group_name'),
+                           c.get('instructor'), c.get('org_name'), c.get('receiving_org'),
+                           c.get('language'), c.get('promotion')))
+
+    if module == 'finances':
+        for f in _rows(conn, 'SELECT * FROM finances'):
+            yield doc(f.get('id'), f.get('title') or '(无摘要)',
+                f"{f.get('type') or ''} {f.get('category') or ''}".strip(),
+                f.get('type') or f.get('category') or '', '',
+                _date_of(f), '/finance',
+                _join_text(f.get('title'), f.get('category'), f.get('note'), f.get('type')))
+
+    if module == 'knowledge':
+        for k in _rows(conn, 'SELECT * FROM knowledge'):
+            raw_type = k.get('type') or 'guide'
+            ktype = LEGACY_TYPE_MAP.get(raw_type, raw_type)
+            if ktype not in KNOWLEDGE_TYPES:
+                ktype = raw_type
+            yield doc(k.get('id'), k.get('title') or '(未命名)',
+                ktype, ktype, '', _date_of(k), f"/knowledge/{k.get('id')}",
+                _join_text(k.get('title'), k.get('description'),
+                           _json(k.get('tags'), []), _json(k.get('fields'), {})))
+
+    if module == 'printLogs':
+        if not conn.execute('SELECT 1 FROM print_logs LIMIT 1').fetchone():
+            return
+        cert_names = {}
+        for number, session, player in conn.execute('SELECT cert_number, session_id, player_name FROM certificates'):
+            cert_names.setdefault(number, {})[session or 'legacy-import'] = player
+        for log in _rows(conn, 'SELECT id, title, item_count, printed_at, doc_type, ref_ids FROM print_logs'):
+            refs, names = [], []
+            ambiguous = False
+            for number, session in _parse_print_refs(log.get('ref_ids')):
+                refs.append(number)
+                if log['doc_type'] != 'certificate':
+                    continue
+                matches = cert_names.get(number, {})
+                if session is None and len(matches) > 1:
+                    ambiguous = True
+                    continue
+                name = matches.get(session) if session is not None else next(iter(matches.values()), None)
+                if name:
+                    names.append(name)
+            printed_at = str(log.get('printed_at') or '')
+            yield doc(log.get('id'), log.get('title') or '(打印批次)',
+                f"{log.get('item_count') or 0} 份 · {printed_at[:16]}" + (' · 同号证书批次不明' if ambiguous else ''),
+                log.get('doc_type') or '', ' '.join(names),
+                printed_at[:10], '/print',
+                _join_text(log.get('title'), names, refs, printed_at))
 
 
-def ensure_fresh(conn) -> bool:
-    """确保索引与数据一致；不一致则重建。返回是否发生了重建。
-
-    版本号把「索引格式版本」也算进去 —— 改了 `_build_docs` 却没碰数据时，
-    靠它强制重建，避免新索引内容静默失效。
-    """
-    current = f'{INDEX_VERSION}:{_get_setting(conn, REV_KEY)}'
-    indexed = _get_setting(conn, INDEXED_REV_KEY)
-    try:
-        count = conn.execute('SELECT count(*) FROM search_index').fetchone()[0]
-    except Exception:
-        count = 0
-    # 索引为空也要重建（老库首次使用、或上次重建失败）
-    if current == indexed and count:
-        return False
-    try:
-        n = rebuild(conn)
-        _set_setting(conn, INDEXED_REV_KEY, current)
-        logger.info(f"搜索索引已重建：{n} 条")
-        return True
-    except Exception as e:
-        logger.error(f"重建搜索索引失败: {e}", exc_info=True)
-        return False
+def install_triggers(conn):
+    """只用固定表名和模块名。触发器与表一起持久化，批量写入只留一个标记。"""
+    related = {'projects': 'players', 'organizations': 'players', 'certificates': 'printLogs'}
+    for module in MODULE_ORDER:
+        table = 'print_logs' if module == 'printLogs' else module
+        targets = [module]
+        if module in related:
+            targets.append(related[module])
+        values = ', '.join(f"('{target}')" for target in targets)
+        for action in ('INSERT', 'UPDATE', 'DELETE'):
+            conn.execute(f"""
+                CREATE TRIGGER IF NOT EXISTS search_{table}_{action}
+                AFTER {action} ON {table}
+                BEGIN
+                    INSERT OR IGNORE INTO search_dirty (module) VALUES {values};
+                END
+            """)
 
 
-# ---------- 查询 ----------
+def _bounds(module):
+    start = (MODULE_ORDER.index(module) + 1) * MODULE_SPAN
+    return start, start + MODULE_SPAN - 1
 
-def search(conn, q: str) -> List[Dict[str, Any]]:
-    """按关键词查索引，返回候选文档（未做 type/entity/date 过滤）。
 
-    调用方负责过滤与分页；这里只负责「文本命中」这一层。
-    """
-    phrase = build_phrase_query(q)
-    if not phrase:
+def _version_ok(conn):
+    row = conn.execute('SELECT value FROM settings WHERE key = ?', (INDEXED_REV_KEY,)).fetchone()
+    return row and row[0] == str(INDEX_VERSION)
+
+
+def _dirty(conn, targets):
+    return set(targets).intersection(row[0] for row in conn.execute('SELECT module FROM search_dirty'))
+
+
+_INSERT_DOC = ('INSERT INTO search_index (rowid, doc_id, module, display_title, display_sub, '
+               'category, entity_names, doc_date, route, body) VALUES (?,?,?,?,?,?,?,?,?,?)')
+
+
+def player_index_ready(conn):
+    """在同一写事务的 UPDATE 之前调用，保护项目改名等未消费的重建标记。"""
+    return _version_ok(conn) and not _dirty(conn, ('players',))
+
+
+def refresh_player(conn, player_id):
+    """只用于修改前索引已就绪的单行更新。匹配不确定时保留触发器的全量重建标记。"""
+    row = next(_player_rows(conn, player_id), None)
+    if row is None:
+        return
+    existing = conn.execute('SELECT doc_id FROM search_index WHERE rowid = ?', (row[0],)).fetchone()
+    if not existing or existing[0] != player_id:
+        return
+    conn.execute('DELETE FROM search_index WHERE rowid = ?', (row[0],))
+    conn.execute(_INSERT_DOC, row)
+    conn.execute("DELETE FROM search_dirty WHERE module = 'players'")
+
+
+def ensure_fresh(conn, targets=MODULE_ORDER):
+    """在调用方写事务内重查标记，更新失败时必须由调用方整批回滚。"""
+    if not _version_ok(conn):
+        conn.execute('DELETE FROM search_index')
+        conn.executemany('INSERT OR IGNORE INTO search_dirty (module) VALUES (?)',
+                         [(module,) for module in MODULE_ORDER])
+        conn.execute('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)',
+                     (INDEXED_REV_KEY, str(INDEX_VERSION)))
+    dirty = _dirty(conn, targets)
+    for module in dirty:
+        start, end = _bounds(module)
+        conn.execute('DELETE FROM search_index WHERE rowid BETWEEN ? AND ?', (start, end))
+        conn.executemany(_INSERT_DOC, _build_docs(conn, module))
+        conn.execute('DELETE FROM search_dirty WHERE module = ?', (module,))
+    return bool(dirty)
+
+
+def search(db, targets, q, type_filter='', entity='', date_from='', date_to='', limit=50):
+    """先在各模块内筛选再限量。热查询只读，版本检查与结果处于同一快照。"""
+    if not targets:
         return []
-    try:
-        return _dicts(
-            conn,
-            'SELECT doc_id, module, display_title, display_sub, category, '
-            '       entity_names, doc_date, route '
-            'FROM search_index WHERE search_index MATCH ?',
-            (phrase,)
-        )
-    except Exception as e:
-        logger.warning(f"搜索索引查询失败（返回空结果）: {e}")
-        return []
+    conditions = ['rowid BETWEEN ? AND ?']
+    params = []
+    if q:
+        phrase = build_phrase_query(q)
+        if not phrase:
+            return []
+        conditions.append('search_index MATCH ?')
+        params.append(phrase)
+    if type_filter:
+        conditions.append('unicode_lower(category) = ?')
+        params.append(type_filter)
+    if entity:
+        conditions.append('instr(unicode_lower(entity_names), ?) > 0')
+        params.append(entity)
+    # 日期未知的历史数据仍展示。
+    if date_from:
+        conditions.append("(doc_date = '' OR doc_date >= ?)")
+        params.append(date_from)
+    if date_to:
+        conditions.append("(doc_date = '' OR doc_date <= ?)")
+        params.append(date_to)
+    sql = ('SELECT doc_id, module, display_title, display_sub, category, route '
+           'FROM search_index WHERE ' + ' AND '.join(conditions) + ' ORDER BY rowid LIMIT ?')
 
+    def query(conn):
+        if type_filter or entity:
+            conn.create_function('unicode_lower', 1, str.lower)
+        return [row for module in MODULE_ORDER if module in targets
+                for row in _rows(conn, sql, (*_bounds(module), *params, limit))]
 
-def all_docs(conn, limit: int = 2000) -> List[Dict[str, Any]]:
-    """无关键词时列出索引中的文档（受 limit 限制，调用方再做每模块截断）。"""
-    try:
-        return _dicts(
-            conn,
-            'SELECT doc_id, module, display_title, display_sub, category, '
-            '       entity_names, doc_date, route '
-            'FROM search_index LIMIT ?',
-            (int(limit),)
-        )
-    except Exception as e:
-        logger.warning(f"读取搜索索引失败: {e}")
-        return []
+    with db.transaction() as conn:
+        if _version_ok(conn) and not _dirty(conn, targets):
+            return query(conn)
+    with db.transaction(immediate=True) as conn:
+        ensure_fresh(conn, targets)
+        return query(conn)

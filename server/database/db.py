@@ -12,10 +12,12 @@ import threading
 import uuid
 from contextlib import contextmanager
 from datetime import datetime
+from functools import lru_cache
+from itertools import groupby
 from typing import Any, Dict, List, Optional, Tuple
 
 # 数据库文件路径
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from server.config import BASE_DIR
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 DB_FILE = os.path.join(DATA_DIR, 'workbench.db')
 SCHEMA_FILE = os.path.join(os.path.dirname(__file__), 'schema.sql')
@@ -26,7 +28,7 @@ _local = threading.local()
 # HTTP routes and backup restoration share this definition. Authentication and
 # permissions remain the responsibility of the caller.
 WRITABLE_SECTIONS = frozenset({
-    'projects', 'organizations', 'players', 'finances', 'users', 'config',
+    'eventRuns', 'eventEntries', 'workItems', 'projects', 'organizations', 'players', 'finances', 'users', 'config',
     'materialTypes', 'knowledge', 'notifications', 'templates', 'auditLogs',
     'checklistState', 'checklists', 'certificates', 'certSettings',
     'printTemplates', 'projectChecklists', 'archiveConfig', 'archiveMappings',
@@ -50,6 +52,8 @@ class Database:
 
     def __init__(self, db_path: str = None):
         self.db_path = os.path.abspath(db_path or DB_FILE)
+        parent, filename = os.path.split(self.db_path)
+        self.backup_dir = os.path.join(parent, 'backup' if filename == 'workbench.db' else filename + '.backups')
         self._connection_key = os.path.normcase(os.path.realpath(self.db_path))
         self._ensure_db_dir()
         self._init_db()
@@ -203,12 +207,16 @@ class Model:
                 deserialized[key] = value
         return deserialized
 
-    def _to_db_field(self, field: str) -> str:
+    @staticmethod
+    @lru_cache(maxsize=512)
+    def _to_db_field(field: str) -> str:
         """将驼峰命名转换为下划线命名"""
         import re
         return re.sub(r'([A-Z])', r'_\1', field).lower()
 
-    def _from_db_field(self, field: str) -> str:
+    @staticmethod
+    @lru_cache(maxsize=512)
+    def _from_db_field(field: str) -> str:
         """将下划线命名转换为驼峰命名"""
         parts = field.split('_')
         return parts[0] + ''.join(word.capitalize() for word in parts[1:])
@@ -353,6 +361,19 @@ class ProjectModel(Model):
     primary_key = 'id'
 
 
+class EventRunModel(Model):
+    table_name = 'event_runs'
+
+
+class EventEntryModel(Model):
+    table_name = 'event_entries'
+
+
+class WorkItemModel(Model):
+    table_name = 'work_items'
+    primary_key = 'id'
+
+
 class OrganizationModel(Model):
     """机构模型"""
     table_name = 'organizations'
@@ -439,6 +460,9 @@ class DataStore:
     def __init__(self, db: Database = None):
         self.db = db or Database()
         self.projects = ProjectModel(self.db)
+        self.event_runs = EventRunModel(self.db)
+        self.event_entries = EventEntryModel(self.db)
+        self.work_items = WorkItemModel(self.db)
         self.organizations = OrganizationModel(self.db)
         self.players = PlayerModel(self.db)
         self.finances = FinanceModel(self.db)
@@ -457,6 +481,10 @@ class DataStore:
         self._migrate_certificates_to_session_pk()
         self._ensure_knowledge_columns()
         self._ensure_users_columns()
+
+        from server.search.index import install_triggers
+        with self.db.transaction() as conn:
+            install_triggers(conn)
 
     def _ensure_certificates_table(self):
         """确保证书表存在（兼容已有数据库，避免重新建库）
@@ -586,7 +614,7 @@ class DataStore:
 
         SQLite 无 ADD COLUMN IF NOT EXISTS，需自查 pragma。这 3 列以 JSON 承载
         结构化内容：tags=标签数组、fields=按类型模板的结构化字段对象、links=关联
-        业务实体数组。缺失时 _filter_fields 会把这些字段丢掉，导致保存后结构化内容
+        业务实体数组。缺失时 _insert_rows 会把这些字段丢掉，导致保存后结构化内容
         整段消失——所以必须在启动时为既有库补齐。
         """
         required = {
@@ -633,6 +661,9 @@ class DataStore:
         loaders = {
             '_version': self.get_version,
             'projects': lambda: self.projects.get_all(order_by='created_at DESC'),
+            'eventRuns': self.event_runs.get_all,
+            'eventEntries': self.event_entries.get_all,
+            'workItems': self.work_items.get_all,
             'organizations': lambda: self.organizations.get_all(order_by='created_at DESC'),
             'players': lambda: self.players.get_all(order_by='created_at DESC'),
             'finances': lambda: self.finances.get_all(order_by='date DESC'),
@@ -664,40 +695,48 @@ class DataStore:
             return json.dumps(value, ensure_ascii=False, sort_keys=True,
                               separators=(',', ':'), allow_nan=False)
 
+        def encode_rows(rows):
+            # 同一次编码既作排序键又作哈希输入，保留原版紧凑 JSON 的逐字节格式。
+            return '[' + ','.join(sorted(map(encode, rows))) + ']'
+
         revisions = {}
         for key in WRITABLE_SECTIONS.intersection(data):
             value = data.get(key)
-            # Entity rows have no meaningful SQL order. Keep nested arrays (such
-            # as template fields and checklist items) in their original order.
             if isinstance(value, list):
-                value = sorted(value, key=encode)
+                encoded = encode_rows(value)
             elif key == 'knowledge' and isinstance(value, dict):
-                value = {kind: sorted(rows, key=encode) for kind, rows in value.items()}
-            revisions[key] = hashlib.sha256(encode(value).encode('utf-8')).hexdigest()
+                encoded = '{' + ','.join(encode(kind) + ':' + encode_rows(value[kind])
+                                         for kind in sorted(value)) + '}'
+            else:
+                encoded = encode(value)
+            revisions[key] = hashlib.sha256(encoded.encode('utf-8')).hexdigest()
         return revisions
 
-    def _validate_snapshot(self, data):
+    @classmethod
+    def _validate_snapshot(cls, data):
         if not isinstance(data, dict):
             raise ValueError('保存数据必须是对象')
         json.dumps(data, allow_nan=False)
         list_sections = {
-            'projects', 'organizations', 'players', 'finances', 'users',
+            'eventRuns', 'eventEntries', 'workItems', 'projects', 'organizations', 'players', 'finances', 'users',
             'materialTypes', 'notifications', 'auditLogs', 'checklists',
             'certificates', 'printTemplates',
         }
         for key in WRITABLE_SECTIONS.intersection(data):
             payload = data[key]
             if key in list_sections:
-                self._validate_records(key, payload)
+                cls._validate_records(key, payload)
             elif not isinstance(payload, dict):
                 raise ValueError(f'{key} 必须是对象')
+        if ('eventRuns' in data) != ('eventEntries' in data):
+            raise ValueError('场次和现场名单需要一起恢复')
         if 'knowledge' in data:
             for kind, rows in data['knowledge'].items():
                 if kind not in {'guide', 'troubleshoot', 'case', 'tip', 'reference',
                                 'solutions', 'practices', 'training'}:
                     raise ValueError(f'未知知识库分类: {kind}')
-                self._validate_records('knowledge', rows)
-            ids = [self._record_identity(row['id']) for rows in data['knowledge'].values() for row in rows]
+                cls._validate_records('knowledge', rows)
+            ids = [cls._record_identity(row['id']) for rows in data['knowledge'].values() for row in rows]
             if len(ids) != len(set(ids)):
                 raise ValueError('知识库记录 ID 重复')
         if 'config' in data and set(data['config']) - CONFIG_KEYS:
@@ -751,6 +790,53 @@ class DataStore:
                             tuple(references) if references else None))
         return violations
 
+    def _daily_backup(self):
+        try:
+            from server.database.maintenance import ensure_daily_backup
+            ensure_daily_backup(self.db.backup_dir, self.load_all_data)
+        except Exception as e:
+            print(f"每日自动备份跳过（不影响保存）: {e}")
+
+    def edit_player(self, before, changes):
+        """按原始行做乐观并发校验。仅修改白名单中的字段，外键约束始终开启。"""
+        from server.search.index import player_index_ready, refresh_player
+        from server.utils.validators import validate_person_fields
+
+        allowed = {'name', 'gender', 'category', 'level', 'orgId', 'projectId', 'phone',
+                   'note', 'stage', 'stageHistory', 'idCard', 'customFields'}
+        if not isinstance(before, dict) or not isinstance(before.get('id'), str) or not before['id']:
+            raise ValueError('缺少原始选手记录')
+        if not isinstance(changes, dict) or not changes or changes.keys() - allowed:
+            raise ValueError('选手修改字段无效')
+        changes = dict(changes)
+        json.dumps(changes, allow_nan=False)
+        for key, value in changes.items():
+            expected = {'stageHistory': list, 'customFields': dict}.get(key, str)
+            if value is not None and not isinstance(value, expected):
+                raise ValueError(f'选手字段类型不正确：{key}')
+            if key == 'stageHistory' and any(not isinstance(r, dict) for r in (value or [])):
+                raise ValueError('晋级记录格式不正确')
+            if key in ('projectId', 'orgId') and value == '':
+                changes[key] = None
+        if 'name' in changes and not (changes['name'] or '').strip():
+            raise ValueError('姓名不能为空')
+        if message := validate_person_fields(changes):
+            raise ValueError(message)
+
+        player_id = before['id']
+        with self.db.transaction(immediate=True) as conn:
+            current = self.players.get_by_id(player_id)
+            if not current or current != before:
+                raise SnapshotConflictError(['players'])
+            incremental = player_index_ready(conn)
+            self.players.update(player_id, changes)
+            if incremental:
+                refresh_player(conn, player_id)
+            self._update_version(self.get_version(), conn)
+            saved = self.players.get_by_id(player_id)
+        self._daily_backup()
+        return saved
+
     def save_all_data(self, data: Dict, revision_result: Optional[Dict] = None) -> bool:
         """原子保存出现的数据段。HTTP 必须提供 _revisions；内部迁移可省略。"""
         conn = self.db.get_connection()
@@ -761,9 +847,13 @@ class DataStore:
             touched_sections = WRITABLE_SECTIONS.intersection(data)
             # Toggle only outside transactions; otherwise SQLite ignores it.
             # This also prevents any future ON DELETE actions during replacement.
-            conn.execute('PRAGMA foreign_keys = OFF')
+            # 只有替换外键相关表时需要暂停约束并比对存量孤儿，其他写入保持约束开启。
+            check_links = touched_sections.intersection({'projects', 'organizations', 'players', 'finances', 'eventRuns', 'eventEntries'})
+            if check_links:
+                conn.execute('PRAGMA foreign_keys = OFF')
             with self.db.transaction(immediate=True):
-                old_violations = self._foreign_key_violations(conn)
+                if check_links:
+                    old_violations = self._foreign_key_violations(conn)
                 if '_revisions' in data:
                     expected = data['_revisions']
                     if not isinstance(expected, dict):
@@ -775,6 +865,9 @@ class DataStore:
                         raise SnapshotConflictError(conflicts)
                 sections = [
                     ('printTemplates', self._save_print_templates, 'printTemplates', 'print_templates'),
+                    ('eventRuns', self._save_event_runs, 'eventRuns', 'event_runs'),
+                    ('eventEntries', self._save_event_entries, 'eventEntries', 'event_entries'),
+                    ('workItems', self._save_work_items, 'workItems', 'work_items'),
                     ('projects', self._save_projects, 'projects', 'projects'),
                     ('organizations', self._save_organizations, 'organizations', 'organizations'),
                     ('users', self._save_users, 'users', None),
@@ -805,7 +898,7 @@ class DataStore:
                         conn.execute(f"DELETE FROM {clear_table}")
                     if save_fn(payload, conn) is False:
                         raise ValueError(f'{label} 数据未通过校验')
-                if self._foreign_key_violations(conn) - old_violations:
+                if check_links and self._foreign_key_violations(conn) - old_violations:
                     raise ValueError('关联校验失败：引用记录不存在，或删除的项目/机构仍被使用')
                 self._update_version(data.get('_version', '2.3'), conn)
                 saved_revisions = self._snapshot_revisions(
@@ -813,26 +906,7 @@ class DataStore:
             if revision_result is not None:
                 revision_result.update({key: saved_revisions[key]
                                         for key in touched_sections})
-            # 标记搜索索引过期。真正的重建推迟到「数据变化后的第一次搜索」，
-            # 这样保存路径不会被索引构建拖慢。
-            try:
-                from server.search.index import mark_dirty
-                with self.db.transaction(immediate=True):
-                    mark_dirty(conn)
-            except Exception as e:
-                print(f"标记搜索索引过期失败（不影响保存）: {e}")
-
-            # 每日自动备份：跨天后的第一次保存会补一份（当天已备份则直接跳过，
-            # 内存缓存保证不会每次都去列目录）。后端长期不重启也能覆盖到。
-            try:
-                from server.config import BASE_DIR as _BASE_DIR
-                from server.database.maintenance import ensure_daily_backup
-                ensure_daily_backup(
-                    os.path.join(_BASE_DIR, 'data', 'backup'),
-                    lambda: self.load_all_data()
-                )
-            except Exception as e:
-                print(f"每日自动备份跳过（不影响保存）: {e}")
+            self._daily_backup()
             return True
         except SnapshotConflictError:
             raise
@@ -848,80 +922,56 @@ class DataStore:
         cursor = conn.execute(f"PRAGMA table_info({table_name})")
         return {row[1] for row in cursor.fetchall()}
 
-    def _filter_fields(self, data: Dict, allowed: set) -> Dict:
-        """只保留表中实际存在的字段"""
-        return {k: v for k, v in data.items() if k in allowed}
-
-    def _upsert(self, table: str, data: Dict, conn, delete_first: bool = False):
-        """插入已清空表的记录；任何约束失败都必须由外层事务回滚。"""
+    def _insert_rows(self, model, rows, conn):
+        """同一批只读取一次表结构。连续相同字段的记录批量写入，保留行序与缺省值。"""
+        table = model.table_name
         allowed = self._get_table_columns(table, conn)
-        filtered = self._filter_fields(data, allowed)
-        if not filtered:
-            raise ValueError(f'{table} 记录没有可写入字段')
-        identity_fields = ('cert_number', 'session_id') if table == 'certificates' else ('id',)
-        for key in identity_fields:
-            if key in filtered and filtered[key] is not None:
-                filtered[key] = str(filtered[key])
-        if table in ('players', 'finances'):
-            for key in ('org_id', 'project_id'):
-                if filtered.get(key) == '':
-                    filtered[key] = None
-                elif filtered.get(key) is not None:
+        identities = ('cert_number', 'session_id') if table == 'certificates' else ('id',)
+
+        def prepare(row):
+            data = model._convert_to_db(row)
+            filtered = {key: value for key, value in data.items() if key in allowed}
+            if not filtered:
+                raise ValueError(f'{table} 记录没有可写入字段')
+            for key in identities:
+                if filtered.get(key) is not None:
                     filtered[key] = str(filtered[key])
-        fields = ', '.join(filtered.keys())
-        placeholders = ', '.join(['?' for _ in filtered])
-        conn.execute(f"INSERT INTO {table} ({fields}) VALUES ({placeholders})", tuple(filtered.values()))
-        return True
+            if table in ('players', 'finances'):
+                for key in ('org_id', 'project_id'):
+                    if filtered.get(key) == '':
+                        filtered[key] = None
+                    elif filtered.get(key) is not None:
+                        filtered[key] = str(filtered[key])
+            return model._serialize(filtered)
+
+        for fields, group in groupby(map(prepare, rows), key=tuple):
+            placeholders = ', '.join('?' for _ in fields)
+            sql = f"INSERT INTO {table} ({', '.join(fields)}) VALUES ({placeholders})"
+            conn.executemany(sql, (tuple(record.values()) for record in group))
 
     def _save_projects(self, projects, conn):
-        """保存项目数据"""
-        if not isinstance(projects, list):
-            return
-        for project in projects:
-            if not isinstance(project, dict):
-                continue
-            model = ProjectModel(self.db)
-            self._upsert('projects', model._serialize(model._convert_to_db(project)), conn)
+        self._insert_rows(self.projects, projects, conn)
+
+    def _save_event_runs(self, rows, conn):
+        self._insert_rows(self.event_runs, rows, conn)
+
+    def _save_event_entries(self, rows, conn):
+        self._insert_rows(self.event_entries, rows, conn)
+
+    def _save_work_items(self, rows, conn):
+        self._insert_rows(self.work_items, rows, conn)
 
     def _save_organizations(self, organizations, conn):
-        """保存机构数据"""
-        if not isinstance(organizations, list):
-            return
-        for org in organizations:
-            if not isinstance(org, dict):
-                continue
-            model = OrganizationModel(self.db)
-            self._upsert('organizations', model._serialize(model._convert_to_db(org)), conn)
+        self._insert_rows(self.organizations, organizations, conn)
 
     def _save_players(self, players, conn):
-        """保存选手数据"""
-        if not isinstance(players, list):
-            return
-        for player in players:
-            if not isinstance(player, dict):
-                continue
-            model = PlayerModel(self.db)
-            self._upsert('players', model._serialize(model._convert_to_db(player)), conn)
+        self._insert_rows(self.players, players, conn)
 
     def _save_finances(self, finances, conn):
-        """保存财务数据"""
-        if not isinstance(finances, list):
-            return
-        for finance in finances:
-            if not isinstance(finance, dict):
-                continue
-            model = FinanceModel(self.db)
-            self._upsert('finances', model._serialize(model._convert_to_db(finance)), conn)
+        self._insert_rows(self.finances, finances, conn)
 
     def _save_certificates(self, certificates, conn):
-        """保存证书数据"""
-        if not isinstance(certificates, list):
-            return
-        for cert in certificates:
-            if not isinstance(cert, dict):
-                continue
-            model = CertificateModel(self.db)
-            self._upsert('certificates', model._serialize(model._convert_to_db(cert)), conn)
+        self._insert_rows(self.certificates, certificates, conn)
 
     def _save_cert_settings(self, settings, conn):
         """保存证书模块配置（编号模板等），整体以 JSON 存进 settings 表"""
@@ -978,13 +1028,11 @@ class DataStore:
 
     def _save_users(self, users, conn):
         """管理员恢复账户时，任何一条无效记录都使整个恢复回滚。"""
-        model = UserModel(self.db)
         for user in users:
             if not user.get('username') or not user.get('password'):
                 raise ValueError('用户记录缺少 username/password')
         conn.execute("DELETE FROM users")
-        for user in users:
-            self._upsert('users', model._serialize(model._convert_to_db(user)), conn)
+        self._insert_rows(self.users, users, conn)
         return True
 
     def _save_config(self, config: Dict, conn):
@@ -999,36 +1047,17 @@ class DataStore:
             )
 
     def _save_material_types(self, material_types, conn):
-        """保存资料类型"""
         conn.execute("DELETE FROM material_types")
-        if not isinstance(material_types, list):
-            return
-        for mt in material_types:
-            if not isinstance(mt, dict):
-                continue
-            model = MaterialTypeModel(self.db)
-            self._upsert('material_types', model._serialize(model._convert_to_db(mt)), conn)
+        self._insert_rows(self.material_types, material_types, conn)
 
     def _save_knowledge(self, knowledge: Dict, conn):
-        """保存知识库数据（5 类语义化：guide / troubleshoot / case / tip / reference）。"""
         conn.execute("DELETE FROM knowledge")
-        for ktype, items in knowledge.items():
-            if isinstance(items, list):
-                for item in items:
-                    item = dict(item, type=ktype)
-                    model = KnowledgeModel(self.db)
-                    self._upsert('knowledge', model._serialize(model._convert_to_db(item)), conn)
+        rows = (dict(item, type=kind) for kind, items in knowledge.items() for item in items)
+        self._insert_rows(self.knowledge, rows, conn)
 
     def _save_notifications(self, notifications, conn):
-        """保存通知数据"""
         conn.execute("DELETE FROM notifications")
-        if not isinstance(notifications, list):
-            return
-        for notification in notifications:
-            if not isinstance(notification, dict):
-                continue
-            model = NotificationModel(self.db)
-            self._upsert('notifications', model._serialize(model._convert_to_db(notification)), conn)
+        self._insert_rows(self.notifications, notifications, conn)
 
     def _load_print_templates(self) -> List[Dict[str, Any]]:
         """加载打印模板列表（底图 + 勾选字段）。
@@ -1116,19 +1145,12 @@ class DataStore:
         return True
 
     def _save_audit_logs(self, logs, conn):
-        """保存审计日志"""
         conn.execute("DELETE FROM audit_logs")
-        for log in logs:
-            if not isinstance(log, dict):
-                continue
-            model = AuditLogModel(self.db)
-            self._upsert('audit_logs', model._serialize(model._convert_to_db(log)), conn)
+        self._insert_rows(self.audit_logs, logs, conn)
         return True
 
     def _save_checklists(self, checklists, conn):
-        for row in checklists:
-            self._upsert('checklists', self.checklists._serialize(
-                self.checklists._convert_to_db(row)), conn)
+        self._insert_rows(self.checklists, checklists, conn)
 
     def _save_archive_config(self, config, conn):
         conn.execute("DELETE FROM settings WHERE substr(key, 1, 14) = 'archiveConfig_'")

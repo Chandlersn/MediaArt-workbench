@@ -2,6 +2,10 @@
 
 ## 运行测试
 
+Python 测试在收集模块之前设置临时 `WORKBENCH_HOME`、测试密钥和独立数据目录。数据库备份保存在对应临时库旁。新增测试请使用临时夹具，避免直接使用仓库的业务路径。
+
+[执行记录](../docs/plans/2026-12-27-review-and-roadmap.md)汇总了回归范围。桌面首启、升级副本和异常中止见 `test_desktop_runtime.py`。Windows x64 上该套件会生成独立运行环境，在 PATH 仅包含 System32 且 Python 环境变量无效的条件下，通过随机端口验证状态接口和首次登录。浏览器的 `review-regressions.spec.js` 覆盖财务图例和分页、单行晋级请求、过期删除、会话切换、CSV 重试及同号证书的搜索跳转。
+
 ```bash
 # 前端单元及回归测试
 npm test

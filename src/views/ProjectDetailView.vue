@@ -2,12 +2,15 @@
   <div class="project-detail-page">
     <div class="page-header">
       <h2>{{ project?.name || '项目详情' }}</h2>
-      <button class="btn-secondary" @click="$router.push('/projects')">
-        返回列表
-      </button>
+      <div class="detail-actions">
+        <button v-if="project" class="btn-primary" @click="$router.push({ path: '/events', query: { project: project.id } })">赛事现场</button>
+        <button class="btn-secondary" @click="$router.push('/projects')">返回列表</button>
+      </div>
     </div>
 
-    <div v-if="!project" class="empty-state">
+    <div v-if="loadingDetail" class="empty-state">加载中...</div>
+    <div v-else-if="!projectStore.loaded" class="empty-state" role="alert">项目数据加载失败，请刷新重试</div>
+    <div v-else-if="!project" class="empty-state">
       项目不存在或已删除
     </div>
 
@@ -59,7 +62,7 @@
             <CustomSelect
               v-model="materialType"
               placeholder="选择资料类型"
-              :options="projectMaterialTypes.map(mt => ({ value: mt.name, label: mt.name }))"
+              :options="materialOptions"
             />
             <FileDropArea
               accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.mp4,.avi,.mov"
@@ -71,12 +74,16 @@
             </button>
           </div>
           <div class="material-list">
-            <div v-if="!project.materials || project.materials.length === 0" class="empty-state">
+            <div v-if="scanFailed" class="empty-state" role="alert">
+              资料加载失败
+              <button class="btn-secondary btn-sm" @click="loadProjectMaterials">重试</button>
+            </div>
+            <div v-else-if="materials.length === 0" class="empty-state">
               暂无项目资料
             </div>
             <div
-              v-for="(material, index) in project.materials"
-              :key="index"
+              v-for="material in materials"
+              :key="material.type + '/' + material.name"
               class="material-item"
             >
               <div class="material-info">
@@ -87,7 +94,7 @@
               <div class="material-actions">
                 <button class="btn-sm btn-preview" @click="previewMaterial(material)" title="预览资料">预览</button>
                 <button class="btn-sm" @click="downloadMaterial(material)" title="下载">下载</button>
-                <button class="btn-sm btn-danger" @click="deleteMaterial(index)" title="删除">删除</button>
+                <button class="btn-sm btn-danger" @click="deleteMaterial(material)" title="删除">删除</button>
               </div>
             </div>
           </div>
@@ -204,11 +211,13 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, onActivated, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore, useOrganizationStore } from '../stores'
 import { useCertificateStore } from '../stores/certificate'
-import { get, fetchWithAuth, getBlob } from '../services/http.js'
+import { fetchWithAuth, getBlob } from '../services/http.js'
+import { useEntityMaterials } from '../composables/useEntityMaterials'
+import FileDropArea from '../components/FileDropArea.vue'
 import { parseOrgIds, knowledgeSedimentRoute } from '../utils/dataHelpers'
 import CustomSelect from '../components/CustomSelect.vue'
 import FilePreviewPanel from '../components/FilePreviewPanel.vue'
@@ -224,7 +233,7 @@ const projectStore = useProjectStore()
 const orgStore = useOrganizationStore()
 const certStore = useCertificateStore()
 
-const project = computed(() => projectStore.getProjectById(route.params.id))
+const project = computed(() => projectStore.loaded ? projectStore.getProjectById(route.params.id) : null)
 
 const projectOrgs = computed(() => {
   if (!project.value) return []
@@ -246,7 +255,11 @@ const goCerts = (extra = {}) => {
 const materialType = ref('')
 const selectedFile = ref(null)
 const uploadTitle = ref('')
-const projectMaterialTypes = ref([])
+const loadingDetail = ref(true)
+const showPreview = ref(false)
+const {
+  materials, materialOptions, scanFailed, loadMaterialTypes, resetMaterials, refresh: loadProjectMaterials
+} = useEntityMaterials('project', project)
 const showAddOrgModal = ref(false)
 const availableOrgs = computed(() => {
   if (!project.value) return []
@@ -254,73 +267,27 @@ const availableOrgs = computed(() => {
   return orgStore.organizations.filter(org => !linkedOrgIds.includes(org.id))
 })
 
-// 加载项目资料类型
-const loadProjectMaterialTypes = async () => {
-  try {
-    const result = await get('/api/data/load')
-
-    if (result.data && result.data.archiveConfig && result.data.archiveConfig.projects && result.data.archiveConfig.projects.materialTypes) {
-      const types = result.data.archiveConfig.projects.materialTypes
-      projectMaterialTypes.value = types.map((item, index) => ({
-        id: item.id || `pmt${index + 1}`,
-        name: item.name || item,
-        icon: item.icon || '📋'
-      }))
-    } else {
-      projectMaterialTypes.value = []
-    }
-  } catch (e) {
-    console.error('加载项目资料类型失败:', e)
-    projectMaterialTypes.value = []
-  }
-}
-
-// 加载项目资料
-const loadProjectMaterials = async () => {
-  if (!project.value) return
-
-  try {
-    const result = await get(`/api/scan-project-files?name=${encodeURIComponent(project.value.name)}`)
-
-    if (result.materials) {
-      projectStore.updateProject(project.value.id, {
-        materials: result.materials.map(m => ({
-          type: m.type,
-          name: m.file_name,
-          uploadDate: m.upload_date || new Date().toISOString()
-        }))
-      })
-    }
-  } catch (e) {
-    console.error('加载项目资料失败:', e)
-  }
-}
-
-onMounted(() => {
-  projectStore.loadProjects()
-  orgStore.loadOrganizations()
-  loadProjectMaterialTypes()
-  loadProjectMaterials()
-  certStore.loadCertificates()
-})
-
-onActivated(() => {
-  projectStore.loadProjects()
-  orgStore.loadOrganizations()
-  loadProjectMaterials()
-  certStore.loadCertificates()
-})
-
 watch(
-  () => route.params.id,
-  (newId, oldId) => {
-    if (newId !== oldId) {
-      projectStore.loadProjects()
-      orgStore.loadOrganizations()
-      loadProjectMaterialTypes()
-      loadProjectMaterials()
-    }
-  }
+  () => route.name === 'ProjectDetail' ? route.params.id : null,
+  async (id, _, onCleanup) => {
+    if (!id) return
+    let cancelled = false
+    onCleanup(() => { cancelled = true })
+    loadingDetail.value = true
+    showPreview.value = false
+    showAddOrgModal.value = false
+    resetMaterials()
+    materialType.value = ''
+    selectedFile.value = null
+    await Promise.all([
+      projectStore.loadProjects(), orgStore.loadOrganizations(),
+      certStore.loadCertificates(), loadMaterialTypes()
+    ])
+    if (cancelled) return
+    loadingDetail.value = false
+    if (projectStore.loaded) await loadProjectMaterials()
+  },
+  { immediate: true }
 )
 
 const confirmDelete = async () => {
@@ -441,16 +408,15 @@ const downloadMaterial = async (material) => {
   }
 }
 
-const deleteMaterial = async (index) => {
+const deleteMaterial = async (material) => {
+  const owner = project.value
   const confirmed = await confirm({
     title: '删除确认',
     message: '确定要删除这个资料吗？',
     type: 'warning'
   })
 
-  if (!confirmed) return
-
-  const material = project.value.materials[index]
+  if (!confirmed || owner !== project.value) return
   try {
     const response = await fetchWithAuth('/api/delete-project-material', {
       method: 'DELETE',
@@ -476,7 +442,6 @@ const deleteMaterial = async (index) => {
 }
 
 // 文件预览：媒体加载、鉴权与文本提取统一交给 FilePreviewPanel 组件
-const showPreview = ref(false)
 const previewTarget = ref({ fileName: '', materialType: '' })
 
 const previewMaterial = (material) => {
