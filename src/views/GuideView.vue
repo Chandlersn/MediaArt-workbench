@@ -85,6 +85,14 @@
             </div>
           </div>
           <div class="feature-card">
+            <div class="feature-title">📊 项目看板</div>
+            <div class="feature-desc">从项目卡片进入看板，按赛段、机构或制证批次核对进度。点击待处理事项可直接前往对应页面。</div>
+            <div class="feature-tip">
+              <span class="tip-icon">💡</span>
+              <span>复制简报和导出 Excel 均省略个人明细与项目收支。整批交付可能涉及多个项目，请核对清单。</span>
+            </div>
+          </div>
+          <div class="feature-card">
             <div class="feature-title">➕ 新建项目</div>
             <div class="feature-desc">填写项目名称、类型、状态、负责人、日期等信息</div>
             <div class="feature-tip">

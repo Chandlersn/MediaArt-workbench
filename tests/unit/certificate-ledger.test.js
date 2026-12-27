@@ -111,7 +111,7 @@ describe('Certificate selection', () => {
     ]
     const visibleCertificates = shallowRef(rows)
     const keyword = ref('')
-    const view = viewSection('const ledgerFilter =', 'const pagedRows =', {
+    const view = viewSection('const reportIssue =', 'const pagedRows =', {
       computed, visibleCertificates, keyword, route: { query: {} },
       ctxOrgId: ref('a'), ctxOrgName: ref('Club'), ctxProjectId: ref(''), ctxMissing: ref(false),
       filterAward: ref('未分类'), filterRound: ref(''), filterPacked: ref('待核对')

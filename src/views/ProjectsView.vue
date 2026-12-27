@@ -76,6 +76,9 @@
           </p>
         </div>
         <div class="project-card-footer">
+          <RouterLink class="report-link" :to="{ path: '/reports', query: { project: project.id } }" @click.stop>
+            <WorkspaceIcon name="chart" :size="15" />项目看板
+          </RouterLink>
           <span class="project-meta">
             机构: {{ getOrgCount(project) }} | 选手: {{ project.playerCount ?? '-' }}
           </span>
@@ -301,7 +304,14 @@ const getOrgCount = (project) => {
   overflow: hidden;
 }
 
+.report-link { display: inline-flex; gap: 5px; align-items: center; font-size: 13px; color: var(--accent); font-weight: 600; }
+.report-link:hover { text-decoration: underline; }
 .project-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   padding-top: 12px;
   border-top: 1px solid var(--border-color, #eee);
 }

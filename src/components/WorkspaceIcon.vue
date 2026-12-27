@@ -7,6 +7,8 @@
 <script>
 const paths = {
   home: 'M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z',
+  chart: 'M3 20h18M5 16v-4m7 4V8m7 8V4',
+  copy: 'M8 8h12v13H8zM4 16V3h12',
   folder: 'M3 8h18v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h5l3 4',
   building: 'M3 21h18M5 21V4h10v17m0-13h4v13M8.5 8h3M8.5 12h3M9 21v-5h2v5',
   team: 'M3 20v-1a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v1M13 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4.5a3.5 3.5 0 0 1 0 6.5M17.5 14.5A5 5 0 0 1 21 20',

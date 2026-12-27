@@ -1,6 +1,7 @@
 export const navigation = [
   { label: '工作台', items: [
-    ['/', '概览', 'home'], ['/projects', '项目', 'folder'], ['/organizations', '机构', 'building'],
+    ['/', '概览', 'home'], ['/projects', '项目', 'folder'], ['/reports', '项目看板', 'chart'],
+    ['/organizations', '机构', 'building'],
     ['/players', '选手', 'team'], ['/finance', '运营', 'finance']
   ] },
   { label: '赛事执行', items: [

@@ -419,6 +419,12 @@ class ResourcesRouter:
                     return a
                 return self.dashboard_data(request_context)
 
+            if norm == '/api/data/project-report' and method == 'GET':
+                if (a := _auth(request_context)):
+                    return a
+                from server.resources.project_report import project_report
+                return project_report(request_context)
+
             if norm == '/api/data/delivery' and method in ('GET', 'POST'):
                 if (a := _auth(request_context)):
                     return a

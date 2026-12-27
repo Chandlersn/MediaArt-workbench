@@ -31,6 +31,12 @@ const routes = [
     meta: { title: '项目管理', requiresAuth: true }
   },
   {
+    path: '/reports',
+    name: 'ProjectReport',
+    component: () => import('../views/ProjectReportView.vue'),
+    meta: { title: '项目看板', requiresAuth: true }
+  },
+  {
     path: '/projects/new',
     name: 'ProjectNew',
     component: () => import('../views/ProjectFormView.vue'),

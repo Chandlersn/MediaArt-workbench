@@ -52,7 +52,7 @@ function listView({ store, dataService, io }) {
   let mount
   let unmount
   const env = {
-    ref, computed, watch, shallowRef, toRaw, dataService,
+    ref, computed, watch, shallowRef, toRaw, dataService, useRoute: () => ({ query: {} }),
     usePlayerStore: () => store, useToast: () => ({ error: assert.fail }), useConfirmDialog: () => ({}),
     fetchWithAuth: async (url, options) => {
       const { players } = JSON.parse(options.body)

@@ -4,6 +4,7 @@
       <div><h2>赛事现场</h2><p class="ev-sub">按项目和赛段编排，出场号贯穿签到、记分和晋级。</p></div>
       <div class="ev-line ev-right">
         <span v-if="overview && !overview.canEdit" class="ev-tag">只读</span>
+        <button v-if="project && !project.removed" class="btn-secondary" :disabled="locked" @click="router.push({ path: '/reports', query: { project: projectId } })">项目看板</button>
         <button class="btn-secondary" :disabled="locked" @click="refresh">刷新</button>
         <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(false)">导出出场与签到表</button>
         <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(true)">导出成绩表</button>
@@ -162,8 +163,9 @@ async function load(preferred) {
     if (!current() || generation !== request) return
     if (data.run) data.entries = timetable(data.entries, data.run)
     detail.value = data
-    const requested = route.query.tab === 'awards' && projectId.value === route.query.project && stage.value === route.query.stage
-    tab.value = data.run ? (preferred || (requested ? 'awards' : 'attendance')) : 'plan'
+    const requested = projectId.value === route.query.project && stage.value === route.query.stage &&
+      tabs.some(t => t.id === route.query.tab) ? route.query.tab : 'attendance'
+    tab.value = data.run ? (preferred || requested) : 'plan'
   } catch (e) { if (request === generation) problem.value = e.message }
   finally { if (request === generation) loading.value = false }
 }

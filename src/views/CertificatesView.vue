@@ -189,7 +189,7 @@
 
     <!-- 来源上下文：从机构 / 项目详情页的「关联证书」跳转带入 -->
     <div v-if="ctxActive" class="ctx-bar">
-      <span class="ctx-label">已限定来源：{{ ctxLabel }}</span>
+      <span class="ctx-label">已限定来源：{{ ctxLabel }}{{ reportIssue === 'org' ? ' · 缺收件机构（不含退赛）' : reportIssue === 'work' ? ' · 缺作品名（不含退赛）' : '' }}</span>
       <button class="btn-text" :disabled="!!quickDraft" @click="clearContext">清除筛选</button>
     </div>
 
@@ -647,6 +647,8 @@ const ctxLabel = computed(() => {
   return ''
 })
 
+const reportIssue = computed(() => ctxProjectId.value && ['org', 'work'].includes(route.query.reportIssue)
+  ? route.query.reportIssue : '')
 const ledgerFilter = computed(() => ({
   award: filterAward.value,
   certRound: filterRound.value,
@@ -654,9 +656,9 @@ const ledgerFilter = computed(() => ({
   orgId: ctxOrgId.value,
   orgName: ctxOrgName.value,
   projectId: ctxProjectId.value,
+  reportIssue: reportIssue.value,
   missingWorkName: ctxMissing.value
 }))
-const stats = computed(() => certStore.getCertStats(ledgerFilter.value))
 
 // 先限定批次和结构化条件，连续输入关键词时复用候选列表和检索文本。
 const candidates = computed(() => {
@@ -667,12 +669,18 @@ const candidates = computed(() => {
     // 机构按 id / 名称任一命中（与详情页统计口径一致）。
     if ((orgId || orgName) && !((orgId && c.orgId === orgId) || (orgName && c.orgName === orgName))) return false
     if (projectId && c.projectId !== projectId) return false
+    if (criteria.reportIssue) {
+      if (Number(c.isWithdrawn || 0) || (c.award || '').includes('退赛')) return false
+      if (criteria.reportIssue === 'org' && (c.receivingOrg || c.orgName || '').trim()) return false
+      if (criteria.reportIssue === 'work' && !Number(c.missingWorkName)) return false
+    }
     if (missingWorkName && !c.missingWorkName) return false
     if (award && (c.award || '未分类') !== award) return false
     if (certRound && c.certRound !== certRound) return false
     return !packed || (c.packed || '待核对') === packed
   })
 })
+const stats = computed(() => certStore.getCertStats({}, candidates.value))
 const searchText = computed(() => candidates.value.map(c =>
   [c.playerName, c.orgName, c.receivingOrg, c.workName, c.certNumber, c.instructor].join(' ').toLowerCase()
 ))

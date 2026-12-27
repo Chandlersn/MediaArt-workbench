@@ -426,6 +426,70 @@ paths:
           description: 缺少查看或生成证书权限
         '409':
           description: 场次、名单或编号发生变化，或当前无可新增证书
+  /api/data/project-report:
+    get:
+      tags:
+        - 数据管理
+      summary: 查询项目看板
+      description: |
+        需要项目查看权限。报名人数按当前赛段计算，出勤与成绩按各场次累计人次。
+        有效证书按项目、批次和证书号核对，签收统计单位为份。无权查看的统计区块会省略。
+        仅返回汇总数据，不含选手明细、运单或联系方式。
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: projectId
+          in: query
+          description: 省略时选择最近更新的项目。指定项目不存在时返回 404。
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 项目选择列表及当前项目的汇总数据。没有项目时 report 为 null。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, projects, projectId, report]
+                properties:
+                  success:
+                    type: boolean
+                  projects:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, name]
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                  projectId:
+                    type: string
+                  report:
+                    type: object
+                    nullable: true
+                    required: [generatedAt, certificates]
+                    properties:
+                      generatedAt:
+                        type: string
+                        format: date-time
+                      participation:
+                        type: object
+                        description: 具有选手和机构查看权限时，包含项目总计、赛段 stages 和机构 organizations。
+                      certificates:
+                        type: object
+                        description: 含批次 batches 和奖项 awards。退赛单列，缺作品名与其他状态可重叠。
+                      finance:
+                        type: object
+                        description: 具有财务查看权限时，包含收入 income、支出 expense 和分类 categories，金额为整数分。
+        '401':
+          description: 请先登录
+        '403':
+          description: 缺少项目查看权限
+        '404':
+          description: 项目不存在
+
   /api/data/dashboard:
     get:
       tags:

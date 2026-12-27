@@ -3,6 +3,7 @@
     <div class="page-header">
       <h2>{{ project?.name || '项目详情' }}</h2>
       <div class="detail-actions">
+        <button v-if="project" class="btn-secondary" @click="router.push({ path: '/reports', query: { project: project.id } })">项目看板</button>
         <button v-if="project" class="btn-primary" @click="$router.push({ path: '/events', query: { project: project.id } })">赛事现场</button>
         <button class="btn-secondary" @click="$router.push('/projects')">返回列表</button>
       </div>
@@ -111,11 +112,14 @@
     />
 
       <div class="detail-section">
-        <h3>关联证书</h3>
+        <div class="section-header-with-action cert-heading">
+          <h3>关联证书<span v-if="certBatch"> · {{ certBatch.name }}</span></h3>
+          <RouterLink :to="{ path: '/reports', query: { project: project.id, sheet: 'batches' } }">查看全部批次</RouterLink>
+        </div>
         <div v-if="projectCertStats.total > 0" class="cert-metrics">
-          <button type="button" class="cert-metric" title="在证书管理中查看本项目全部证书" @click="goCerts()">
+          <button type="button" class="cert-metric" title="在证书管理中查看本项目当前批次证书" @click="goCerts()">
             <span class="num">{{ projectCertStats.total }}</span>
-            <span class="lbl">证书总数</span>
+            <span class="lbl">本批证书</span>
           </button>
           <button
             type="button"
@@ -138,7 +142,7 @@
             <span class="lbl">缺作品名</span>
           </button>
         </div>
-        <div v-else class="empty-state">该项目暂无关联证书，可在「证书管理」导入时选择归属本项目</div>
+        <div v-else class="empty-state">{{ certBatch ? '本批次没有关联此项目的证书，点击「查看全部批次」核对其他批次。' : '暂无证书，可在「证书管理」导入时选择归属本项目。' }}</div>
       </div>
 
       <div class="detail-section">
@@ -241,11 +245,12 @@ const projectOrgs = computed(() => {
   return orgStore.organizations.filter(org => orgIds.includes(org.id))
 })
 
+const certBatch = computed(() => certStore.sessions.find(batch => batch.id === certStore.activeSessionId))
 const projectCertStats = computed(() => certStore.getCertStats({ projectId: project.value?.id }))
 
 // 「关联证书」各指标可点击 → 跳证书管理，并按本项目（+奖项/缺作品名）预置筛选
 const goCerts = (extra = {}) => {
-  const query = { projectId: project.value?.id || '' }
+  const query = { projectId: project.value?.id || '', sessionId: certBatch.value?.id }
   if (extra.award) query.award = extra.award
   if (extra.missingWorkName) query.missingWorkName = '1'
   router.push({ path: '/certificates', query })
@@ -609,7 +614,7 @@ const previewMaterial = (material) => {
   flex-shrink: 0;
 }
 
-.detail-actions { display: flex; gap: 12px; }
+.detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 .empty-state {
   padding: 40px 20px;
@@ -804,6 +809,9 @@ const previewMaterial = (material) => {
   border-color: var(--primary, #2563eb);
 }
 
+.cert-heading { flex-wrap: wrap; gap: 10px; }
+.cert-heading span { font-weight: 400; color: var(--text-secondary); overflow-wrap: anywhere; font-size: 14px; }
+.cert-heading a { color: var(--accent); font-size: 14px; font-weight: 600; }
 .cert-metrics { display: flex; flex-wrap: wrap; gap: 16px; }
 .cert-metric { display: flex; flex-direction: column; align-items: center; min-width: 88px; padding: 12px 16px; background: var(--bg-secondary); border: 1px solid transparent; border-radius: 8px; font: inherit; color: inherit; cursor: pointer; transition: all 0.15s; }
 .cert-metric:hover { border-color: var(--accent); background: var(--bg-hover); }

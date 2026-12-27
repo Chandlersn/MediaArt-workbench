@@ -228,8 +228,8 @@ export const useCertificateStore = defineStore('certificate', () => {
   }
 
   // 聚合统计：默认作用于当前会话；可按 award / certRound / language / packed 过滤
-  const getCertStats = (filter = {}) => {
-    let list = visibleCertificates.value
+  const getCertStats = (filter = {}, source = visibleCertificates.value) => {
+    let list = source
     if (filter.projectId) list = list.filter(c => c.projectId === filter.projectId)
     if (filter.orgId || filter.orgName) {
       list = list.filter(c =>

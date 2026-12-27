@@ -14,13 +14,17 @@
     </div>
 
     <div v-if="loading" role="status">{{ allPlayers.length ? '正在核对资料…' : '正在加载选手…' }}</div>
-    <div id="playerMissingMaterialsAlert" class="missing-materials-alert" v-else-if="missingMaterialsTotal > 0">
+    <div id="playerMissingMaterialsAlert" class="missing-materials-alert" v-else-if="!projectFilter && missingMaterialsTotal > 0">
       <div class="alert-content">
         <span class="alert-icon">⚠️</span>
         <span class="alert-text">待完善资料人员 ({{ missingMaterialsTotal }}人)</span>
       </div>
     </div>
 
+    <div v-if="projectFilter" class="project-filter">
+      <span>项目「{{ projectNames.get(projectFilter) || projectFilter }}」{{ missingStage ? ' · 仅未填赛段' : '' }}</span>
+      <RouterLink to="/players">清除筛选</RouterLink>
+    </div>
     <div class="filter-bar">
       <input
         v-model="searchKeyword"
@@ -157,6 +161,7 @@
 </template>
 
 <script setup>
+import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, shallowRef, computed, toRaw, onMounted, onBeforeUnmount, watch } from 'vue'
 import { parseCsv, newImportId } from '../utils/importCsv.js'
@@ -192,11 +197,17 @@ const importHeaders = ref([])
 const importResult = ref({ imported: 0, failed: 0, errors: [] })
 const selectedIds = ref(new Set())
 
+const route = useRoute()
+const projectFilter = computed(() => String(route.query.project || ''))
+const missingStage = computed(() => route.query.missingStage === '1' && !!projectFilter.value)
+
 const filteredAllPlayers = computed(() => {
   const keyword = searchKeyword.value.toLowerCase()
   const category = filterCategory.value
-  if (!keyword && category === 'all') return allPlayers.value
+  const project = projectFilter.value
+  if (!project && !keyword && category === 'all') return allPlayers.value
   return allPlayers.value.filter(p =>
+    (!project || String(p.projectId) === project) && (!missingStage.value || !String(p.stage || '').trim()) &&
     (category === 'all' || p.category === category) && (!keyword || p.searchName.includes(keyword))
   )
 })
@@ -259,6 +270,11 @@ const handlePageSizeChange = (newPageSize) => {
 
 onMounted(loadPlayers)
 onBeforeUnmount(() => { loadId++ })
+
+watch([projectFilter, missingStage], () => {
+  selectedIds.value.clear()
+  currentPage.value = 1
+})
 
 watch([searchKeyword, filterCategory], () => {
   currentPage.value = 1
@@ -419,6 +435,8 @@ const batchDelete = async () => {
 </script>
 
 <style scoped>
+.project-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 12px 16px; margin-bottom: 16px; background: var(--accent-light); border-radius: 10px; font-size: 14px; }
+.project-filter a { color: var(--accent); font-weight: 600; }
 .players-page {
   padding: 24px;
   max-width: 1460px;
