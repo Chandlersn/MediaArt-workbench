@@ -1,5 +1,6 @@
 """HTTP helpers shared by feature handlers. No database or routing imports."""
 import json
+import os
 from typing import Any, Dict, Optional
 
 JSON_HEADERS = {'Content-Type': 'application/json'}
@@ -33,3 +34,30 @@ def _json_body(request_context: Dict[str, Any]) -> Any:
     if isinstance(body, (dict, list)):
         return body
     return None
+
+
+class FileBody:
+    """Keep the authorized file open until its HTTP response finishes or disconnects."""
+    def __init__(self, path):
+        self.stream = open(path, 'rb')
+        try:
+            self.size = os.fstat(self.stream.fileno()).st_size
+        except OSError:
+            self.stream.close()
+            raise
+
+    def send(self, handler, status, headers):
+        with self.stream as stream:
+            handler.send_response(status)
+            for key, value in headers.items():
+                handler.send_header(key, value)
+            handler.send_header('Content-Length', str(self.size))
+            handler.end_headers()
+            remaining = self.size
+            while remaining:
+                chunk = stream.read(min(remaining, 256 * 1024))
+                if not chunk:
+                    handler.close_connection = True
+                    break
+                handler.wfile.write(chunk)
+                remaining -= len(chunk)

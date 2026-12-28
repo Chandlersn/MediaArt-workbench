@@ -6,6 +6,7 @@ from typing import Any, Dict, Optional
 
 from server.archive.taxonomy import ARCHIVE_TOP_DIRS
 from server.resources.file_names import _safe_rel
+from server.resources.catalog import library_path
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +45,7 @@ def get_archives_dir() -> str:
     return _configured_dir('archivePath', 'MediaArt_Archives')
 
 
-def _resolve_material_path(rel: str) -> Optional[str]:
+def _resolve_material_path(rel: str, *, library_only=False) -> Optional[str]:
     """相对路径 → 绝对路径（归档优先，其次素材库）。
 
     判定顺序：
@@ -52,6 +53,8 @@ def _resolve_material_path(rel: str) -> Optional[str]:
       2. 在归档目录下确实存在 → 归档
       3. 否则 → 素材库目录下（templates/… 等尚未存在的路径也走这里）
     """
+    if library_only:
+        return library_path(get_resources_dir(), rel)
     norm = _safe_rel(rel)
     if norm is None:
         return None
@@ -65,4 +68,4 @@ def _resolve_material_path(rel: str) -> Optional[str]:
     cand_arch = os.path.join(arch, *segments)
     if os.path.exists(cand_arch):
         return cand_arch
-    return os.path.join(res, *segments)
+    return library_path(res, norm)

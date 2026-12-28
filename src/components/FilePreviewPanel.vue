@@ -90,6 +90,7 @@ const props = defineProps({
   // 'player' | 'project' | 'org' | 'file'
   // file 用于归档页/素材库，按相对路径取文件
   source: { type: String, required: true },
+  library: { type: Boolean, default: false },
   ownerName: { type: String, default: '' },
   playerId: { type: String, default: '' },
   fileName: { type: String, default: '' },
@@ -180,6 +181,7 @@ const mediaUrl = computed(() => {
   const p = new URLSearchParams()
   if (props.source === 'file') {
     p.set('path', props.filePath)
+    if (props.library) p.set('scope', 'library')
   } else if (props.source === 'org') {
     p.set('orgName', props.ownerName)
     p.set('fileName', props.fileName)
@@ -205,6 +207,7 @@ const textUrl = computed(() => {
   p.set('fileName', props.fileName)
   if (props.source === 'file') {
     p.set('path', props.filePath)
+    if (props.library) p.set('scope', 'library')
   } else {
     p.set('name', props.ownerName)
     if (props.playerId) p.set('playerId', props.playerId)
@@ -220,22 +223,9 @@ const revokeObjectUrl = () => {
   }
 }
 
-// 已加载的"来源+文件"签名，避免打开面板时两个 watcher 各触发一次重复请求
-const loadedSignature = ref('')
-const currentSignature = computed(() =>
-  `${props.source}|${props.ownerName}|${props.playerId}|${props.filePath}|${props.fileName}`
-)
-
-const load = async () => {
-  revokeObjectUrl()
-  error.value = ''
-  text.value = ''
-  tableRows.value = []
-  tableSheet.value = ''
-  tableTruncated.value = false
+const load = async signal => {
+  loading.value = false
   zoomed.value = false
-  loadedSignature.value = currentSignature.value
-
   const k = kind.value
   if (k === 'unknown') return
 
@@ -243,7 +233,8 @@ const load = async () => {
   loading.value = true
   try {
     if (k === 'text' || k === 'table') {
-      const res = await get(textUrl.value)
+      const res = await get(textUrl.value, { signal })
+      if (signal.aborted) return
       if (res && res.success) {
         if (k === 'table' && Array.isArray(res.rows)) {
           tableRows.value = res.rows
@@ -256,14 +247,16 @@ const load = async () => {
         text.value = res && res.message ? res.message : '无法提取文件内容'
       }
     } else {
-      const blob = await getBlob(mediaUrl.value)
+      const blob = await getBlob(mediaUrl.value, { signal })
+      if (signal.aborted) return
       objectUrl.value = URL.createObjectURL(blob)
     }
   } catch (e) {
+    if (signal.aborted) return
     console.warn('预览加载失败:', e)
     error.value = e && e.message ? `加载失败：${e.message}` : '加载失败，请重试或下载后查看'
   } finally {
-    loading.value = false
+    if (!signal.aborted) loading.value = false
   }
 }
 
@@ -295,27 +288,22 @@ const handleKeydown = (event) => {
   if (event.key === 'Escape') close()
 }
 
-watch(
-  () => props.modelValue,
-  (visible) => {
-    if (visible) {
-      load()
-    } else {
-      revokeObjectUrl()
-      text.value = ''
-      error.value = ''
-      loadedSignature.value = ''
-    }
-  }
-)
-
-// 面板已打开时切换到另一个文件才重新加载
-watch(
-  () => currentSignature.value,
-  () => {
-    if (props.modelValue && currentSignature.value !== loadedSignature.value) load()
-  }
-)
+// One active preview. Abort pending reads and release the last blob on change, close or unmount.
+watch(() => props.modelValue ? mediaUrl.value + '|' + textUrl.value : '', (url, _, onCleanup) => {
+  if (!url) return
+  const controller = new AbortController()
+  onCleanup(() => {
+    controller.abort()
+    revokeObjectUrl()
+    text.value = ''
+    error.value = ''
+    tableRows.value = []
+    tableSheet.value = ''
+    tableTruncated.value = false
+    loading.value = false
+  })
+  load(controller.signal)
+}, { immediate: true })
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
@@ -323,7 +311,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
-  revokeObjectUrl()
 })
 </script>
 

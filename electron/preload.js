@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   resolvePath: (relativePath) => ipcRenderer.invoke('resolve-path', relativePath),
 
   printPressStatus: () => ipcRenderer.invoke('printpress-status'),
+  printPressManage: action => ipcRenderer.invoke('printpress-manage', action),
   printPressHistory: payload => ipcRenderer.invoke('printpress-history', payload),
   printPressHandoff: payload => ipcRenderer.invoke('printpress-handoff', payload),
 

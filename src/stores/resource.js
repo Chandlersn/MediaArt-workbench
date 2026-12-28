@@ -54,7 +54,9 @@ export const useResourceStore = defineStore('resource', () => {
 
   const persist = async (cats) => {
     if (!configRevision) throw new Error('资源分类尚未加载，请刷新后重试')
-    const config = { ...loadedConfig, resourceCategories: cats }
+    const reserved = (Array.isArray(loadedConfig.resourceCategories) ? loadedConfig.resourceCategories : [])
+      .filter(c => ARCHIVE_RESERVED_CATEGORY_IDS.includes(c.id))
+    const config = { ...loadedConfig, resourceCategories: [...reserved, ...cats] }
     dataService.setData('config', config, configRevision)
     const result = await dataService.save()
     configRevision = result._revisions.config
@@ -62,20 +64,30 @@ export const useResourceStore = defineStore('resource', () => {
     categories.value = cats
   }
 
-  const addCategory = async (cat) => {
-    const folder = (cat.folder || '').trim()
+  function validated(cat, currentId) {
+    const folder = (cat.folder || '').trim().replaceAll('\\', '/')
     const name = (cat.name || '').trim()
-    if (!name || !folder) return false
-    const id = folder.toLowerCase().replace(/[^a-z0-9]/g, '_')
-    if (categories.value.some(c => c.id === id || c.folder === folder)) return false
-    const next = [...categories.value, { id, name, folder, icon: cat.icon || '📁' }]
-    await persist(next)
+    const id = currentId || folder.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '_')
+    if (!name || !folder || id === 'all' || ARCHIVE_RESERVED_CATEGORY_IDS.includes(id)) return
+    if (folder.split('/').some(p => !p || p !== p.trim() || p.endsWith('.') || /[<>:"|?*]/.test(p))) return
+    if (categories.value.some(c => c.id !== currentId &&
+      (c.id === id || c.folder?.toLowerCase() === folder.toLowerCase()))) return
+    return { ...cat, id, name, folder, icon: cat.icon || '📁' }
+  }
+
+  const addCategory = async (cat) => {
+    const next = validated(cat)
+    if (!next) return false
+    await persist([...categories.value, next])
     return true
   }
 
   const updateCategory = async (id, patch) => {
-    const next = categories.value.map(c => (c.id === id ? { ...c, ...patch } : c))
-    await persist(next)
+    const current = categories.value.find(c => c.id === id)
+    const updated = current && validated({ ...current, ...patch }, id)
+    if (!updated) return false
+    await persist(categories.value.map(c => c.id === id ? updated : c))
+    return true
   }
 
   const deleteCategory = async (id) => {

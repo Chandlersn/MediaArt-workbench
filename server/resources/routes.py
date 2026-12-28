@@ -34,9 +34,10 @@ import logging
 import mimetypes
 import platform
 import subprocess
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-from server.resources.http import _json_body, _ok, _qp
+from server.resources.http import FileBody, _json_body, _ok, _qp
+from server.resources.catalog import catalog, library_path, list_library
 from server.resources.access import authenticate, authorize
 from server.resources.locations import get_archives_dir, get_resources_dir, _resolve_material_path
 from server.resources.operations import OPERATIONS, dispatch_operation
@@ -268,54 +269,15 @@ class ResourcesRouter:
     # ---------- 文件管理 ----------
 
     def list_files(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """列出素材库文件。
+        def config():
+            return data_store.load_all_data(sections={'config'}).get('config') or {}
 
-        ``folder`` 为空 → 递归收集全部文件（资源中心要按类型筛选，需看到分类子目录）；
-        指定目录 → 只列该目录的直接子项（含子目录，便于逐层浏览）。
-        """
-        folder = _qp(request_context, 'folder', '')
-        norm = _safe_rel(folder)
-        if norm is None:
-            return _ok({'success': False, 'message': '非法路径'}, 400)
-
-        root = get_resources_dir()
-        base = os.path.join(root, *norm.split('/')) if norm else root
-        files: List[Dict[str, Any]] = []
-
-        if os.path.isdir(base):
-            if norm:
-                for name in sorted(os.listdir(base)):
-                    fp = os.path.join(base, name)
-                    try:
-                        st = os.stat(fp)
-                    except OSError:
-                        continue
-                    files.append({
-                        'name': name,
-                        'path': f"{norm}/{name}",
-                        'size': st.st_size if os.path.isfile(fp) else 0,
-                        'modifiedTime': int(st.st_mtime * 1000),
-                        'type': 'file' if os.path.isfile(fp) else 'folder',
-                    })
-            else:
-                for dirpath, dirnames, filenames in os.walk(base):
-                    dirnames.sort()
-                    for name in sorted(filenames):
-                        fp = os.path.join(dirpath, name)
-                        try:
-                            st = os.stat(fp)
-                        except OSError:
-                            continue
-                        rel = os.path.relpath(fp, root).replace('\\', '/')
-                        files.append({
-                            'name': name,
-                            'path': rel,
-                            'size': st.st_size,
-                            'modifiedTime': int(st.st_mtime * 1000),
-                            'type': 'file',
-                        })
-
-        return _ok({'success': True, 'files': files})
+        try:
+            return _ok(list_library(get_resources_dir(), request_context, config))
+        except ValueError as exc:
+            return _ok({'success': False, 'message': str(exc)}, 400)
+        except OSError:
+            return _ok({'success': False, 'message': '无法读取素材库，请检查目录权限或磁盘连接'}, 503)
 
     def upload(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """文件上传，按表单字段分流到素材库 / 归档 / 资料目录。
@@ -342,6 +304,7 @@ class ResourcesRouter:
         material_type = (fields.get('materialType') or '').strip()
 
         dest_dir: Optional[str] = None
+        library_root = None
         entity_material = False
         material_stage = ''
         final_name = _sanitize_filename(raw_filename)
@@ -349,6 +312,8 @@ class ResourcesRouter:
         for kind, field in (('project', 'projectName'),
                             ('player', 'playerName'),
                             ('org', 'orgName')):
+            if fields.get('scope') == 'library':
+                break
             entity = fields.get(field)
             if not entity:
                 continue
@@ -377,13 +342,16 @@ class ResourcesRouter:
 
         if dest_dir is None:
             # 素材库 / 归档 / 模板：按 targetPath 落位
-            target = _safe_rel(fields.get('targetPath', ''))
+            target = fields.get('targetPath', '')
+            if fields.get('scope') != 'library':
+                target = _safe_rel(target)
             if target is None:
                 return _ok({'success': False, 'message': '非法目标路径'}, 400)
-            if target.split('/', 1)[0] in ARCHIVE_TOP_DIRS:
+            if fields.get('scope') != 'library' and target.split('/', 1)[0] in ARCHIVE_TOP_DIRS:
                 dest_dir = _safe_under(get_archives_dir(), *target.split('/'))
             else:
-                dest_dir = _safe_under(get_resources_dir(), *target.split('/'))
+                library_root = get_resources_dir()
+                dest_dir = library_path(library_root, target) if target else library_root
             final_name = _compose_filename(raw_filename, title=title)
 
         if not dest_dir:
@@ -396,8 +364,12 @@ class ResourcesRouter:
             else:
                 os.makedirs(dest_dir, exist_ok=True)
                 file_path = os.path.join(dest_dir, final_name)
+                if library_root and not library_path(library_root, os.path.relpath(file_path, library_root)):
+                    return _ok({'success': False, 'message': '无法写入此素材路径'}, 400)
                 with open(file_path, 'wb') as f:
                     f.write(file_data)
+                if library_root:
+                    catalog.invalidate()
         except Exception as e:
             logger.error(f"写入上传文件失败: {e}", exc_info=True)
             return _ok({'success': False, 'message': f'保存文件失败: {e}'}, 500)
@@ -408,12 +380,11 @@ class ResourcesRouter:
     def get_file(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """下载 / 预览文件，返回二进制。"""
         rel = _qp(request_context, 'path', '')
-        target = _resolve_material_path(rel)
+        target = _resolve_material_path(rel, library_only=_qp(request_context, 'scope') == 'library')
         if not target or not os.path.isfile(target):
             return _ok({'success': False, 'message': '文件不存在'}, 404)
         try:
-            with open(target, 'rb') as f:
-                data = f.read()
+            data = FileBody(target)
         except Exception as e:
             return _ok({'success': False, 'message': f'读取文件失败: {e}'}, 500)
 
@@ -431,11 +402,12 @@ class ResourcesRouter:
     def delete_file(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """删除文件（进回收站，可恢复）。"""
         rel = _qp(request_context, 'path', '')
-        target = _resolve_material_path(rel)
-        if not target or not os.path.exists(target):
+        target = _resolve_material_path(rel, library_only=_qp(request_context, 'scope') == 'library')
+        if not rel or not target or not os.path.isfile(target):
             return _ok({'success': False, 'message': '文件不存在'}, 404)
         try:
             if send_to_trash(target):
+                catalog.invalidate()
                 return _ok({'success': True, 'message': 'File deleted'})
             return _ok({'success': False, 'message': '删除失败'}, 500)
         except Exception as e:
@@ -446,10 +418,11 @@ class ResourcesRouter:
         """用系统默认程序打开素材文件。"""
         payload = _json_body(request_context)
         rel = (payload or {}).get('path', '') if isinstance(payload, dict) else ''
-        target = _resolve_material_path(rel)
+        target = _resolve_material_path(rel, library_only=_qp(request_context, 'scope') == 'library')
         if not target or not os.path.exists(target):
             return _ok({'success': False, 'message': '文件不存在'}, 404)
-        _open_in_os(target)
+        if not _open_in_os(target):
+            return _ok({'success': False, 'message': '无法打开文件，请检查默认应用'}, 500)
         return _ok({'success': True, 'message': f'Opened: {rel}'})
 
     def open_folder(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
@@ -460,8 +433,11 @@ class ResourcesRouter:
         if norm is None:
             return _ok({'success': False, 'message': '非法路径'}, 400)
         root = get_resources_dir()
-        target = os.path.join(root, *norm.split('/')) if norm else root
+        target = library_path(root, norm) if norm else root
+        if not target:
+            return _ok({'success': False, 'message': '非法路径'}, 400)
         if not os.path.isdir(target):
             os.makedirs(target, exist_ok=True)
-        _open_in_os(target)
+        if not _open_in_os(target):
+            return _ok({'success': False, 'message': '无法打开本地文件夹'}, 500)
         return _ok({'success': True, 'message': '已打开本地文件夹', 'path': target})

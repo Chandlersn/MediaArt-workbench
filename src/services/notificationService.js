@@ -31,8 +31,8 @@ export const notificationService = {
   /**
    * 获取未读通知数量
    */
-  async getUnreadCount() {
-    const response = await get(`${BASE_URL}/unread-count`)
+  async getUnreadCount(signal) {
+    const response = await get(`${BASE_URL}/unread-count`, { signal })
     return response.count || 0
   },
 

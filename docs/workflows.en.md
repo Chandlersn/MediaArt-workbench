@@ -80,6 +80,12 @@ In 证书管理, click 导入台账 or drop an Excel workbook (.xlsx or .xls) on
 
 ### PrintPress handoff
 
+**Check the local installation first.** On Windows, select 批印坊 next to the date on Home. 已检测 means that Workbench found the executable, package metadata and CLI. Verify its origin before use. Automatic discovery checks the last known location, desktop and Start menu shortcuts, common installation folders and the Windows registry. Select 重新检测 to check system locations first after installing or moving PrintPress.
+
+- For a custom installation, use 选择程序 to select a trusted `批印坊.exe`. The choice is local to the Windows user. If a pinned path breaks, choose the new executable or select 恢复自动检测 to resume discovery.
+- Select 测试连接 and confirm the path to read the CLI environment and an empty list in a temporary directory. The test cleans up on exit. Check the real database, template match and printed output separately.
+- Select 停用联动 to stop detection and handoff across restarts. Built-in printing and Excel export stay available. Use 恢复自动检测 or 选择程序 to enable the integration again.
+
 ![Review the batch, withdrawn participants, missing work titles and eight fields before transfer](images/printpress.png)
 
 1. Select 核对批印坊名单 after issuing certificates or choose a batch under 证书管理 and select 交给批印坊. With no rows checked, the default includes all pages of the filtered list. If any checked entries fall outside the filter, the app defaults to the filtered list. Choose 已勾选 to include those checked entries instead.

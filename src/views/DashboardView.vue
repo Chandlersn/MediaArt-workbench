@@ -3,7 +3,7 @@
     <header class="desk-banner">
       <DashboardArt />
       <div class="desk-intro">
-        <div class="desk-day"><WorkspaceIcon name="calendar" :size="16" />{{ today }}</div>
+        <div class="desk-day"><WorkspaceIcon name="calendar" :size="16" />{{ today }} <LocalApps /></div>
         <h2>{{ authenticated ? '工作概览' : '媒体艺术智能工作台' }}</h2>
         <div class="desk-actions" v-if="authenticated">
           <RouterLink v-for="item in actions" :key="item.path" :to="item.path === '/players/new' && activeProject ? { path: item.path, query: { project: activeProject } } : item.path"
@@ -54,6 +54,7 @@
 
 <script setup>
 import { ref, onMounted, inject } from 'vue'
+import LocalApps from '../components/LocalApps.vue'
 import ProjectDesk from '../components/ProjectDesk.vue'
 import DailyDesk from '../components/DailyDesk.vue'
 import DashboardArt from '../components/DashboardArt.vue'
@@ -104,7 +105,7 @@ onMounted(loadDashboardData)
 [data-theme="dark"] .desk-banner { background:linear-gradient(118deg,#1a2a4a,#243769 75%,#283967); border-color:#304671; }
 .desk-intro { position:relative; }
 .desk-day,.desk-actions,.recent-section header,.desk-project,.recent-section header a { display:flex; align-items:center; gap:10px; }
-.desk-day { font-weight:500; font-size:13px; color:var(--text-secondary); gap:7px; }
+.desk-day { flex-wrap:wrap; font-weight:500; font-size:13px; color:var(--text-secondary); gap:7px; }
 .desk-intro h2 { font-size:28px; line-height:1.35; margin:6px 0 16px; letter-spacing:.01em; }
 .desk-actions { flex-wrap:wrap; }
 .desk-actions a { height:37px; padding:0 15px; font-weight:500; gap:7px; }

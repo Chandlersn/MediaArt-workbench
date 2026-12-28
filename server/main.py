@@ -37,6 +37,8 @@ from server.config import (
     HOST, PORT, BASE_DIR, STATIC_DIR, FRONTEND_BUILT, BUSINESS_PATH_PREFIXES,
 )
 from server.api.router import APIRouter
+from server.resources.http import FileBody
+from server.resources.catalog import catalog
 
 class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     """Custom HTTP request handler for the workbench application."""
@@ -172,6 +174,14 @@ class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             headers = response.get('headers', {'Content-Type': 'application/json'})
             body = response.get('body', {})
 
+            if isinstance(body, FileBody):
+                try:
+                    body.send(self, status_code, headers)
+                except OSError:
+                    # A closed preview can interrupt the stream after headers were sent.
+                    self.close_connection = True
+                return
+
             # Convert body to JSON if it's a dict or list
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode('utf-8')
@@ -252,6 +262,10 @@ def main():
         class ThreadingWorkbenchServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
             daemon_threads = True
             allow_reuse_address = True
+
+            def service_actions(self):
+                super().service_actions()
+                catalog.expire()
 
         with ThreadingWorkbenchServer((HOST, PORT), WorkbenchHTTPRequestHandler) as httpd:
             logger.info(f"Server running at http://{HOST}:{PORT}")

@@ -24,9 +24,9 @@ def resource_api(tmp_path, monkeypatch):
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'extract_user_from_request', lambda rc: rc.get('fixture_user'))
 
-    def request(route, payload=None, role='admin', method='POST', headers=None, body=None):
+    def request(route, payload=None, role='admin', method='POST', headers=None, body=None, query=None):
         return module.ResourcesRouter().handle_request({
-            'path': route, 'method': method, 'headers': headers or {},
+            'path': route, 'method': method, 'headers': headers or {}, 'query_params': query or {},
             'body': body if body is not None else json.dumps(payload or {}).encode(),
             'fixture_user': {'user_id': 'fixture', 'role': role},
         })
@@ -229,3 +229,150 @@ def test_multiple_backups_have_unique_names_and_parseable_dates(resource_api):
     assert (root / '2024-01-02_00-00').is_dir()
     for name in (first, second):
         assert (root / name / 'workbench_data.json').is_file()
+
+
+def test_library_reuses_index_filters_categories_and_refreshes(resource_api, monkeypatch):
+    from server.resources import catalog
+    request, store, _, base = resource_api
+    root = base / 'resources'
+    (root / 'images' / '会场').mkdir(parents=True)
+    for i in range(25):
+        (root / 'images' / '会场' / f'{i:02d}.pdf').write_bytes(b'x' * i)
+    (root / '封面.PNG').write_bytes(b'png')
+    (root / '其他.txt').write_bytes(b'abc')
+    scans = []
+    scan = catalog.scan
+
+    def counted(*args):
+        scans.append(args)
+        return scan(*args)
+
+    monkeypatch.setattr(catalog, 'scan', counted)
+
+    def listing(**query):
+        response = request('/api/list-files', method='GET', query={'pageSize': '10', 'sort': 'name', **query})
+        assert response['status'] == 200
+        return response['body']
+
+    first = listing()
+    assert first['fileCount'] == 27 and first['totalBytes'] == sum(range(25)) + 6
+    assert len(first['files']) == 10 and first['files'][0]['name'] == '00.pdf'
+    assert first['counts'] == {'image': 26, 'document': 1}
+    assert listing(category='image', page='2')['files'][0]['name'] == '10.pdf'
+    assert listing(category='image', q='会场', sort='size')['files'][0]['size'] == 24
+    assert listing(category='document', q='PDF')['total'] == 0
+    last = listing(q='会场', page='1000')
+    assert last['page'] == 3 and len(last['files']) == 5
+    assert len(scans) == 1
+    (root / '新增.mp3').write_bytes(b'')
+    assert listing()['total'] == 27
+    assert listing(refresh='1')['total'] == 28
+    assert len(scans) == 2
+    assert store.save_all_data({'config': {'resourceCategories': [
+        {'id': 'live', 'folder': 'images/会场'}, {'id': 'audio', 'folder': 'audio'}]}})
+    assert listing(category='live')['counts'] == {'live': 25, 'audio': 1}
+    assert len(scans) == 3
+    assert len(request('/api/resources', method='GET')['body']['files']) == 28
+    child = request('/api/list-files', method='GET', query={'folder': 'images'})['body']['files']
+    assert child[0]['type'] == 'folder' and child[0]['name'] == '会场'
+
+
+def test_library_upload_delete_and_same_name_archive_are_separate(resource_api, monkeypatch):
+    request, _, routes, base = resource_api
+    query = {'scope': 'library', 'path': 'images/photo.png'}
+    archive = base / 'MediaArt_Archives' / query['path']
+    archive.parent.mkdir(parents=True)
+    archive.write_bytes(b'keep')
+
+    def count():
+        return request('/api/list-files', method='GET', query={'page': '1'})['body']['total']
+
+    assert count() == 0
+    data = (b'--demo\r\nContent-Disposition: form-data; name="scope"\r\n\r\nlibrary\r\n'
+            b'--demo\r\nContent-Disposition: form-data; name="targetPath"\r\n\r\nimages\r\n'
+            b'--demo\r\nContent-Disposition: form-data; name="file"; filename="photo.png"\r\n'
+            b'Content-Type: image/png\r\n\r\nlibrary-content\r\n--demo--\r\n')
+    res = request('/api/upload', body=data, headers={'Content-Type': 'multipart/form-data; boundary=demo'})
+    assert res['status'] == 200 and count() == 1
+    expected = base / 'resources' / query['path']
+    stream = request('/api/get-file', method='GET', query=query)['body'].stream
+    with stream:
+        assert stream.read() == b'library-content'
+    opened = []
+    monkeypatch.setattr(routes, '_open_in_os', lambda target: opened.append(Path(target)) or True)
+    assert request('/api/open-resource', query, query=query)['status'] == 200
+    assert opened == [expected]
+    monkeypatch.setattr(routes, 'send_to_trash', lambda target: Path(target).rename(base / 'recycled'))
+    assert request('/api/delete-file', method='DELETE', query=query)['status'] == 200
+    assert count() == 0 and archive.read_bytes() == b'keep'
+    assert request('/api/delete-file', method='DELETE', query=query)['status'] == 404
+    assert request('/api/delete-file', method='DELETE')['status'] == 404
+
+
+@pytest.mark.parametrize('query', [{'page': '0'}, {'pageSize': '101'}, {'page': 'NaN'},
+                                   {'folder': '../escape'}, {'folder': 'images', 'page': '2'},
+                                   {'page': '1', 'category': 'bogus'}, {'page': '2', 'sort': 'raw'}])
+def test_invalid_library_arguments(resource_api, query):
+    request, _, _, _ = resource_api
+    assert request('/api/list-files', method='GET', query=query)['status'] == 400
+
+
+def test_library_bounds_index_and_rejects_reparse_points(tmp_path, monkeypatch):
+    from server.resources import catalog
+    from types import SimpleNamespace
+    import stat
+    flags = SimpleNamespace(st_mode=stat.S_IFDIR, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    assert catalog._link(flags)
+    actual = catalog.os.lstat
+    with monkeypatch.context() as patch:
+        patch.setattr(catalog.os, 'lstat', lambda path: flags if str(path).endswith('link') else actual(path))
+        assert catalog.library_path(tmp_path, 'link/a') is None
+    for rel in ('', '../x', 'C:/x', 'folder/..', '//server/path', 'file:stream', 'a/../b'):
+        assert catalog.library_path(tmp_path, rel) is None
+    small = catalog.ResourceCatalog(limit=1)
+    (tmp_path / 'one').write_text('1')
+    assert small.page(tmp_path, (), {})['total'] == 1 and small.snapshot
+    (tmp_path / 'two').write_text('2')
+    small.page(tmp_path, (), {'query_params': {'refresh': '1'}})
+    assert small.snapshot is None
+    short = catalog.ResourceCatalog(ttl=0)
+    short.page(tmp_path, (), {})
+    with short.lock:
+        short.expire()
+        assert short.snapshot is not None
+    short.expire()
+    assert short.snapshot is None
+
+
+def test_resource_download_stream_is_bounded_and_always_closed(tmp_path):
+    from server.resources.http import FileBody
+
+    class Handler:
+        def __init__(self, fail=False):
+            self.fail = fail
+            self.wfile = self
+            self.sizes = []
+
+        def send_response(self, code):
+            assert code == 200
+
+        def send_header(self, name, value):
+            assert (name, value) == ('Content-Length', str(1024 * 1024 + 1))
+
+        def end_headers(self):
+            pass
+
+        def write(self, chunk):
+            self.sizes.append(len(chunk))
+            if self.fail:
+                raise BrokenPipeError()
+
+    target = tmp_path / 'movie.mp4'
+    target.write_bytes(b'0' * (1024 * 1024 + 1))
+    normal, interrupted = FileBody(target), FileBody(target)
+    handler = Handler()
+    normal.send(handler, 200, {})
+    assert handler.sizes == [256 * 1024] * 4 + [1] and normal.stream.closed
+    with pytest.raises(BrokenPipeError):
+        interrupted.send(Handler(True), 200, {})
+    assert interrupted.stream.closed

@@ -8,30 +8,6 @@ const { promisify } = require('node:util')
 const runFile = promisify(execFile)
 const { columns, idOk, sameRows, reviewTemplates, summarizeJobs } = require('./printpress-review.cjs')
 
-function locate(app, shell) {
-  if (process.platform !== 'win32') return null
-  const candidates = []
-  try {
-    const shortcut = shell.readShortcutLink(path.join(app.getPath('desktop'), '批印坊.lnk'))
-    candidates.push(shortcut.target)
-  } catch { /* A desktop shortcut is optional. */ }
-  if (process.env.LOCALAPPDATA) {
-    candidates.push(path.join(process.env.LOCALAPPDATA, 'Programs', 'printpress', '批印坊.exe'))
-  }
-  for (const file of candidates) {
-    try {
-      if (!/^[a-z]:[\\/]/i.test(file)) continue
-      const exe = fs.realpathSync(file)
-      if (!/^[a-z]:[\\/]/i.test(exe) || path.basename(exe) !== '批印坊.exe') continue
-      const archive = path.join(path.dirname(exe), 'resources', 'app.asar')
-      const pkg = JSON.parse(fs.readFileSync(path.join(archive, 'package.json'), 'utf8'))
-      const cli = path.join(archive, 'bin', 'pp.cjs')
-      if (pkg.name === 'printpress' && fs.statSync(cli).isFile()) return { exe, cli, version: pkg.version }
-    } catch { /* An older installation can still use the spreadsheet. */ }
-  }
-  return null
-}
-
 function validPayload(data) {
   if (!data || typeof data.sessionId !== 'string' || !data.sessionId.trim() || data.sessionId.length > 500 ||
       typeof data.title !== 'string' || data.title.length > 500 || !Array.isArray(data.rows) || !data.rows.length || data.rows.length > 10000) return false
@@ -48,7 +24,7 @@ function validPayload(data) {
   return true
 }
 
-function cliRunner(tool) {
+function cliRunner(tool, probe = false) {
   const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
   delete env.NODE_OPTIONS
   delete env.NODE_PATH
@@ -58,8 +34,8 @@ function cliRunner(tool) {
     let result
     try {
       result = await runFile(tool.exe, [tool.cli, ...args], {
-        cwd: path.dirname(tool.exe), windowsHide: true, shell: false, timeout: 60000,
-        maxBuffer: 48 * 1024 * 1024, encoding: 'utf8', env
+        cwd: path.dirname(tool.exe), windowsHide: true, shell: false, timeout: probe ? 8000 : 60000,
+        maxBuffer: probe ? 65536 : 48 * 1024 * 1024, encoding: 'utf8', env
       })
     } catch (e) {
       if (e.code === 4) throw new Error('BUSY')
@@ -165,13 +141,58 @@ async function transfer(data, run) {
 }
 
 let pending = false
-async function handoff({ app, shell, dialog, parent }, data, readOnly = false) {
+async function testConnection(tool, run = cliRunner(tool, true)) {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'mediaart-press-test-'))
+  try {
+    const info = await run(['env', '--data-dir', dir])
+    if (typeof info?.dataDir !== 'string' || path.relative(dir, info.dataDir)) return false
+    return Array.isArray(await run(['dataset', 'list', '--data-dir', dir]))
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 2 })
+  }
+}
+
+async function manage({ discovery, dialog, parent }, action) {
+  if (pending) return { error: 'busy' }
+  pending = true
+  try {
+    let result = {}
+    if (action === 'choose') {
+      const pick = await dialog.showOpenDialog(parent, {
+        title: '选择已安装的批印坊.exe', properties: ['openFile'],
+        filters: [{ name: '批印坊', extensions: ['exe'] }]
+      })
+      if (pick.canceled || parent.isDestroyed()) return { cancelled: true }
+      result = await discovery.change('manual', pick.filePaths[0])
+    } else if (action === 'test') {
+      const tool = await discovery.resolve({ fresh: true })
+      if (tool.available) {
+        const { response } = await dialog.showMessageBox(parent, {
+          type: 'question', buttons: ['测试连接', '取消'], defaultId: 1, cancelId: 1, noLink: true,
+          message: '确认此程序来自可信的批印坊安装？',
+          detail: tool.exe + '\n\n将运行本机命令行，在临时目录读取测试环境和空名单。不会发送证书或调用打印机。'
+        })
+        if (response !== 0 || parent.isDestroyed()) return { cancelled: true }
+        result.tested = await testConnection(tool).catch(() => false)
+      }
+    } else if (action === 'rescan') {
+      return { status: await discovery.status({ rescan: true }) }
+    } else if (action === 'auto' || action === 'disabled') {
+      result = await discovery.change(action)
+    } else return { error: 'invalid' }
+    return { ...result, status: await discovery.status() }
+  } finally {
+    pending = false
+  }
+}
+
+async function handoff({ discovery, shell, dialog, parent }, data, readOnly = false) {
   if (pending) return { state: 'pending' }
-  const tool = locate(app, shell)
-  if (!tool) return { state: 'unavailable' }
   if (!validPayload(data)) return { state: 'invalid' }
   pending = true
   try {
+    const tool = await discovery.resolve({ fresh: true })
+    if (!tool.available || parent.isDestroyed()) return { state: 'unavailable' }
     const { response } = await dialog.showMessageBox(parent, readOnly ? {
       type: 'question', buttons: ['只读核对', '取消'], defaultId: 0, cancelId: 1, noLink: true,
       message: '核对批印坊中这 ' + data.rows.length + ' 份证书的任务记录？',
@@ -193,4 +214,4 @@ async function handoff({ app, shell, dialog, parent }, data, readOnly = false) {
   }
 }
 
-module.exports = { locate, handoff, transfer, history, cliRunner, columns, validPayload }
+module.exports = { manage, testConnection, handoff, transfer, history, cliRunner, columns, validPayload }

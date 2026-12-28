@@ -52,4 +52,5 @@
 @media(max-width:1140px) { .desk-art { height:82%; } }
 @media(max-width:1020px) { .desk-art { height:63%; } }
 @media(max-width:770px) { .desk-art { width:145px; height:auto; top:0; } }
+@media(max-width:500px) { .desk-art { display:none; } }
 </style>

@@ -5,7 +5,7 @@ info:
     工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
     登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
     角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
-  version: 2.13.0
+  version: 2.14.0
 
 servers:
   - url: http://localhost:8080
@@ -809,8 +809,30 @@ paths:
       tags:
         - 文件管理
       summary: 列出文件
-      description: 列出资源目录中的文件
+      description: 不传分页参数时返回完整列表，指定 folder 时仅返回直接子项。传 page 或 pageSize 可分页查询全库，不能同时指定子目录。
       parameters:
+        - name: page
+          in: query
+          schema: {type: integer, minimum: 1, default: 1}
+          description: 页码超出末页时返回最后一页
+        - name: pageSize
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+        - name: category
+          in: query
+          description: 分类 ID，优先按目录归类，未归类的文件按扩展名匹配
+          schema: {type: string, default: all}
+        - name: q
+          in: query
+          description: 匹配相对路径和文件名，忽略大小写
+          schema: {type: string, maxLength: 256}
+        - name: sort
+          in: query
+          schema: {type: string, enum: [date-desc, date-asc, name, size], default: date-desc}
+        - name: refresh
+          in: query
+          description: 传 1 强制重建目录索引
+          schema: {type: string, enum: ['0', '1']}
         - name: folder
           in: query
           description: 文件夹路径
@@ -826,6 +848,14 @@ paths:
               schema:
                 type: object
                 properties:
+                  success: {type: boolean}
+                  page: {type: integer}
+                  pageSize: {type: integer}
+                  total: {type: integer, description: 筛选后文件数}
+                  counts: {type: object, additionalProperties: {type: integer}, description: 全库各分类文件数}
+                  fileCount: {type: integer, description: 全库文件数}
+                  totalBytes: {type: integer, description: 全库文件字节数}
+                  skipped: {type: integer, description: 跳过的链接或不可读项数}
                   files:
                     type: array
                     items:
@@ -842,7 +872,7 @@ paths:
                           example: 1024
                         modifiedTime:
                           type: number
-                          example: 1709727600
+                          example: 1709727600000
                         type:
                           type: string
                           example: "file"
@@ -882,6 +912,58 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
+  /api/get-file:
+    get:
+      tags: [文件管理]
+      summary: 获取素材或归档文件
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: scope
+          in: query
+          description: 使用 library 限定在素材库，省略时兼容旧版归档优先规则
+          schema: {type: string, enum: [library]}
+        - name: path
+          in: query
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: 通过鉴权后分块读取，按文件实际类型返回二进制内容
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '404':
+          description: 文件不存在或路径无效
+
+  /api/open-resource:
+    post:
+      tags: [文件管理]
+      summary: 用本机默认程序打开素材
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: scope
+          in: query
+          description: 使用 library 限定在素材库，省略时兼容旧版归档优先规则
+          schema: {type: string, enum: [library]}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: {type: string, example: images/sample.jpg}
+      responses:
+        '200':
+          description: 已提交本机打开请求
+        '404':
+          description: 文件不存在或路径无效
+        '500':
+          description: 无法启动本机应用
+
   /api/upload:
     post:
       tags:
@@ -901,7 +983,11 @@ paths:
                   type: string
                   format: binary
                   description: 要上传的文件
-                folder:
+                scope:
+                  type: string
+                  enum: [library]
+                  description: 对普通资源上传指定素材库目录
+                targetPath:
                   type: string
                   description: 目标文件夹
                   example: "images"
@@ -921,17 +1007,21 @@ paths:
                     example: "File uploaded successfully"
                   path:
                     type: string
-                    example: "images/uploaded_file.jpg"
+                    example: "uploaded_file.jpg"
 
   /api/delete-file:
     delete:
       tags:
         - 文件管理
       summary: 删除文件
-      description: 删除指定文件（需要 resources:delete 权限）
+      description: 将指定文件移入回收站（需要 resources:delete 权限）
       security:
         - BearerAuth: []
       parameters:
+        - name: scope
+          in: query
+          description: 使用 library 限定在素材库，省略时兼容旧版归档优先规则
+          schema: {type: string, enum: [library]}
         - name: path
           in: query
           description: 文件路径

@@ -383,7 +383,7 @@ app.on('will-quit', () => {
     stopPythonServer();
 });
 
-// Only the workbench's own top-level page can hand off data. Do not expose a general CLI or paths.
+// Only the workbench's own top-level page can hand off data. Never accept an executable path or command from a page.
 function isWorkbenchPage(event) {
     if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
         !event.senderFrame || event.senderFrame !== mainWindow.webContents.mainFrame) return false;
@@ -405,20 +405,29 @@ ipcMain.handle('external-configuration', async (event, client) => {
     } catch { return ''; }
 });
 
+let printPressDiscovery;
+function getDiscovery() {
+    return printPressDiscovery ??= require('./printpress-discovery.cjs').createDiscovery({ app, shell });
+}
+
 ipcMain.handle('printpress-status', event => {
     if (!isWorkbenchPage(event)) return { available: false };
-    const tool = require('./printpress.cjs').locate(app, shell);
-    return { available: !!tool, version: tool?.version || '' };
+    return getDiscovery().status();
+});
+
+ipcMain.handle('printpress-manage', (event, action) => {
+    if (!isWorkbenchPage(event)) return { error: 'denied' };
+    return require('./printpress.cjs').manage({ discovery: getDiscovery(), dialog, parent: mainWindow }, action);
 });
 
 ipcMain.handle('printpress-history', (event, data) => {
     if (!isWorkbenchPage(event)) return { state: 'unavailable' };
-    return require('./printpress.cjs').handoff({ app, shell, dialog, parent: mainWindow }, data, true);
+    return require('./printpress.cjs').handoff({ discovery: getDiscovery(), shell, dialog, parent: mainWindow }, data, true);
 });
 
 ipcMain.handle('printpress-handoff', (event, data) => {
     if (!isWorkbenchPage(event)) return { state: 'unavailable' };
-    return require('./printpress.cjs').handoff({ app, shell, dialog, parent: mainWindow }, data);
+    return require('./printpress.cjs').handoff({ discovery: getDiscovery(), shell, dialog, parent: mainWindow }, data);
 });
 
 // IPC通信：打开文件夹选择对话框

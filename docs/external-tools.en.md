@@ -54,6 +54,8 @@ For a quick check, request tasks alone. Only the separate material check scans f
 
 ### Prepare for PrintPress
 
+Select 批印坊 next to the date on Home to check or choose the local installation. The assistant opens the same review screen as certificate management. It cannot change the executable, test the connection or re-enable a disabled integration. Export the spreadsheet from the review screen if PrintPress is unavailable.
+
 `mediaart_printpress_review(project, stage?, award?)`
 
 > Check gold certificates for the preliminary round of Winter Showcase. Confirm the batch, eligible count and missing fields. If a project, batch or award is ambiguous, ask me to choose. Keep every filter. If eligible, open the PrintPress review in Workbench and stop. I will confirm the transfer, check a proof and print.

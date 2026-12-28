@@ -37,7 +37,7 @@ import { cancelSessionDialogs } from './composables/useConfirmDialog.js'
 import { STORAGE_KEYS, getAuthSession } from './utils/auth-constants.js'
 import { clearSessionStores } from './stores/session.js'
 import { clearData } from './services/dataService.js'
-import { ref, onMounted, onUnmounted, computed, provide } from 'vue'
+import { ref, onMounted, onUnmounted, computed, provide, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import ExternalTools from './components/ExternalTools.vue'
 import LoginModal from './components/LoginModal.vue'
@@ -69,6 +69,7 @@ const resetSession = () => {
   sessionId.value++
   showNotifications.value = false
   notificationCount.value = 0
+  lastNotificationFetch = 0
 }
 
 const router = useRouter()
@@ -124,26 +125,19 @@ const handleNotificationNavigate = (path) => {
   }
 }
 
-let _lastNotificationFetch = 0
-const NOTIFICATION_DEBOUNCE_MS = 10000
-
-const loadUnreadCount = async (force = false) => {
-  if (!loggedIn.value || isPublicRoute.value || document.hidden) return
-  const now = Date.now()
-  if (!force && now - _lastNotificationFetch < NOTIFICATION_DEBOUNCE_MS) return
-
+let lastNotificationFetch = 0
+const loadUnreadCount = async (signal) => {
   const request = ++unreadRequest
+  const session = sessionId.value
   try {
-    const session = sessionId.value
-    const count = await notificationService.getUnreadCount()
-    if (session !== sessionId.value) return
-    if (request !== unreadRequest || !loggedIn.value) return
-    _lastNotificationFetch = now
+    const count = await notificationService.getUnreadCount(signal)
+    if (signal.aborted || session !== sessionId.value || request !== unreadRequest || !loggedIn.value) return
+    lastNotificationFetch = Date.now()
     if (count === notificationCount.value) return
     notificationCount.value = count
     if (showNotifications.value) notificationPanelRef.value?.refresh()
   } catch (e) {
-    console.error('加载未读通知数失败:', e)
+    if (!signal.aborted) console.error('加载未读通知数失败:', e)
   }
 }
 
@@ -151,7 +145,6 @@ const handleLoginSuccess = (user) => {
   resetSession()
   currentUsername.value = user?.username || '未知用户'
   loggedIn.value = true
-  loadUnreadCount(true)
   success('登录成功')
 }
 
@@ -195,32 +188,37 @@ const handleLogout = () => {
   }
 }
 
-// 定时器与可见性处理放在模块作用域。
-let dateInterval = null
-let notificationInterval = null
-
+// Visibility and account changes own both timers and the single in-flight read.
+let midnightTimer, unreadTimer, pollController
 function stopTimers() {
-  if (dateInterval) clearInterval(dateInterval)
-  if (notificationInterval) clearInterval(notificationInterval)
-  dateInterval = null
-  notificationInterval = null
+  clearTimeout(midnightTimer)
+  clearTimeout(unreadTimer)
+  pollController?.abort()
 }
 
-function startTimers() {
+function scheduleDate() {
+  updateCurrentDate()
+  const midnight = new Date()
+  midnight.setHours(24, 0, 0, 0)
+  midnightTimer = setTimeout(scheduleDate, Math.max(1, midnight.getTime() - Date.now()))
+}
+
+function syncBackground() {
   stopTimers()
-  dateInterval = setInterval(updateCurrentDate, 60000)
-  notificationInterval = setInterval(loadUnreadCount, 30000)
-}
-
-function handleVisibilityChange() {
-  if (document.hidden) {
-    stopTimers()
-  } else {
-    updateCurrentDate()
-    loadUnreadCount()
-    startTimers()
+  if (document.hidden || isPublicRoute.value) return
+  scheduleDate()
+  if (!loggedIn.value) return
+  pollController = new AbortController()
+  const { signal } = pollController
+  const poll = async () => {
+    await loadUnreadCount(signal)
+    if (!signal.aborted) unreadTimer = setTimeout(poll, 30000)
   }
+  const wait = 10000 - (Date.now() - lastNotificationFetch)
+  if (wait > 0) unreadTimer = setTimeout(poll, wait)
+  else poll()
 }
+watch([loggedIn, isPublicRoute, sessionId], syncBackground)
 
 // 其他标签页切换账号时清除旧会话，正常刷新同一用户的令牌无需重新挂载页面。
 const handleStorage = event => {
@@ -230,7 +228,6 @@ const handleStorage = event => {
   updateUserInfo()
   showLogin.value = false
   if (route.meta.requiresAuth) router.push('/')
-  loadUnreadCount(true)
 }
 
 const handleAuthRequired = () => {
@@ -240,13 +237,10 @@ const handleAuthRequired = () => {
 }
 
 onMounted(() => {
-  updateCurrentDate()
   updateUserInfo()
-  loadUnreadCount()
+  syncBackground()
 
-  startTimers()
-
-  document.addEventListener('visibilitychange', handleVisibilityChange)
+  document.addEventListener('visibilitychange', syncBackground)
 
   // 监听认证过期事件，显示登录弹窗
   window.addEventListener('storage', handleStorage)
@@ -259,7 +253,7 @@ onMounted(() => {
 onUnmounted(() => {
   stopTimers()
   document.removeEventListener('click', handleClickOutside)
-  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  document.removeEventListener('visibilitychange', syncBackground)
   window.removeEventListener('storage', handleStorage)
   window.removeEventListener('auth:required', handleAuthRequired)
 })

@@ -1,12 +1,14 @@
 <script setup>
-import { ref, computed, onMounted, onActivated } from 'vue'
+import { ref, computed } from 'vue'
+import Pagination from '../components/Pagination.vue'
+import { useResourceLibrary } from '../composables/useResourceLibrary.js'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import FilePreviewPanel from '../components/FilePreviewPanel.vue'
 import FileDropArea from '../components/FileDropArea.vue'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
-import { get, post, getBlob, fetchWithAuth } from '../services/http.js'
+import { post, getBlob, fetchWithAuth } from '../services/http.js'
 import CustomSelect from '../components/CustomSelect.vue'
 import { useResourceStore } from '../stores'
 
@@ -14,12 +16,11 @@ const { success, error } = useToast()
 const { confirm } = useConfirmDialog()
 const resourceStore = useResourceStore()
 
-const allFiles = ref([])
-const loading = ref(false)
-const currentType = ref('all')
-const searchKeyword = ref('')
+const { currentType, currentSort, searchKeyword, result, typeTabs, page, pageSize, loading,
+  issue, loadFiles, reload, selectCategory, resize } = useResourceLibrary(resourceStore)
 const currentView = ref('list')
-const currentSort = ref('date-desc')
+const uploading = ref(false)
+const saving = ref(false)
 const showUploadModal = ref(false)
 const uploadFile = ref(null)
 const uploadCategory = ref('')
@@ -30,11 +31,6 @@ const catForm = ref({ name: '', folder: '', icon: '📁' })
 const editingCatId = ref(null)
 
 const categories = computed(() => resourceStore.categories)
-
-const typeTabs = computed(() => [
-  { id: 'all', label: '全部', count: stats.value.total },
-  ...categories.value.map(c => ({ id: c.id, label: c.name, count: stats.value[c.id] || 0 }))
-])
 
 const getFileType = (filename) => {
   const ext = filename?.split('.').pop()?.toLowerCase()
@@ -49,17 +45,6 @@ const getFileType = (filename) => {
   return 'other'
 }
 
-// 文件是否落在某个分类的物理文件夹内
-const inAnyCategoryFolder = (p) => categories.value.some(c => c.folder && (p.startsWith(c.folder + '/') || p.includes('/' + c.folder + '/')))
-
-// 文件是否归属某分类：优先按物理文件夹归属；未落入任何分类文件夹的文件（如根目录）按扩展名类型兜底
-const matchCategory = (file, cat) => {
-  const p = file.path || file.name || ''
-  if (cat.folder && (p.startsWith(cat.folder + '/') || p.includes('/' + cat.folder + '/'))) return true
-  if (!inAnyCategoryFolder(p)) return getFileType(file.name) === cat.id
-  return false
-}
-
 const typeMeta = (filename) => {
   const map = {
     image: { label: '图片', class: 'type-image' },
@@ -72,7 +57,8 @@ const typeMeta = (filename) => {
 }
 
 const formatSize = (bytes) => {
-  if (!bytes) return '-'
+  if (!bytes) return '0 B'
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
@@ -84,36 +70,6 @@ const formatDate = (timestamp) => {
   return `${date.toLocaleDateString('zh-CN')} ${date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
 }
 
-const stats = computed(() => {
-  const s = { total: allFiles.value.length, image: 0, video: 0, document: 0, audio: 0, other: 0 }
-  for (const f of allFiles.value) {
-    const t = getFileType(f.name)
-    if (t === 'image') s.image++; else if (t === 'video') s.video++
-    else if (t === 'document') s.document++; else if (t === 'audio') s.audio++; else s.other++
-  }
-  categories.value.forEach(c => { s[c.id] = allFiles.value.filter(f => matchCategory(f, c)).length })
-  return s
-})
-
-const filteredFiles = computed(() => {
-  let files = [...allFiles.value]
-  if (currentType.value !== 'all') {
-    const cat = categories.value.find(c => c.id === currentType.value)
-    if (cat) files = files.filter(f => matchCategory(f, cat))
-  }
-  if (searchKeyword.value) {
-    const kw = searchKeyword.value.toLowerCase()
-    files = files.filter(f => f.name.toLowerCase().includes(kw))
-  }
-  switch (currentSort.value) {
-    case 'date-desc': files.sort((a, b) => (b.modifiedTime || b.modified || 0) - (a.modifiedTime || a.modified || 0)); break
-    case 'date-asc': files.sort((a, b) => (a.modifiedTime || a.modified || 0) - (b.modifiedTime || b.modified || 0)); break
-    case 'name': files.sort((a, b) => a.name.localeCompare(b.name)); break
-    case 'size': files.sort((a, b) => (b.size || 0) - (a.size || 0)); break
-  }
-  return files
-})
-
 const sortOptions = [
   { value: 'date-desc', label: '最新优先' },
   { value: 'date-asc', label: '最旧优先' },
@@ -121,25 +77,10 @@ const sortOptions = [
   { value: 'size', label: '按大小' }
 ]
 
-const loadFiles = async () => {
-  loading.value = true
-  try {
-    const result = await get('/api/list-files?folder=')
-    allFiles.value = result.files || []
-  } catch (e) {
-    console.error('加载文件列表失败:', e)
-    allFiles.value = []
-  } finally {
-    loading.value = false
-  }
-}
-
-const filterByType = (type) => { currentType.value = type }
-
 const openFile = async (file) => {
   try {
     const filePath = file.path || file.name
-    const result = await post('/api/open-resource', { path: filePath })
+    const result = await post('/api/open-resource?scope=library', { path: filePath })
     if (result.success) success(`正在用本地软件打开: ${file.name}`)
     else error(result.message || '打开失败')
   } catch (e) { console.error(e); error('打开失败') }
@@ -156,7 +97,7 @@ const openLocalFolder = async () => {
 const downloadFile = async (file) => {
   const filePath = file.path || file.name
   try {
-    const blob = await getBlob(`/api/get-file?path=${encodeURIComponent(filePath)}`)
+    const blob = await getBlob(`/api/get-file?scope=library&path=${encodeURIComponent(filePath)}`)
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url; a.download = file.name
@@ -173,22 +114,24 @@ const previewFileItem = (file) => {
 }
 
 const deleteFile = async (file) => {
-  const ok = await confirm({ title: '确认删除', message: `确定要删除 "${file.name}" 吗？此操作不可恢复。`, type: 'danger' })
+  const ok = await confirm({ title: '确认删除', message: `将「${file.path}」移入回收站？`, type: 'danger' })
   if (!ok) return
   try {
     const filePath = file.path || file.name
-    const response = await fetchWithAuth(`/api/delete-file?path=${encodeURIComponent(filePath)}`, { method: 'DELETE' })
+    const response = await fetchWithAuth(`/api/delete-file?scope=library&path=${encodeURIComponent(filePath)}`, { method: 'DELETE' })
     const result = await response.json()
-    if (result.success) { success('删除成功'); await loadFiles() }
+    if (result.success) { success('已移入回收站'); await loadFiles() }
     else error(result.message || '删除失败')
   } catch (e) { console.error(e); error('删除失败') }
 }
 
 const handleUploadFileSelect = (e) => { uploadFile.value = e.target.files[0] }
 const submitUpload = async () => {
-  if (!uploadFile.value) return
+  if (!uploadFile.value || uploading.value) return
+  uploading.value = true
   const formData = new FormData()
   formData.append('file', uploadFile.value)
+  formData.append('scope', 'library')
   // 未选分类时，按文件扩展名自动落位到对应类型文件夹（避免散落在根目录）
   const cat = categories.value.find(c => c.id === uploadCategory.value)
     || categories.value.find(c => c.id === getFileType(uploadFile.value.name))
@@ -199,6 +142,7 @@ const submitUpload = async () => {
     if (result.success) { success('上传成功'); showUploadModal.value = false; uploadFile.value = null; await loadFiles() }
     else error(result.message || '上传失败')
   } catch (e) { console.error(e); error('上传失败') }
+  finally { uploading.value = false }
 }
 
 // ===== 分类管理 =====
@@ -208,29 +152,40 @@ const openCatModal = (cat = null) => {
   showCatModal.value = true
 }
 const saveCat = async () => {
-  if (editingCatId.value) {
-    const ok = await resourceStore.updateCategory(editingCatId.value, { name: catForm.value.name, folder: catForm.value.folder, icon: catForm.value.icon })
-    if (ok) success('分类已更新')
-  } else {
-    const ok = await resourceStore.addCategory(catForm.value)
-    if (ok) success('分类已添加')
-    else error('分类已存在或信息不完整')
-  }
-  showCatModal.value = false
+  if (saving.value) return
+  saving.value = true
+  try {
+    const ok = editingCatId.value
+      ? await resourceStore.updateCategory(editingCatId.value, catForm.value)
+      : await resourceStore.addCategory(catForm.value)
+    if (!ok) return error('请填写有效名称和不重复的存储文件夹')
+    success(editingCatId.value ? '分类已更新' : '分类已添加')
+    showCatModal.value = false
+    await loadFiles(1)
+  } catch (e) { error(e.message || '保存分类失败，请刷新后重试') }
+  finally { saving.value = false }
 }
 const removeCat = async (cat) => {
+  if (saving.value) return
   const ok = await confirm({ title: '确认删除', message: `确定删除分类「${cat.name}」吗？文件夹中的文件不会被删除。`, type: 'danger' })
-  if (ok) { await resourceStore.deleteCategory(cat.id); success('分类已删除') }
+  if (!ok) return
+  saving.value = true
+  try {
+    await resourceStore.deleteCategory(cat.id)
+    if (editingCatId.value === cat.id) openCatModal()
+    if (uploadCategory.value === cat.id) uploadCategory.value = ''
+    success('分类已删除')
+    await selectCategory(currentType.value === cat.id ? 'all' : currentType.value)
+  } catch (e) { error(e.message || '删除分类失败，请刷新后重试') }
+  finally { saving.value = false }
 }
-
-onMounted(async () => { await resourceStore.load(); await loadFiles() })
-onActivated(() => { loadFiles() })
 </script>
 
 <template>
   <div class="resources-view">
     <PageHeader title="资源中心" description="管理项目图片、视频、文档等资源文件">
       <template #actions>
+        <button class="btn-secondary" :disabled="loading || resourceStore.loading" @click="reload">刷新</button>
         <button class="btn-secondary" @click="openCatModal()">管理分类</button>
         <button class="btn-secondary" @click="openLocalFolder">打开本地文件夹</button>
         <button class="btn-primary" @click="showUploadModal = true">上传资源</button>
@@ -245,7 +200,7 @@ onActivated(() => { loadFiles() })
         :class="{ active: currentType === tab.id }"
         role="tab"
         :aria-selected="currentType === tab.id"
-        @click="filterByType(tab.id)"
+        @click="selectCategory(tab.id)"
       >
         {{ tab.label }}
         <span class="tab-count">{{ tab.count }}</span>
@@ -253,7 +208,7 @@ onActivated(() => { loadFiles() })
     </div>
 
     <div class="toolbar">
-      <input v-model="searchKeyword" type="text" class="search-input" placeholder="搜索资源文件..." />
+      <input v-model="searchKeyword" type="search" maxlength="256" class="search-input" placeholder="搜索文件名或文件夹" aria-label="搜索资源" />
       <div class="toolbar-actions">
         <CustomSelect v-model="currentSort">
           <option v-for="opt in sortOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
@@ -265,16 +220,24 @@ onActivated(() => { loadFiles() })
       </div>
     </div>
 
-    <div v-if="loading" class="empty-state"><span class="empty-icon"></span><p>加载中...</p></div>
-    <div v-else-if="filteredFiles.length === 0" class="empty-state">
-      <span class="empty-icon"></span>
+    <div class="library-summary" aria-live="polite">
+      <span>{{ loading ? '正在读取…' : '匹配 ' + result.total + ' 个文件' }}</span>
+      <span>素材库共 {{ result.fileCount }} 个 · {{ formatSize(result.totalBytes) }}</span>
+      <span v-if="result.skipped">跳过 {{ result.skipped }} 项链接或不可读文件</span>
+    </div>
+    <div v-if="issue" role="alert" class="empty-state">
+      <p>{{ issue }}</p>
+      <button class="btn-secondary" @click="reload">重新加载</button>
+    </div>
+    <div v-else-if="!loading && !result.files.length" class="empty-state">
       <p>{{ searchKeyword ? '没有找到匹配的文件' : '暂无资源文件' }}</p>
-      <button class="btn-secondary" @click="showUploadModal = true">上传第一个资源</button>
+      <button v-if="searchKeyword" class="btn-secondary" @click="searchKeyword = ''">清空搜索</button>
+      <button v-else class="btn-secondary" @click="showUploadModal = true">上传资源</button>
     </div>
 
-    <div v-else class="resource-container" :class="currentView">
+    <div v-else class="resource-container" :class="currentView" :aria-busy="loading" :inert="loading">
       <div
-        v-for="file in filteredFiles"
+        v-for="file in result.files"
         :key="file.path || file.name"
         class="resource-card"
         :class="{ 'list-view': currentView === 'list' }"
@@ -283,7 +246,8 @@ onActivated(() => { loadFiles() })
         <div class="card-main">
           <span class="type-badge" :class="typeMeta(file.name).class">{{ typeMeta(file.name).label }}</span>
           <div class="card-info">
-            <div class="card-name" :title="file.name">{{ file.name }}</div>
+            <div class="card-name" :title="file.path">{{ file.name }}</div>
+            <div v-if="file.path !== file.name" class="card-path" :title="file.path">{{ file.path.slice(0, -file.name.length) }}</div>
             <div class="card-meta">{{ formatSize(file.size) }} · {{ formatDate(file.modifiedTime || file.modified) }}</div>
           </div>
         </div>
@@ -296,10 +260,14 @@ onActivated(() => { loadFiles() })
       </div>
     </div>
 
+    <Pagination v-if="!issue" :total-items="result.total" :page-size="pageSize" :current-page="page"
+      @page-change="loadFiles" @page-size-change="resize" />
+
     <Modal :show="showUploadModal" title="上传资源" size="medium" @close="showUploadModal = false">
       <div class="form-group">
         <label class="form-label">选择分类</label>
         <CustomSelect v-model="uploadCategory" style="width:100%">
+          <option value="">按文件类型自动选择</option>
           <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }} ({{ cat.folder }}/)</option>
         </CustomSelect>
       </div>
@@ -309,7 +277,7 @@ onActivated(() => { loadFiles() })
       </div>
       <template #footer>
         <button class="btn-secondary" @click="showUploadModal = false">取消</button>
-        <button class="btn-primary" @click="submitUpload" :disabled="!uploadFile">上传</button>
+        <button class="btn-primary" @click="submitUpload" :disabled="!uploadFile || uploading">{{ uploading ? '上传中…' : '上传' }}</button>
       </template>
     </Modal>
 
@@ -336,11 +304,11 @@ onActivated(() => { loadFiles() })
       </div>
       <template #footer>
         <button class="btn-secondary" @click="showCatModal = false">关闭</button>
-        <button class="btn-primary" @click="saveCat">保存分类</button>
+        <button class="btn-primary" :disabled="saving" @click="saveCat">保存分类</button>
       </template>
     </Modal>
 
-    <FilePreviewPanel v-model="showPreview" source="file" :file-name="previewTarget.fileName" :file-path="previewTarget.filePath" />
+    <FilePreviewPanel v-model="showPreview" source="file" library :file-name="previewTarget.fileName" :file-path="previewTarget.filePath" />
   </div>
 </template>
 
@@ -401,7 +369,9 @@ onActivated(() => { loadFiles() })
 .btn-link.danger:hover { background: var(--danger-light); }
 
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 72px 20px; color: var(--text-secondary); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius-lg); }
-.empty-icon { width: 48px; height: 48px; border-radius: 50%; background: var(--bg-secondary); }
+.library-summary { display:flex; flex-wrap:wrap; gap:12px; margin:0 0 14px; color:var(--text-secondary); font-size:13px; }
+.card-path { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-secondary); }
+.resource-container[aria-busy="true"] { opacity:.65; }
 .empty-state p { font-size: 14px; color: var(--text-tertiary); }
 
 .cat-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -419,6 +389,10 @@ onActivated(() => { loadFiles() })
 .selected-file { margin-left: 12px; font-size: 14px; color: var(--text-primary); }
 
 @media (max-width: 640px) {
+  .resources-view { padding:16px; }
+  .resource-container.grid { grid-template-columns:minmax(0,1fr); }
+  .resource-card.list-view { flex-direction:column; gap:10px; align-items:stretch; padding:14px; }
+  .resource-card.list-view .card-actions { justify-content:space-between; }
   .toolbar { flex-direction: column; align-items: stretch; }
   .toolbar-actions { justify-content: space-between; }
 }

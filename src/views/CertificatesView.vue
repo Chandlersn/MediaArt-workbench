@@ -899,7 +899,12 @@ onMounted(async () => {
   await loadLedger()
   mounted = true
 })
-onActivated(() => { if (mounted) loadLedger() })
+onActivated(() => {
+  if (mounted) {
+    detectPrintPress()
+    loadLedger()
+  }
+})
 
 // 地址栏 query 变化（例如从另一个机构再点进来）时重新应用上下文
 watch(() => route.query, () => applyRouteQuery())

@@ -74,10 +74,10 @@ export async function fetchWithAuth(url, options = {}) {
   }
 }
 
-async function requestJSON(path, method, body) {
+async function requestJSON(path, method, body, signal) {
   const session = getAuthSession()
   const res = await fetchWithAuth(path, {
-    method,
+    method, signal,
     headers: { 'Content-Type': 'application/json' },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {})
   })
@@ -87,15 +87,15 @@ async function requestJSON(path, method, body) {
   return data
 }
 
-export const get = path => requestJSON(path, 'GET')
+export const get = (path, { signal } = {}) => requestJSON(path, 'GET', undefined, signal)
 export const post = (path, body) => requestJSON(path, 'POST', body)
 export const put = (path, body) => requestJSON(path, 'PUT', body)
 export const del = path => requestJSON(path, 'DELETE')
 
 /** 获取带鉴权的预览内容，由调用方创建和回收 Blob URL。 */
-export async function getBlob(path) {
+export async function getBlob(path, { signal } = {}) {
   const session = getAuthSession()
-  const res = await fetchWithAuth(path, { method: 'GET' })
+  const res = await fetchWithAuth(path, { method: 'GET', signal })
   const data = res.ok ? await res.blob() : await parseResponse(res)
   checkSession(session)
   if (res.ok) return data
