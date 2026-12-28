@@ -35,6 +35,19 @@ const loading = ref(false)
 const working = ref('')
 const notice = ref('')
 const result = ref(null)
+const history = ref(null)
+const canCheck = computed(() => props.ready && !!window.electronAPI?.printPressHistory)
+function describe(job) {
+  const mode = { pdf: 'PDF 导出', images: '图片导出', print: job.trial ? '试打' : '打印' }[job.mode]
+  const status = { failed: '失败', canceled: '已取消', ok: job.mode === 'print' ? '已提交' : '完成' }[job.status]
+  return mode + status + ' · ' + (job.partial ? '部分名单 · ' : '') + job.recordCount + ' 条'
+}
+const historyNote = {
+  absent: '未找到相同的交接名单。手动导入或名单变更后可能无法匹配。',
+  conflict: '同源名单不唯一、内容发生变化或记录冲突，请在批印坊核实。',
+  busy: '批印坊资料库正被占用，请关闭批印坊后重试。',
+  pending: '另一次核对或交接正在进行，请稍后重试。'
+}
 const done = computed(() => ['imported', 'reused'].includes(result.value?.state))
 const blocked = computed(() => loading.value || !!working.value || !rows.value.length || !!missingName.value)
 const messages = {
@@ -53,7 +66,7 @@ const review = () => post('/api/print/handoff', {
 })
 async function refresh() {
   const id = ++revision
-  result.value = preview.value = null
+  result.value = preview.value = history.value = null
   notice.value = ''
   loading.value = true
   try {
@@ -89,11 +102,13 @@ async function proceed(action) {
   const id = revision
   working.value = action
   notice.value = ''
-  result.value = null
+  history.value = null
+  if (action !== 'history') result.value = null
   try {
     const latest = await review()
     if (id !== revision) return
     if (JSON.stringify([latest.rows, latest.withdrawn]) !== JSON.stringify([rows.value, preview.value.withdrawn])) {
+      result.value = null
       preview.value = latest
       notice.value = '核对期间台账有变化，已更新预览。请重新确认后继续。'
       return
@@ -102,14 +117,21 @@ async function proceed(action) {
       await download(latest.rows, id)
       return
     }
-    const response = await window.electronAPI.printPressHandoff({
-      sessionId: props.sessionId, title: props.title, rows: latest.rows
-    })
+    const payload = { sessionId: props.sessionId, title: props.title, rows: latest.rows }
+    if (action === 'history') {
+      const status = await window.electronAPI.printPressHistory(payload)
+      if (id === revision && status.state !== 'cancelled') history.value = status
+      return
+    }
+    const response = await window.electronAPI.printPressHandoff(payload)
     if (id !== revision || response.state === 'cancelled') return
     result.value = response
     if (!done.value) notice.value = messages[response.state] || messages.check
   } catch (err) {
-    if (id === revision) notice.value = err.message || '交接失败，请重新核对。'
+    if (id === revision) {
+      if (action === 'history') history.value = { state: 'failed' }
+      else notice.value = err.message || '交接失败，请重新核对。'
+    }
   } finally {
     working.value = ''
   }
@@ -177,11 +199,25 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
         </button>
       </footer>
     </template>
+    <section v-if="canCheck && preview" class="history">
+      <button :disabled="blocked" @click="proceed('history')">{{ working === 'history' ? '正在查询…' : '核对批印坊进度' }}</button>
+      <div v-if="history" role="status">
+        <template v-if="history.state === 'history'">
+          <p>{{ history.total ? '同一名单有 ' + history.total + ' 条可识别记录，最多展示最近 5 条。' : '名单已匹配，暂无可识别的任务记录。' }}</p>
+          <p v-if="history.unknown">另有 {{ history.unknown }} 条记录范围或格式不明，请到批印坊核对。</p>
+          <p v-for="(job, i) in history.recent" :key="i">{{ new Date(job.createdAt).toLocaleString('zh-CN') }} · {{ describe(job) }}</p>
+          <p>记录反映当时的操作。试打、导出和提交打印均无法证明实际出纸，交付状态保持不变。</p>
+        </template>
+        <p v-else>{{ historyNote[history.state] || '未能核对进度，请确认本机批印坊和当前名单后重试。' }}</p>
+      </div>
+    </section>
     <p class="footnote">不会自动打印，也不会生成工作台打印记录。</p>
   </dialog>
 </template>
 
 <style scoped>
+.history { margin:14px 0; padding-top:12px; border-top:1px solid var(--border); }
+.history div { margin-top:8px; }
 .press { margin: auto; width: min(880px, 95vw); max-height: 90dvh; padding: clamp(16px, 3vw, 28px); border-radius: 16px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 20px 64px #14233838; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .press::backdrop { background: rgb(13 22 38 / 46%); }
 header, footer, .scope, .counts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }

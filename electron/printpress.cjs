@@ -93,11 +93,55 @@ async function suggestTemplate(run, datasetId) {
   return ''
 }
 
+function fingerprint({ sessionId, rows }) {
+  const digest = createHash('sha256').update(JSON.stringify([sessionId, columns, rows])).digest('hex').slice(0, 24)
+  return { digest, fileName: 'MediaArt-' + digest + '.csv' }
+}
+
+function jobSummary(job, size) {
+  if (!idOk(job.id) || !['print', 'pdf', 'images'].includes(job.mode) ||
+      !['ok', 'failed', 'canceled'].includes(job.status) || typeof job.createdAt !== 'string' ||
+      !Number.isFinite(Date.parse(job.createdAt)) || !Number.isSafeInteger(job.recordCount) ||
+      job.recordCount < 0 || job.recordCount > size || job.totalRows !== size ||
+      typeof job.partial !== 'boolean' || (job.trial != null && typeof job.trial !== 'boolean')) return null
+  const { mode, status, recordCount } = job
+  return { mode, status, recordCount, createdAt: new Date(job.createdAt).toISOString(),
+    trial: job.trial === true, partial: job.partial || recordCount !== size }
+}
+
+// Dataset history describes recorded operations, never physical output or delivery.
+async function history(data, run) {
+  if (!validPayload(data)) return { state: 'invalid' }
+  try {
+    const { fileName } = fingerprint(data)
+    const list = (await run(['dataset', 'list'])).filter(d => d.source?.fileName === fileName)
+    if (!list.length) return { state: 'absent' }
+    if (list.length !== 1 || !idOk(list[0].id)) return { state: 'conflict' }
+    const id = list[0].id
+    const dataset = await run(['dataset', 'get', id])
+    if (dataset?.id !== id || !sameRows(dataset, data.rows)) return { state: 'conflict' }
+    const jobs = new Map()
+    let unknown = 0
+    for (const job of await run(['job', 'list'])) {
+      if (job.datasetId !== id) continue
+      const summary = jobSummary(job, data.rows.length)
+      if (!summary) { unknown++; continue }
+      if (jobs.has(job.id) && JSON.stringify(jobs.get(job.id)) !== JSON.stringify(summary)) {
+        return { state: 'conflict' }
+      }
+      jobs.set(job.id, summary)
+    }
+    const recent = [...jobs.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)
+    return { state: 'history', recent, total: jobs.size, unknown }
+  } catch (e) {
+    return { state: e.message === 'BUSY' ? 'busy' : 'failed' }
+  }
+}
+
 async function transfer(data, run) {
   if (!validPayload(data)) return { state: 'invalid' }
-  const { rows, sessionId } = data
-  const digest = createHash('sha256').update(JSON.stringify([sessionId, columns, rows])).digest('hex').slice(0, 24)
-  const fileName = 'MediaArt-' + digest + '.csv'
+  const { rows } = data
+  const { fileName, digest } = fingerprint(data)
   const title = data.title.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().slice(0, 48) || '证书'
   const name = '展演 · ' + title + ' · ' + rows.length + '份 · ' + digest.slice(0, 6)
   let imported = false
@@ -142,19 +186,24 @@ async function transfer(data, run) {
 }
 
 let pending = false
-async function handoff({ app, shell, dialog, parent }, data) {
+async function handoff({ app, shell, dialog, parent }, data, readOnly = false) {
   if (pending) return { state: 'pending' }
   const tool = locate(app, shell)
   if (!tool) return { state: 'unavailable' }
   if (!validPayload(data)) return { state: 'invalid' }
   pending = true
   try {
-    const { response } = await dialog.showMessageBox(parent, {
+    const { response } = await dialog.showMessageBox(parent, readOnly ? {
+      type: 'question', buttons: ['只读核对', '取消'], defaultId: 0, cancelId: 1, noLink: true,
+      message: '核对批印坊中这 ' + data.rows.length + ' 份证书的任务记录？',
+      detail: '仅查询匹配名单的操作历史。不会导入、打印或登记交付。\n\n' + tool.exe
+    } : {
       type: 'question', buttons: ['交接并打开批印坊', '取消'], defaultId: 0, cancelId: 1, noLink: true,
       message: '将 ' + data.rows.length + ' 份证书交给本机批印坊？',
       detail: '将核对并导入名单，启用有内容的打印列。相同名单会复用，已有模板保持原样。请在批印坊中预览后再打印。\n\n' + tool.exe
     })
     if (response !== 0 || parent.isDestroyed()) return { state: 'cancelled' }
+    if (readOnly) return await history(data, cliRunner(tool))
     const result = await transfer(data, cliRunner(tool))
     if (['imported', 'reused', 'partial'].includes(result.state)) {
       result.opened = await shell.openPath(tool.exe).then(message => !message, () => false)
@@ -165,4 +214,4 @@ async function handoff({ app, shell, dialog, parent }, data) {
   }
 }
 
-module.exports = { locate, handoff, transfer, cliRunner, columns, validPayload }
+module.exports = { locate, handoff, transfer, history, cliRunner, columns, validPayload }

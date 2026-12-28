@@ -6,7 +6,7 @@
         <div class="desk-day"><WorkspaceIcon name="calendar" :size="16" />{{ today }}</div>
         <h2>{{ authenticated ? '工作概览' : '媒体艺术智能工作台' }}</h2>
         <div class="desk-actions" v-if="authenticated">
-          <RouterLink v-for="item in actions" :key="item.path" :to="item.path"
+          <RouterLink v-for="item in actions" :key="item.path" :to="item.path === '/players/new' && activeProject ? { path: item.path, query: { project: activeProject } } : item.path"
             :class="item.icon === 'plus' ? 'btn-primary' : 'btn-secondary'">
             <WorkspaceIcon :name="item.icon" :size="16" />{{ item.label }}
           </RouterLink>
@@ -16,6 +16,7 @@
     </header>
 
     <template v-if="authenticated">
+      <ProjectDesk v-if="summary?.projectCount" @scope="setActiveProject" />
       <p v-if="failed" role="alert">
         概览数据加载失败
         <button class="btn-secondary btn-sm" @click="loadDashboardData">重试</button>
@@ -31,7 +32,7 @@
         </RouterLink>
       </div>
 
-      <DailyDesk />
+      <DailyDesk :project="activeProject" />
       <section v-if="summary?.recentProjects" class="recent-section">
         <header>
           <h3>最近项目</h3>
@@ -53,6 +54,7 @@
 
 <script setup>
 import { ref, onMounted, inject } from 'vue'
+import ProjectDesk from '../components/ProjectDesk.vue'
 import DailyDesk from '../components/DailyDesk.vue'
 import DashboardArt from '../components/DashboardArt.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
@@ -73,6 +75,8 @@ const metrics = [
 ]
 const authenticated = isAuthenticated()
 const summary = ref(null)
+const activeProject = ref('')
+function setActiveProject(id) { activeProject.value = id }
 const failed = ref(false)
 const today = inject('workspaceDate')
 async function loadDashboardData() {
@@ -93,7 +97,7 @@ onMounted(loadDashboardData)
 .dashboard-page a { text-decoration:none; }
 .desk-banner,.recent-section,.desk-metric { border:1px solid var(--border); border-radius:16px; background:var(--surface); }
 .desk-banner {
-  position:relative; overflow:hidden; padding:22px 28px 24px; isolation:isolate;
+  position:relative; overflow:hidden; padding:16px 24px; isolation:isolate;
   background:linear-gradient(107deg,#edf2ff 0%,#e6f1ff 59%,#dce6ff 100%);
   border-color:#d9e4fa;
 }
@@ -109,7 +113,7 @@ onMounted(loadDashboardData)
   margin:var(--desk-gap) 0;
 }
 .desk-metric {
-  display:flex; gap:15px; align-items:center; padding:16px 20px; min-height:94px;
+  display:flex; gap:15px; align-items:center; padding:11px 18px; min-height:76px;
   color:var(--text-primary); --metric:#365ad4; box-shadow:var(--shadow-sm);
   transition:transform .2s var(--wb-ease),box-shadow .2s,border-color .2s;
 }

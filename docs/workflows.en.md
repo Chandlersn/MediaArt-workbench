@@ -16,6 +16,15 @@ Press `Ctrl+K` or `Command+K` to search by project, participant name or certific
 
 New users start with nine shortcuts in 常用. Follow the four numbered steps for registration, event operations, certificates and delivery. Existing users who finished onboarding keep the full menu (全部). Switch views at the top of the sidebar.
 
+## Project tasks
+
+![Home with outstanding registrations, scheduling and packing for a sample project](images/desk.png)
+
+1. Choose a project under 项目待办 on Home, or open the task list from project details. The first visit favors an active project. Your choice lasts for the current login in this tab. If the project disappears, select another one.
+2. Filter tasks and click a card to open the relevant stage, batch or delivery list. The registration importer on Home defaults to the selected project. A participant or certificate may occur in multiple tasks. Keep participant counts, appearances and certificates separate.
+3. Click 核对资料 to check files against stage and organization requirements. Missing rules, ambiguous legacy files and failed scans appear separately. Recheck after changing files. Refreshing or switching projects clears the previous check.
+4. The [daily priorities prompt](external-tools.en.md) can request both checks from an external assistant.
+
 ## Registration and files
 
 ![Import preview showing a suspected duplicate left unchecked when merging Excel and CSV files](images/registration.png)
@@ -68,6 +77,8 @@ If you already use Codex or WorkBuddy locally, ask your assistant to check a bat
 3. When the Windows desktop app detects PrintPress (批印坊), select 交接并打开批印坊 and confirm the local program path. Identical batches with the same content and row order reuse the existing list. Changed content creates a new list. If someone edited the original list in PrintPress, review it manually. Workbench enables populated columns on new lists only and suggests a compatible template when available.
 4. In PrintPress, choose the list and template, check a proof and confirm printing. The handoff leaves templates, Workbench print history and delivery status unchanged. Each app stores its own copy. Send a new list after changes.
 
+5. Return to the same batch, filters and order. Click 核对批印坊进度 and confirm the program path. Workbench matches the source file and eight current columns, deduplicates job IDs and shows up to five recent recognized jobs. Check trial runs, partial lists, failures and cancellations separately. Past activity cannot confirm physical output. Manual imports, duplicate sources and edits may prevent a match. The lookup leaves packing, delivery and receipt status unchanged.
+
 If PrintPress has its database open, close it and retry or download the single-sheet Excel file for manual import. In a browser or when PrintPress is unavailable, use 证书管理 → 导出台账 → 批印坊名单. Keep downloaded files private.
 
 ### Built-in printing
@@ -75,6 +86,8 @@ If PrintPress has its database open, close it and retry or download the single-s
 Upload the background and arrange fields under 模板管理. Select certificates and click 批量打印. If PrintPress is detected, use 更多 → 内置批量打印. Fill missing values or remove unused fields and check the preview. View archived output in 打印中心. A reprint uses the original roster and template ID with current ledger values and creates a new print record.
 
 ## Certificate delivery
+
+Opening delivery from Project tasks or the project dashboard keeps both project and batch filters. Certificates for the same recipient in other projects remain separate. To receive or void a mixed delivery, use 查看完整批次 and review the full order. The global delivery shortcut still opens the entire batch.
 
 ![Certificate numbers and packing status grouped by recipient organization](images/delivery.png)
 
@@ -97,7 +110,7 @@ Open 项目看板 from the sidebar, a project card, project details or the event
 | Attendance confirmed | The number of confirmed arrivals and absences divided by all scheduled appearances. Earlier rounds retain their attendance records. |
 | Organizations | Registrations use the current organization. Appearances count toward the organization recorded when the schedule was created. |
 | Certificates and awards | Counts include valid certificates across the project’s batches. Withdrawals appear separately. A missing work title can overlap with a packing or delivery status. |
-| Receipt rate | The number of certificates received divided by all valid certificates. The home page counts outstanding deliveries. One delivery can contain multiple certificates. |
+| Receipt rate | The number of certificates received divided by all valid certificates. Project tasks count certificates. The global shortcut counts outstanding deliveries. One delivery can contain multiple certificates. |
 | Project finances | Staff with finance view permission can see records linked to this project with a valid transaction type and amount. |
 
 Copy brief (复制简报) creates a text summary. If clipboard access is unavailable, select and copy it manually. Export project report (导出项目报表) includes all pages regardless of the current search. Both omit personal details, tracking numbers and financial amounts.

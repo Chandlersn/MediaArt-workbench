@@ -19,9 +19,16 @@ const certificates = {
 }
 
 describe('外部工具参数与返回范围', () => {
-  it('只接受五个工具各自的参数，保留原始精确筛选值', () => {
+  it('只接受七个工具各自的参数，保留原始精确筛选值', () => {
     const filters = Object.freeze({ ...scope, round: '省级展演', award: ' 金奖 ' })
     assert.ok(validateTool(projects, {}))
+    assert.ok(validateTool('mediaart_project_tasks', { projectId: 'p1' }))
+    assert.ok(validateTool('mediaart_check_materials', { projectId: 'p1', stage: '复赛' }))
+    for (const name of ['mediaart_project_tasks', 'mediaart_check_materials']) {
+      assert.equal(validateTool(name, {}), false)
+      assert.equal(validateTool(name, { projectId: 'p1', stage: ' ' }), false)
+      assert.equal(validateTool(name, { projectId: 'p1', path: 'file' }), false)
+    }
     assert.ok(validateTool(batches, { projectId: 'p1', offset: 0 }))
     assert.ok(validateTool(progress, { projectId: 'p1' }))
     for (const name of [check, review]) {

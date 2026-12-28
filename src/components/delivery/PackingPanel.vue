@@ -67,7 +67,7 @@
           <thead><tr><th>证书号 / 姓名</th><th>选送机构 / 作品</th><th>奖项 / 阶段</th><th>状态</th><th v-if="editable && !reviewing && org">操作</th></tr></thead>
           <tbody>
             <tr v-for="row in shown" :key="row.certNumber" :class="{ 'dl-last': last === row.certNumber }">
-              <td><RouterLink :to="{ path: '/certificates', query: { sessionId, certNumber: row.certNumber } }">{{ row.certNumber }}</RouterLink>
+              <td><RouterLink :to="{ path: '/certificates', query: { sessionId, projectId: projectId || undefined, certNumber: row.certNumber } }">{{ row.certNumber }}</RouterLink>
                 <small>{{ row.playerName || '未填姓名' }}</small></td>
               <td>{{ row.orgName || '—' }}<small>{{ row.workName || '未填作品' }}</small></td>
               <td>{{ row.award || '—' }}<small>{{ row.certRound }}</small></td>
@@ -95,7 +95,7 @@ import { post } from '../../services/http.js'
 import { useToast } from '../../composables/useToast.js'
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
 
-const props = defineProps({ board: Object, sessionId: String, editable: Boolean, disabled: Boolean })
+const props = defineProps({ board: Object, sessionId: String, projectId: String, editable: Boolean, disabled: Boolean })
 const emit = defineEmits(['busy', 'dirty', 'failed', 'dispatch'])
 const toast = useToast()
 const { confirm } = useConfirmDialog()
@@ -167,7 +167,7 @@ async function enqueue(code, packed) {
         continue
       }
       const result = await post('/api/data/delivery', {
-        action: 'pack', sessionId: props.sessionId, receivingOrg: org.value, certNumber: row.certNumber,
+        action: 'pack', sessionId: props.sessionId, projectId: props.projectId || undefined, receivingOrg: org.value, certNumber: row.certNumber,
         packed: item.packed, version: row.version
       })
       if (!alive || getAuthSession() !== auth) return

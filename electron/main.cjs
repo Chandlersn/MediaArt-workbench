@@ -411,6 +411,11 @@ ipcMain.handle('printpress-status', event => {
     return { available: !!tool, version: tool?.version || '' };
 });
 
+ipcMain.handle('printpress-history', (event, data) => {
+    if (!isWorkbenchPage(event)) return { state: 'unavailable' };
+    return require('./printpress.cjs').handoff({ app, shell, dialog, parent: mainWindow }, data, true);
+});
+
 ipcMain.handle('printpress-handoff', (event, data) => {
     if (!isWorkbenchPage(event)) return { state: 'unavailable' };
     return require('./printpress.cjs').handoff({ app, shell, dialog, parent: mainWindow }, data);

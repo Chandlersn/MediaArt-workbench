@@ -156,3 +156,32 @@ def test_delivery_auth_and_private_mutations(workflow_api):
     assert not read(api)['editable']
     for action in ('pack', 'dispatch', 'receive', 'cancel'):
         send(api, action, status=403)
+
+
+def test_scoped_delivery_isolates_projects_and_never_splits_mixed_manifests(workflow_api):
+    api = workflow_api
+    def cert(n, project):
+        return {'sessionId': BATCH, 'certNumber': n, 'playerName': '测试', 'receivingOrg': ORG,
+                'projectId': project, 'packed': '已打包'}
+    api.save(projects=[{'id': 'p', 'name': '冬季'}, {'id': 'q', 'name': '春季'}],
+             certificates=[cert('1', 'p'), cert('2', 'q'), cert('3', '')])
+    scoped = {'projectId': 'p', 'sessionId': BATCH}
+    api.json(PATH, query={'projectId': 'p'}, status=409)
+    api.json(PATH, query={**scoped, 'projectId': 'unknown'}, status=409)
+    one, = api.json(PATH, query=scoped)['certificates']
+    assert one['certNumber'] == '1'
+    other = rows(api)['2']
+    pack(api, other, 409, projectId='p', packed=False)
+    ship(api, one, other, status=409, projectId='p')
+    ship(api, one, projectId='p')
+    record, = api.json(PATH, query=scoped)['deliveries']
+    assert [c['certNumber'] for c in record['manifest']] == ['1']
+    assert not api.json(PATH, query={**scoped, 'projectId': 'q'})['deliveries']
+    send(api, 'receive', projectId='q', id=record['id'], revision=record['revision'], status=409)
+    send(api, 'cancel', projectId='p', id=record['id'], revision=record['revision'])
+    ship(api, *rows(api).values())
+    limited = api.json(PATH, query=scoped)
+    assert limited['mixedOrders'] == 1 and limited['sessions'][0]['pending'] == 0
+    mixed, = [r for r in read(api)['deliveries'] if r['status'] == 'sent']
+    send(api, 'receive', projectId='p', id=mixed['id'], revision=mixed['revision'], status=409)
+    change(api, mixed, 'receive')

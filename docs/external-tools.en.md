@@ -26,7 +26,13 @@ Workbench asks before a new connection can access data. If you just requested th
 
 ## Prompts to copy
 
-Replace the names with your own. If your client supports MCP prompts, it can also list and retrieve the two built-in Chinese templates.
+Replace the names with your own. If your client supports MCP prompts, it can also list and retrieve the three built-in Chinese templates in 2.11. Reconnect after upgrading if a client cached an older tool list.
+
+**Daily priorities** · `mediaart_daily_priorities(project)`
+
+> Use mediaart to check pending tasks and missing materials for Winter Showcase. Ask me to choose if project names overlap. Report missing participants and missing items per registration stage. Separate failed scans, ambiguous names and stages without requirements. Suggest three priorities with the relevant actions. Read only. Do not contact anyone, transfer data or print.
+
+For a quick check, request tasks alone. Only the separate material check scans files. It returns counts without file paths or participant details.
 
 **Daily briefing** · `mediaart_project_brief(project)`
 
@@ -48,11 +54,17 @@ For the standard handoff, only `mediaart` is needed. Workbench uses the installe
 
 ## Tool reference
 
+`registered` is the sum of five mutually exclusive participant counts. They are `ready`, `missingPeople`, `unconfigured`, `failed` and `ambiguous`. A single participant may be missing several required items, counted separately in `missingItems`.
+
+PrintPress history is checked manually on the desktop. External tools do not print or confirm physical output.
+
 | Tool | Input | Result |
 | --- | --- | --- |
 | `mediaart_list_projects` | `query?`, `offset?` | Names, project IDs and pagination |
 | `mediaart_list_batches` | `projectId`, `offset?` | Batch IDs, names, stage, certificate rounds, awards and totals |
 | `mediaart_project_progress` | `projectId` | Participation by stage and certificate delivery totals. `participationAvailable=false` indicates restricted access. |
+| `mediaart_project_tasks` | `projectId` | Tasks with scope, count, unit and action. Counts may overlap. `materialsChecked=false` means files have not been checked by this tool. |
+| `mediaart_check_materials` | `projectId`, `stage?` | Totals and a `stages` array. Omit stage for the project or use an exact registration stage. |
 | `mediaart_check_certificates` | `projectId`, `sessionId`, `award?`, `round?` | `total`, `withdrawn`, `eligible`, `missingName`, `missingWork`, `missingInstructor`, `missingOrg`, `canReview` |
 | `mediaart_open_review` | Same arguments as the previous check | `reviewOpened` and `printPressAvailable`. Both `sent` and `printed` are false. |
 

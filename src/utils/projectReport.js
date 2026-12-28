@@ -1,4 +1,4 @@
-// Keep all links scoped to the selected project or explicitly labelled as whole-batch actions.
+// Opening a delivery task preserves both project and batch, even for a shared batch.
 export function stageTarget(project, stage, tab = 'attendance') {
   return stage
     ? { path: '/events', query: { project, stage, tab } }
@@ -27,13 +27,13 @@ export function reportTasks(project, report) {
   for (const batch of report.certificates.batches) {
     const sessionId = batch.id
     const ledger = reportIssue => ({ path: '/certificates', query: { projectId: project, sessionId, reportIssue } })
-    const delivery = { path: '/delivery', query: { sessionId } }
+    const delivery = { path: '/delivery', query: { projectId: project, sessionId } }
     add('证书', batch.name, '缺作品名', batch.missingWork, '份', '补作品名', ledger('work'), true)
     add('证书', batch.name, '缺收件机构', batch.missingOrg, '份', '补收件机构', ledger('org'), true)
-    add('证书', batch.name, '待打包', batch.unpacked, '份', '整批打包', delivery)
-    add('证书', batch.name, '已打包待交付', batch.ready, '份', '整批交付', delivery)
-    add('证书', batch.name, '待签收', batch.sent, '份', '整批签收记录',
-      { path: '/delivery', query: { sessionId, pending: '1' } })
+    add('交付', batch.name, '待打包', batch.unpacked, '份', '打包', delivery)
+    add('交付', batch.name, '已打包待交付', batch.ready, '份', '交付', delivery)
+    add('交付', batch.name, '待签收', batch.sent, '份', '签收记录',
+      { path: '/delivery', query: { ...delivery.query, pending: '1' } })
   }
   return tasks.sort((a, b) => Number(b.attention) - Number(a.attention))
 }
@@ -80,7 +80,7 @@ export function reportSections(project, report) {
   const tables = [{
     id: 'tasks', title: '待处理', rows: reportTasks(project, report),
     columns: [['type', '来源'], ['scope', '赛段 / 批次', 32], ['name', '事项', 24], ['value', '数量'], ['unit', '单位']],
-    note: '同一人或证书可能涉及多项。整批操作会打开该批次的所有项目，请核对收件机构和清单。'
+    note: '同一人或证书可能涉及多项。交付按本项目和批次筛选，跨项目交付单请在完整批次中核对。'
   }]
   if (p) {
     tables.push({

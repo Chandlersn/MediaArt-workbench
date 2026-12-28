@@ -1,9 +1,13 @@
+import { projectTasks } from './projectDesk.js'
+
 // Keep the renderer boundary independent of the MCP client's schema checks.
 const certificateScope = { required: ['projectId', 'sessionId'], optional: ['award', 'round'] }
 const tools = new Map([
   ['mediaart_list_projects', { required: [], optional: ['query', 'offset'] }],
   ['mediaart_list_batches', { required: ['projectId'], optional: ['offset'] }],
   ['mediaart_project_progress', { required: ['projectId'], optional: [] }],
+  ['mediaart_project_tasks', { required: ['projectId'], optional: [] }],
+  ['mediaart_check_materials', { required: ['projectId'], optional: ['stage'] }],
   ['mediaart_check_certificates', certificateScope],
   ['mediaart_open_review', certificateScope]
 ])
@@ -101,12 +105,44 @@ function progress({ projectId, report }) {
   return { success: true, projectId: label(projectId), participationAvailable: !!participation, participation, certificates }
 }
 
+function queue(data) {
+  const { projectId, participationAvailable, participation } = progress(data)
+  const rows = data.report.certificates.batches
+  ensure(Array.isArray(rows))
+  const batches = Array.from(rows, row => ({ ...counts(row, delivery), name: label(row.name), id: label(row.id) }))
+  const unassigned = participationAvailable ? counts(data.report, ['unassigned']).unassigned : 0
+  const tasks = projectTasks(projectId, { participation, unassigned, certificates: { batches } })
+    .map(({ type, scope, name, value, unit, label }) => ({ type, scope, name, value, unit, action: label }))
+  return { success: true, projectId, participationAvailable, materialsChecked: false, tasks }
+}
+
+const materialKeys = ['registered', 'ready', 'missingPeople', 'missingItems', 'unconfigured', 'failed', 'ambiguous']
+function materials(data) {
+  const stage = data.stage === '' ? '' : label(data.stage)
+  ensure(Array.isArray(data.stages))
+  const names = new Set()
+  const stages = Array.from(data.stages, row => {
+    const c = counts(row, materialKeys)
+    const name = row.name === '' ? '' : label(row.name)
+    ensure(!names.has(name) && (!stage || name === stage))
+    names.add(name)
+    ensure(c.registered === c.ready + c.missingPeople + c.unconfigured + c.failed + c.ambiguous)
+    ensure(c.missingItems >= c.missingPeople && (c.missingPeople > 0 || c.missingItems === 0))
+    return { name, ...c }
+  })
+  const totals = counts(data, materialKeys)
+  ensure(materialKeys.every(k => totals[k] === stages.reduce((sum, row) => sum + row[k], 0)))
+  return { success: true, projectId: label(data.projectId), stage, ...totals, stages }
+}
+
 // Rebuild each response from known scalars. No raw report, roster, review IDs or finance fields.
 export function publicToolResult(name, data) {
   ensure(tools.has(name) && record(data) && data.success === true)
   if (name === 'mediaart_list_projects') return page(data, 'projects', project)
   if (name === 'mediaart_list_batches') return page(data, 'batches', batch)
   if (name === 'mediaart_project_progress') return progress(data)
+  if (name === 'mediaart_project_tasks') return queue(data)
+  if (name === 'mediaart_check_materials') return materials(data)
 
   const summary = counts(data, checks)
   const { total, eligible, withdrawn, missingName } = summary

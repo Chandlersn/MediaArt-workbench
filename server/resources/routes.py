@@ -428,6 +428,14 @@ class ResourcesRouter:
                 result['headers']['Cache-Control'] = 'no-store'
                 return result
 
+            if norm in ('/api/data/project-tasks', '/api/data/material-check') and method == 'GET':
+                result = _auth(request_context) or _perm(request_context, 'projects', 'view')
+                if not result:
+                    from server.resources.project_tasks import material_check, project_tasks
+                    result = (project_tasks if norm.endswith('project-tasks') else material_check)(request_context)
+                result['headers']['Cache-Control'] = 'no-store'
+                return result
+
             if norm == '/api/data/project-report' and method == 'GET':
                 if (a := _auth(request_context)):
                     return a

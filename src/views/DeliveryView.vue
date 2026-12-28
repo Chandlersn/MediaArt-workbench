@@ -2,11 +2,16 @@
   <div class="delivery">
     <header class="dl-line">
       <h2>证书交付</h2>
-      <RouterLink :to="{ path: '/certificates', query: { sessionId: batch?.count ? batch.id : undefined } }">返回证书管理</RouterLink>
+      <RouterLink :to="{ path: '/certificates', query: { sessionId: batch?.count ? batch.id : undefined, projectId: projectId || undefined } }">返回证书管理</RouterLink>
       <span class="dl-spacer"></span>
       <button class="btn-secondary" :disabled="locked" @click="refresh"><WorkspaceIcon name="refresh" :size="16" />刷新</button>
-      <button class="btn-secondary" :disabled="!batch || locked || !!error" @click="download"><WorkspaceIcon name="download" :size="16" />导出本批清单</button>
+      <button class="btn-secondary" :disabled="!batch || locked || !!error" @click="download"><WorkspaceIcon name="download" :size="16" />{{ projectId ? '导出本项目清单' : '导出本批清单' }}</button>
     </header>
+    <p v-if="projectId" class="dl-line dl-scope">
+      <strong>仅当前项目 · {{ report?.projectName || projectId }}</strong>
+      <span v-if="report?.mixedOrders" class="dl-warning">{{ report.mixedOrders }} 单跨项目或涉及已移除证书，请到完整批次核对和签收。</span>
+      <RouterLink :to="{ path: '/delivery', query: { sessionId: route.query.sessionId, pending: route.query.pending } }">查看完整批次</RouterLink>
+    </p>
     <p v-if="error" role="alert" class="dl-warning">{{ error }} 请刷新后核对。</p>
     <p v-if="loading" role="status">正在加载本批证书和交付记录…</p>
     <template v-else-if="report">
@@ -47,7 +52,7 @@
         </nav>
         <DeliveryHistory v-if="history" :records="report.deliveries" :editable="report.editable"
           v-model:status="recordStatus" :disabled="locked || !!error" @update="updateRecord" />
-        <PackingPanel v-else-if="batch.count" :board="board" :session-id="batch.id" :editable="report.editable"
+        <PackingPanel v-else-if="batch.count" :board="board" :session-id="batch.id" :project-id="projectId" :editable="report.editable"
           :disabled="saving || !!error" @busy="setScanning" @dirty="setDirty" @failed="failed" @dispatch="dispatch" />
         <p v-else class="dl-empty">此批次的证书已移除，仍可查看交付记录和原始清单。</p>
       </template>
@@ -72,6 +77,8 @@ const route = useRoute()
 const router = useRouter()
 const { confirm } = useConfirmDialog()
 const toast = useToast()
+const projectId = computed(() => String(route.query.projectId || ''))
+const scope = () => projectId.value ? { projectId: projectId.value } : {}
 const report = shallowRef(null)
 const board = ref(null)
 const error = ref('')
@@ -101,7 +108,7 @@ async function load(id, showHistory, filter = '') {
   error.value = ''
   report.value = null
   try {
-    const result = await get('/api/data/delivery?' + new URLSearchParams({ sessionId: id || '' }))
+    const result = await get('/api/data/delivery?' + new URLSearchParams({ sessionId: id || '', ...scope() }))
     if (!current() || request !== generation) return
     report.value = result
     board.value = packingBoard(result.certificates)
@@ -126,7 +133,7 @@ async function refresh() {
 }
 async function chooseBatch(event) {
   const select = event.target
-  const query = { sessionId: select.value }
+  const query = { sessionId: select.value, ...scope() }
   if (history.value) query.history = '1'
   if (await router.replace({ path: '/delivery', query })) select.value = batch.value?.id || ''
 }
@@ -136,7 +143,7 @@ async function commit(payload, options, success) {
   const id = batch.value.id
   try {
     if (!await confirm(options) || !current()) return
-    await post('/api/data/delivery', { ...payload, sessionId: id })
+    await post('/api/data/delivery', { ...payload, sessionId: id, ...scope() })
     if (!current()) return
     toast.success(success)
     await load(id, true, payload.action === 'dispatch' ? '' : recordStatus.value)
@@ -175,3 +182,7 @@ onMounted(() => { window.addEventListener('beforeunload', warnOnClose); loadRout
 onBeforeUnmount(() => { alive = false; window.removeEventListener('beforeunload', warnOnClose) })
 watch(() => route.fullPath, () => { if (route.name === 'Delivery') loadRoute() })
 </script>
+
+<style scoped>
+.dl-scope { padding:12px 16px; background:var(--accent-light); border-radius:10px; margin:10px 0; }
+</style>

@@ -58,7 +58,7 @@ def _certs(conn, session, number=None):
     sql = """SELECT c.cert_number AS certNumber, c.player_name AS playerName, c.org_name AS orgName,
              c.award, c.cert_round AS certRound, c.work_name AS workName, c.instructor,
              c.receiving_org AS receivingOrg, c.is_withdrawn AS withdrawn, c.packed,
-             c.session_id AS rawSession, c.updated_at AS updatedAt, d.delivery_id AS deliveryId
+             c.session_id AS rawSession, c.project_id AS projectId, c.updated_at AS updatedAt, d.delivery_id AS deliveryId
              FROM certificates c LEFT JOIN delivery_claims d
                ON d.session_id=? AND d.cert_number=c.cert_number WHERE c.session_id IN (?,?)"""
     args = (session, session, '' if session == LEGACY else session)
@@ -68,17 +68,47 @@ def _certs(conn, session, number=None):
     for row in conn.execute(sql + ' ORDER BY c.cert_number', args):
         version = hashlib.sha256(json.dumps(tuple(row), ensure_ascii=False).encode()).hexdigest()
         item = {key: row[key] or '' for key in FIELDS}
+        if row['projectId']:
+            item['projectId'] = row['projectId']
         yield {**item, 'receivingOrg': (row['receivingOrg'] or row['orgName'] or '').strip(),
                'withdrawn': row['withdrawn'] not in (0, '0', '', None) or '退赛' in item['award'],
                'packed': row['packed'] == '已打包', 'deliveryId': row['deliveryId'] or '', 'version': version}
 
 
-def _read(conn, session):
+def _scope(conn, session, project):
+    """Do not split or silently expand legacy, cross-project delivery orders."""
+    info = conn.execute('SELECT name FROM projects WHERE id=?', (project,)).fetchone()
+    _check(info and session, '指定项目或批次不可用，请返回项目待办重新选择', 409)
+    if session == LEGACY:
+        ambiguous = conn.execute("""SELECT 1 FROM certificates WHERE session_id IN ('',?)
+            GROUP BY cert_number HAVING count(*)>1 AND sum(project_id=?)>0 LIMIT 1""", (LEGACY, project)).fetchone()
+        _check(not ambiguous, '历史批次存在重号，请先在证书管理核对', 409)
+    return info['name']
+
+
+def _read(conn, session, project=''):
+    project_name = _scope(conn, session, project) if project else ''
     sessions = _sessions(conn)
     if not session and sessions:
         session = sessions[0]['id']
     certs = list(_certs(conn, session)) if session else []
     history = data_store.deliveries.for_session(session) if session else []
+    extra = {}
+    if project:
+        certs = [c for c in certs if c.get('projectId') == project]
+        _check(certs, '指定批次不再包含该项目的证书，请返回项目待办刷新', 409)
+        numbers = {c['certNumber'] for c in certs}
+        visible, mixed = [], 0
+        for order in history:
+            flags = [c['certNumber'] in numbers for c in order['manifest']]
+            if flags and all(flags):
+                visible.append(order)
+            elif any(flags):
+                mixed += 1
+        history = visible
+        sessions = [{**s, 'count': len(certs), 'pending': sum(r['status'] == 'sent' for r in history)}
+                    for s in sessions if s['id'] == session]
+        extra = {'projectName': project_name, 'mixedOrders': mixed}
     current = {c['certNumber']: c for c in certs}
     for record in history:
         if record['status'] == 'cancelled':
@@ -88,7 +118,7 @@ def _read(conn, session):
             item['changed'] = (not row or not row['packed'] or row['withdrawn']
                                or row['receivingOrg'] != record['receivingOrg']
                                or any(item.get(key) != row[key] for key in FIELDS))
-    return {'sessions': sessions, 'sessionId': session, 'certificates': certs, 'deliveries': history}
+    return {'sessions': sessions, 'sessionId': session, 'certificates': certs, 'deliveries': history, **extra}
 
 
 def _pack(conn, session, data, now):
@@ -97,6 +127,7 @@ def _pack(conn, session, data, now):
     matches = list(_certs(conn, session, number))
     _check(len(matches) == 1, '当前批次没有唯一匹配的证书，请刷新核对', 409)
     row = matches[0]
+    _check(not data.get('projectId') or row.get('projectId') == data['projectId'], '证书所属项目已变化', 409)
     _check(not row['deliveryId'], '该证书已有交付记录', 409)
     _check(not row['withdrawn'], '退赛证书不能打包', 409)
     _check(row['receivingOrg'] and row['receivingOrg'] == data.get('receivingOrg'), '收件机构不匹配，请核对', 409)
@@ -116,7 +147,8 @@ def _dispatch(conn, session, data, actor, now):
     carrier = _field(data, 'carrier', 60) if courier else ''
     tracking = _field(data, 'tracking', 100) if courier else ''
     note = _field(data, 'note', 300, required=False)
-    rows = [r for r in _certs(conn, session) if r['receivingOrg'] == org and not r['deliveryId']
+    rows = [r for r in _certs(conn, session) if (not data.get('projectId') or r.get('projectId') == data['projectId'])
+            and r['receivingOrg'] == org and not r['deliveryId']
             and r['packed'] and not r['withdrawn']]
     versions = {r['certNumber']: r['version'] for r in rows}
     _check(rows and len(versions) == len(rows) and data.get('versions') == versions,
@@ -156,16 +188,23 @@ def delivery(ctx):
         _check(has_permission(role, 'projects', 'view'), '无权查看证书', 403)
         if ctx['method'] == 'GET':
             with data_store.db.transaction() as conn:
-                return _ok({'success': True, 'editable': editable, **_read(conn, _qp(ctx, 'sessionId'))})
+                return _ok({'success': True, 'editable': editable, **_read(conn, _qp(ctx, 'sessionId'), _qp(ctx, 'projectId'))})
         _check(editable, '无权操作证书交付', 403)
         data = _json_body(ctx)
         _check(isinstance(data, dict) and data.get('action') in ('pack', 'dispatch', 'receive', 'cancel'),
                '交付操作无效')
         action = data['action']
         session = _field(data, 'sessionId', 500)
+        project = _field(data, 'projectId', 500) if 'projectId' in data else ''
+        _check(project == data.get('projectId', ''), '请核对项目编号')
         actor = user['username']
         with data_store.db.transaction(immediate=True) as conn:
             now = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+            if project:
+                _scope(conn, session, project)
+                if action in ('receive', 'cancel'):
+                    visible = _read(conn, session, project)['deliveries']
+                    _check(any(o['id'] == data.get('id') for o in visible), '请到完整批次核对交付单', 409)
             if action == 'pack':
                 result = _pack(conn, session, data, now)
                 detail = '打包' if data['packed'] else '撤回打包'

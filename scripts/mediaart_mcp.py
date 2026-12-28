@@ -9,6 +9,7 @@ MAX_LINE = 65536
 _TEXT = {'type': 'string', 'minLength': 1, 'maxLength': 500,
          'pattern': r'^(?=.*\S)[^\u0000-\u001f\u007f-\u009f]+$'}
 _FIELDS = {
+    'stage': {**_TEXT, 'description': '当前报名赛段，省略即核对全项目 / Exact registration stage, omit for all.'},
     'projectId': {**_TEXT, 'description': '从项目列表原样复制的 ID / Exact project ID.'},
     'sessionId': {**_TEXT, 'description': '从本项目批次列表原样复制的 ID / Exact batch ID.'},
     'award': {**_TEXT, 'description': '精确奖项名，省略表示全部奖项 / Exact award label.'},
@@ -40,6 +41,13 @@ _TOOLS = {tool['name']: tool for tool in (
           '汇总项目各赛段的报名、编排、签到、成绩及证书交付进度。participationAvailable 为 false 时无现场统计。'
           'Summarize event and delivery progress.',
           ('projectId',)),
+    _tool('mediaart_project_tasks',
+          '列出项目待办及处理入口名称。各项人数可重叠，不扫描文件。List outstanding tasks, excluding material scans.',
+          ('projectId',)),
+    _tool('mediaart_check_materials',
+          '按项目和可选赛段核对本地资料，只返回人数和缺件数。未配置、扫描失败和同名歧义单列。'
+          'Check missing materials on demand. Returns counts only, no file contents.',
+          ('projectId',), ('stage',)),
     _tool('mediaart_check_certificates',
           '核对本批总数、退赛和缺项，eligible 仅排除退赛。仅当 canReview 为 true 时可在同一连接打开核对页。'
           'Check certificate counts and missing fields before review. No individual records.',
@@ -52,6 +60,10 @@ _TOOLS = {tool['name']: tool for tool in (
 
 _PROJECT = {'name': 'project', 'description': '项目名称或 ID / Project name or ID', 'required': True}
 _PROMPTS = {
+    'mediaart_daily_priorities': {
+        'description': '核对项目待办和资料缺件，给出今日优先事项 / Daily priorities and material checks',
+        'arguments': [_PROJECT],
+    },
     'mediaart_project_brief': {
         'description': '盘点项目进度与待办 / Project progress and next steps',
         'arguments': [_PROJECT],
@@ -70,6 +82,13 @@ _GUIDANCE = (
     '不要索取密码、令牌或直接读取数据库。'
 )
 _STEPS = {
+    'mediaart_daily_priorities': (
+        '先用唯一 projectId 调用 mediaart_project_tasks，按赛段和批次区分待办。人数、出场人次、证书份数分开，'
+        '多项可能重叠，禁止相加。participationAvailable 为 false 表示未授权，不能写成零。'
+        '有权限时用同一 projectId 调用 mediaart_check_materials，分别列出缺件人数和项数，'
+        '将未配置要求、扫描失败、同名歧义或未核对单列，不当作齐全或缺件。'
+        '按先解决阻塞再办理的顺序给出最多三项建议及操作入口。只读，不催发、不交接、不打印。'
+    ),
     'mediaart_project_brief': (
         '用确定的 projectId 调用 mediaart_project_progress。按赛段概括报名、编排、签到和成绩，'
         '单列证书交付与签收情况。区分未提供的数据与零值，给出优先处理的事项。仅做盘点，不打开核对页。'

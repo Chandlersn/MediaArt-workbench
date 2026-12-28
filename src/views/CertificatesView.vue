@@ -12,7 +12,7 @@
       <h2>证书管理</h2>
       <div class="header-actions">
         <button class="btn-secondary" :disabled="!!quickDraft || saving"
-          @click="router.push({ path: '/delivery', query: { sessionId: activeSessionId || undefined } })"><WorkspaceIcon name="parcel" :size="16" />证书交付</button>
+          @click="router.push({ path: '/delivery', query: { sessionId: activeSessionId || undefined, projectId: activeSessionId && ctxProjectId || undefined } })"><WorkspaceIcon name="parcel" :size="16" />证书交付</button>
         <CertificateActions :selected="selectedCount" :filtered="filtered.length" :total="visibleCertificates.length"
           :press-ready="pressReady" @handoff="handoff = true"
           :disabled="!!quickDraft || saving" :print-busy="openingPrint || printing"

@@ -3,6 +3,7 @@
     <div class="page-header">
       <h2>{{ project?.name || '项目详情' }}</h2>
       <div class="detail-actions">
+        <button v-if="project" class="btn-secondary" @click="router.push({ path: '/', query: { project: project.id } })">项目待办</button>
         <button v-if="project" class="btn-secondary" @click="router.push({ path: '/reports', query: { project: project.id } })">项目看板</button>
         <button v-if="project" class="btn-primary" @click="$router.push({ path: '/events', query: { project: project.id } })">赛事现场</button>
         <button class="btn-secondary" @click="$router.push('/projects')">返回列表</button>

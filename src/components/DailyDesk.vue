@@ -63,13 +63,18 @@ import { useToast } from '../composables/useToast.js'
 const { confirm } = useConfirmDialog()
 const toast = useToast()
 const day = ref(null)
+const props = defineProps({ project: { type: String, default: '' } })
+function scoped(path) {
+  if (!props.project) return path
+  return path + (path.includes('?') ? '&' : '?') + new URLSearchParams({ project: props.project })
+}
 const shortcuts = computed(() => {
   const { canImport, canUpload, canFollow, canViewEvents, pendingDeliveries: count } = day.value
   return [
-    canImport && { route: '/intake', label: '合并报名表', icon: 'upload' },
+    canImport && { route: scoped('/intake'), label: '合并报名表', icon: 'upload' },
     canUpload && { route: '/intake?tab=files', label: '整理资料', icon: 'archive' },
-    canFollow && { route: '/intake?tab=reminders', label: '机构催收', icon: 'bell' },
-    canViewEvents && { route: '/events', label: '赛事现场', icon: 'stage' },
+    canFollow && { route: scoped('/intake?tab=reminders'), label: '机构催收', icon: 'bell' },
+    canViewEvents && { route: scoped('/events'), label: '赛事现场', icon: 'stage' },
     count != null && { route: count ? '/delivery?pending=1' : '/delivery', label: '证书交付', icon: 'parcel', count }
   ].filter(Boolean)
 })

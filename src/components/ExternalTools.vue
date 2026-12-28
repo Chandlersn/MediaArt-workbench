@@ -15,6 +15,7 @@ const review = shallowRef(null)
 const labels = {
   mediaart_list_projects: '查找项目', mediaart_list_batches: '列出证书批次',
   mediaart_project_progress: '汇总项目进度', mediaart_check_certificates: '检查证书缺项',
+  mediaart_project_tasks: '列出项目待办', mediaart_check_materials: '核对本地资料缺件',
   mediaart_open_review: '打开名单核对页'
 }
 const requestedAction = computed(() => labels[request.value?.name] || '')
@@ -87,11 +88,16 @@ async function run(entry) {
     grant.checked = null
   }
   const action = opens ? 'prepare_review' : name.slice('mediaart_'.length)
-  const data = name === 'mediaart_project_progress'
-    ? await get('/api/data/project-report?' + new URLSearchParams({ projectId: args.projectId }))
+  const projectRead = ['mediaart_project_progress', 'mediaart_project_tasks'].includes(name)
+  const scan = name === 'mediaart_check_materials'
+  const data = projectRead || scan
+    ? await get('/api/data/' + (scan ? 'material-check' : 'project-tasks') + '?' + new URLSearchParams(args))
     : await post('/api/data/external-tools', { action, ...args })
   if (!valid()) return login()
-  if (name === 'mediaart_project_progress' && data.projectId !== args.projectId) return recheck()
+  if (((projectRead || scan) && data.projectId !== args.projectId) || (projectRead && !data.report) ||
+      (scan && data.stage !== (args.stage || ''))) {
+    return fail('SCOPE_CHANGED', '项目或赛段不可用，请重新查询并确认范围。')
+  }
   const result = publicToolResult(name, data)
   if (checks && result.canReview && data.revision) {
     grant.checked = { scope: scopeKey(args), revision: data.revision, expires: Date.now() + 5 * 60000 }
@@ -140,7 +146,7 @@ onBeforeUnmount(() => {
   <dialog ref="consent" class="consent" aria-labelledby="consent-title" @cancel.prevent="decide(false)">
     <h3 id="consent-title">允许本机外部工具访问工作台？</h3>
     <p>本次请求为「{{ requestedAction }}」。请仅在你刚刚向 Codex、WorkBuddy 等客户端发起请求时允许。</p>
-    <p>本连接可在 15 分钟内读取项目和批次名称、奖项及统计，并打开证书核对页。客户端可能将结果发给其模型服务。工作台不会提供选手明细、财务金额或登录凭证。</p>
+    <p>本连接可在 15 分钟内读取项目和批次名称、奖项及待办统计，核对本地资料缺件数量，并打开证书核对页。客户端可能将结果发给其模型服务。工作台不会提供选手明细、财务金额或登录凭证。</p>
     <p>你可以随时结束共享。交接名单和打印仍需手动确认。</p>
     <div>
       <button autofocus @click="decide(false)">拒绝</button>

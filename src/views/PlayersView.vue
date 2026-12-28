@@ -24,7 +24,7 @@
     </div>
 
     <div v-if="projectFilter" class="project-filter">
-      <span>项目「{{ projectNames.get(projectFilter) || projectFilter }}」{{ missingStage ? ' · 仅未填赛段' : '' }}</span>
+      <span>项目「{{ projectNames.get(projectFilter) || projectFilter }}」{{ missingStage ? ' · 仅未填赛段' : '' }}{{ missingOrg ? ' · 仅未分配机构' : '' }}</span>
       <RouterLink to="/players">清除筛选</RouterLink>
     </div>
     <div class="filter-bar">
@@ -201,6 +201,7 @@ const selectedIds = ref(new Set())
 
 const route = useRoute()
 const projectFilter = computed(() => String(route.query.project || ''))
+const missingOrg = computed(() => route.query.missingOrg === '1' && !!projectFilter.value)
 const missingStage = computed(() => route.query.missingStage === '1' && !!projectFilter.value)
 
 const filteredAllPlayers = computed(() => {
@@ -209,7 +210,7 @@ const filteredAllPlayers = computed(() => {
   const project = projectFilter.value
   if (!project && !keyword && category === 'all') return allPlayers.value
   return allPlayers.value.filter(p =>
-    (!project || String(p.projectId) === project) && (!missingStage.value || !String(p.stage || '').trim()) &&
+    (!project || String(p.projectId) === project) && (!missingOrg.value || !p.orgId) && (!missingStage.value || !String(p.stage || '').trim()) &&
     (category === 'all' || p.category === category) && (!keyword || p.searchName.includes(keyword))
   )
 })
@@ -273,7 +274,7 @@ const handlePageSizeChange = (newPageSize) => {
 onMounted(loadPlayers)
 onBeforeUnmount(() => { loadId++ })
 
-watch([projectFilter, missingStage], () => {
+watch([projectFilter, missingStage, missingOrg], () => {
   selectedIds.value.clear()
   currentPage.value = 1
 })

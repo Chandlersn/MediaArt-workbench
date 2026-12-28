@@ -48,6 +48,8 @@ test('外部工具按连接授权，名单只在工作台展示，修改或撤�
         focusExternalTool() {},
         replyExternalTool(id, result) { responses.get(id)(result); responses.delete(id) },
         printPressStatus: async () => ({ available: true }),
+        printPressHistory: async () => ({ state: 'history', total: 1, unknown: 0,
+          recent: [{ mode: 'print', status: 'ok', trial: true, recordCount: 1, createdAt: '2026-12-28T11:00:00Z' }] }),
         printPressHandoff: async () => { window.wasSent = true; return { state: 'cancelled' } }
       }
     }, { user: auth, keys: STORAGE_KEYS })
@@ -67,6 +69,12 @@ test('外部工具按连接授权，名单只在工作台展示，修改或撤�
     const scope = { ...project, sessionId: 'w', award: '金奖', round: '省级展演' }
     const report = await call('project_progress', project)
     expect(report).toMatchObject({ success: true, certificates: { active: 2, withdrawn: 1 } })
+    const queue = await call('project_tasks', project)
+    expect(queue).toMatchObject({ materialsChecked: false, participationAvailable: true })
+    expect(queue.tasks).toContainEqual(expect.objectContaining({ scope: '冬季评奖', name: '待打包', value: 2 }))
+    expect(JSON.stringify(queue)).not.toMatch(/王小明|跨项目选手|青禾机构|P0001|finances|target/)
+    expect(await call('check_materials', project)).toMatchObject({ success: true, registered: 0, stages: [] })
+    expect(await call('project_tasks', { projectId: 'gone' })).toMatchObject({ code: 'SCOPE_CHANGED' })
     const batches = await call('list_batches', project)
     expect(batches.batches).toEqual([{ sessionId: 'w', name: '冬季评奖', stage: '初赛',
       rounds: ['省级展演'], awards: ['金奖', '银奖'], total: 3 }])
@@ -91,6 +99,10 @@ test('外部工具按连接授权，名单只在工作台展示，修改或撤�
     await expect(review).toContainText('更新后的作品')
     await expect(review).not.toContainText('跨项目选手')
     await expect(review).not.toContainText('李明')
+    await button('核对批印坊进度').click()
+    await expect(review).toContainText('试打已提交')
+    await expect(review).toContainText('无法证明实际出纸')
+    expect(await page.evaluate(() => !!window.wasSent)).toBe(false)
     sample.certificates[0].workName = '第三稿'
     await save(sample)
     await button('交接并打开批印坊').click()

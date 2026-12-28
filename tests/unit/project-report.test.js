@@ -33,7 +33,7 @@ describe('项目看板', () => {
     assert.deepEqual(task('缺收件机构').target, {
       path: '/certificates', query: { projectId: project.id, sessionId: 'b&2', reportIssue: 'org' }
     })
-    assert.deepEqual(task('待签收').target, { path: '/delivery', query: { sessionId: 'b&2', pending: '1' } })
+    assert.deepEqual(task('待签收').target, { path: '/delivery', query: { projectId: project.id, sessionId: 'b&2', pending: '1' } })
     assert.deepEqual(batchTarget(project.id, 'b&2').query, { projectId: project.id, sessionId: 'b&2' })
   })
 

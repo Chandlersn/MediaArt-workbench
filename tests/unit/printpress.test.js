@@ -138,3 +138,36 @@ describe('批印坊本地交接', () => {
     assert.deepEqual(calls, [])
   })
 })
+
+describe('批印坊历史核对', () => {
+  it('按匹配的名单和任务编号去重，分清试打、部分和未知记录，只读且不回传明细', async () => {
+    const { run, calls, datasets } = mockPress()
+    assert.equal((await bridge.history(batch, run)).state, 'absent')
+    await transfer(batch, run)
+    calls.length = 0
+    const job = { datasetId: datasets[0].id, id: 'job_a', mode: 'print', status: 'ok', trial: true,
+      createdAt: '2026-12-28T12:00:00Z', recordCount: 1, totalRows: 2, partial: true, detail: '私密姓名' }
+    const read = args => args[0] === 'job'
+      ? [job, job, { ...job, datasetId: 'other' }, { ...job, id: 'unknown', status: 'unverified' },
+        { ...job, id: 'job_b', status: 'failed', mode: 'pdf', trial: false, createdAt: '2026-12-29T01:00:00Z' }]
+      : run(args)
+    const result = await bridge.history(batch, read)
+    assert.equal(result.total, 2)
+    assert.equal(result.unknown, 1)
+    assert.equal(result.recent[0].status, 'failed')
+    assert.ok(result.recent[1].trial && result.recent[1].partial)
+    assert.ok(!JSON.stringify(result).includes('私密姓名'))
+    assert.deepEqual(calls, [['dataset', 'list'], ['dataset', 'get', job.datasetId]])
+    assert.equal((await bridge.history({ ...batch, sessionId: '另一场' }, read)).state, 'absent')
+    datasets[0].rows[0].姓名 = '已更新'
+    assert.equal((await bridge.history(batch, read)).state, 'conflict')
+    datasets.push(datasets[0])
+    assert.equal((await bridge.history(batch, read)).state, 'conflict')
+  })
+
+  it('占用和格式错误都不能推断历史为空', async () => {
+    assert.equal((await bridge.history({}, null)).state, 'invalid')
+    assert.equal((await bridge.history(batch, mockPress({ failAt: 'dataset list', message: 'BUSY' }).run)).state, 'busy')
+    assert.equal((await bridge.history(batch, async () => null)).state, 'failed')
+  })
+})

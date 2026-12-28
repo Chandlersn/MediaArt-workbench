@@ -134,6 +134,9 @@ onMounted(async () => {
     return
   }
 
+  if (!isEdit.value && route.query?.project && projects.value.some(p => p.id === route.query.project)) {
+    formData.value.projectId = route.query.project
+  }
   if (isEdit.value) {
     const player = playerStore.getPlayerById(route.params.id)
     if (!player) { error('选手不存在，请返回列表'); return }
