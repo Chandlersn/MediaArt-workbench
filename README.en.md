@@ -33,7 +33,11 @@ The application interface is in Simplified Chinese. This README and the [English
 | [Delivery](docs/workflows.en.md#certificate-delivery) | Scan certificates by recipient, record pickup or shipping and confirm receipt manually. | A manifest for each handoff, including cancelled deliveries |
 | [Reporting](docs/workflows.en.md#project-dashboard) | Review progress by round, organization and batch. View project finances with the appropriate permissions. | A copyable summary and an Excel workbook |
 
-**New in 2.11 · [Project tasks](docs/workflows.en.md#project-tasks).** Select a project once, then open the right round, certificate batch or delivery list from Home. Check missing files on demand. [Desktop](docs/images/desk.png) · [Narrow screen](docs/images/desk-mobile.png)
+**New in 2.12 · [Registration and score checks](docs/workflows.en.md#registration-and-score-checks)**
+
+Check possible duplicates before an event, then review missing scores and advancement records by stage. Run the check from Home or ask Codex or WorkBuddy for a read-only summary. With 10,000 synthetic records, median local save requests took 4.01 ms to add a participant and 4.57 ms to edit the work title on a certificate. [Scope and benchmark commands](docs/性能验证.md)
+
+**[Project tasks](docs/workflows.en.md#project-tasks).** Select a project once, then open the right round, certificate batch or delivery list from Home. Check missing files on demand. [Desktop](docs/images/desk.png) · [Narrow screen](docs/images/desk-mobile.png)
 
 **Codex and WorkBuddy.** Copy your local MCP configuration from Help (使用说明) in the desktop app. Ask your assistant for a progress report or certificate check. Participant rows stay in Workbench. [Connection guide and prompts](docs/external-tools.en.md)
 
@@ -45,7 +49,7 @@ The application interface is in Simplified Chinese. This README and the [English
 
 ### Windows desktop
 
-If you have the Windows x64 installer, run `MediaArt-Workbench-2.11.0-win-x64.exe` and open the desktop shortcut. The installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations.
+If you have the Windows x64 installer, run `MediaArt-Workbench-2.12.0-win-x64.exe` and open the desktop shortcut. The installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations.
 
 On the first launch with an empty database, the app creates an `admin` account. Find its initial password in `%APPDATA%\MediaArt-workbench\workbench\data\initial_password.txt`. Change it after signing in and protect the password file.
 
@@ -100,7 +104,7 @@ For frontend development, leave the Python service running and run `npm.cmd run 
 | `npm.cmd run test:e2e` | Build the frontend and test browser workflows against an isolated database. Windows uses Edge by default. |
 | `npm.cmd run build:win` | Build the Windows x64 installer in `dist-output-final/` |
 
-[Testing guide](tests/README.md) · [Benchmarks](docs/性能验证.md) · [OpenAPI specification](server/swagger/openapi.yaml) · [Brand assets](branding/README.md)
+[Architecture](docs/architecture.md#maintainer-guide) · [Testing guide](tests/README.md) · [Benchmarks](docs/性能验证.md) · [OpenAPI specification](server/swagger/openapi.yaml) · [Brand assets](branding/README.md)
 
 ## Contributing
 

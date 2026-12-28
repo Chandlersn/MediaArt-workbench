@@ -13,9 +13,9 @@ import pytest
 
 @pytest.fixture
 def icon_api(tmp_path, monkeypatch):
-    resources = types.ModuleType('server.resources.routes')
+    resources = types.ModuleType('server.resources.locations')
     resources.get_archives_dir = lambda: str(tmp_path / 'archives')
-    monkeypatch.setitem(sys.modules, 'server.resources.routes', resources)
+    monkeypatch.setitem(sys.modules, 'server.resources.locations', resources)
     spec = importlib.util.spec_from_file_location(
         '_isolated_icon_routes', Path(__file__).resolve().parents[2] / 'server/archive/routes.py')
     module = importlib.util.module_from_spec(spec)

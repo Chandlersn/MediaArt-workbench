@@ -103,6 +103,7 @@ def main():
         try:
             application.run_startup_checks()
             with FixtureServer((application.HOST, application.PORT), FixtureHandler) as httpd:
+                httpd.request_database = data_store.db
                 print(f'E2E server: http://127.0.0.1:{httpd.server_address[1]}', flush=True)
                 try:
                     httpd.serve_forever()
@@ -110,6 +111,7 @@ def main():
                     pass
         finally:
             try:
+                data_store.db.requests.close()
                 close_fixture_connections()
                 if cleanup_errors:
                     raise RuntimeError(

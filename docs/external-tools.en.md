@@ -26,27 +26,39 @@ Workbench asks before a new connection can access data. If you just requested th
 
 ## Prompts to copy
 
-Replace the names with your own. If your client supports MCP prompts, it can also list and retrieve the three built-in Chinese templates in 2.11. Reconnect after upgrading if a client cached an older tool list.
+Replace the names with your own. If your client supports MCP prompts, it can also list and retrieve the four built-in Chinese templates in 2.12. Reconnect after upgrading if a client cached an older tool list.
 
-**Daily priorities** · `mediaart_daily_priorities(project)`
+### Registration and score checks
+
+> Use mediaart to review Winter Showcase. Ask me to pick the project if several match. Report repeated ID groups and same-organization name matches with missing IDs separately. Do not add them together. List attendees awaiting scores and advancement records to review by source stage. Read only.
+
+`mediaart_risk_review(project)` requires project, participant and organization view access. Zero counts as scored. Check flagged advancements against the participant’s project and the original batch and destination stage in their history. The tool returns counts without names or ID numbers. Open 报名与成绩预检 on Home to follow up.
+
+### Daily priorities
+
+`mediaart_daily_priorities(project)`
 
 > Use mediaart to check pending tasks and missing materials for Winter Showcase. Ask me to choose if project names overlap. Report missing participants and missing items per registration stage. Separate failed scans, ambiguous names and stages without requirements. Suggest three priorities with the relevant actions. Read only. Do not contact anyone, transfer data or print.
 
 For a quick check, request tasks alone. Only the separate material check scans files. It returns counts without file paths or participant details.
 
-**Daily briefing** · `mediaart_project_brief(project)`
+### Daily briefing
+
+`mediaart_project_brief(project)`
 
 > Use mediaart to summarize Winter Showcase. For each event stage, report registrations, participants without slots, pending check-ins and attendees awaiting scores. Include packing, shipping and receipt counts. Suggest three priorities. Mark restricted data as unavailable. Do not open a review.
 
-**Check only**
+### Check only
 
 > Check gold certificates for the preliminary round of Winter Showcase. Report the total, withdrawals, eligible count and counts missing a name, work title, instructor or submitting organization. Missing fields can overlap. Do not open a review or export individual records.
 
-**Prepare for PrintPress** · `mediaart_printpress_review(project, stage?, award?)`
+### Prepare for PrintPress
+
+`mediaart_printpress_review(project, stage?, award?)`
 
 > Check gold certificates for the preliminary round of Winter Showcase. Confirm the batch, eligible count and missing fields. If a project, batch or award is ambiguous, ask me to choose. Keep every filter. If eligible, open the PrintPress review in Workbench and stop. I will confirm the transfer, check a proof and print.
 
-**If you also connected PrintPress separately**
+### If you also connected PrintPress separately
 
 > Open the Workbench review for the chosen batch. Wait for me to confirm the transfer and share the list name. If PrintPress tools are available, check that list against the template in read-only mode. Report missing fields. Stop if unavailable or busy. Do not import again, rebind templates or print.
 
@@ -63,6 +75,7 @@ PrintPress history is checked manually on the desktop. External tools do not pri
 | `mediaart_list_projects` | `query?`, `offset?` | Names, project IDs and pagination |
 | `mediaart_list_batches` | `projectId`, `offset?` | Batch IDs, names, stage, certificate rounds, awards and totals |
 | `mediaart_project_progress` | `projectId` | Participation by stage and certificate delivery totals. `participationAvailable=false` indicates restricted access. |
+| `mediaart_project_risks` | `projectId` | `duplicateCardGroups` and `sameNameGroups` can overlap. `stages` includes `unscored` and `promotionConflicts` by source stage. |
 | `mediaart_project_tasks` | `projectId` | Tasks with scope, count, unit and action. Counts may overlap. `materialsChecked=false` means files have not been checked by this tool. |
 | `mediaart_check_materials` | `projectId`, `stage?` | Totals and a `stages` array. Omit stage for the project or use an exact registration stage. |
 | `mediaart_check_certificates` | `projectId`, `sessionId`, `award?`, `round?` | `total`, `withdrawn`, `eligible`, `missingName`, `missingWork`, `missingInstructor`, `missingOrg`, `canReview` |

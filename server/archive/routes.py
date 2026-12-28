@@ -37,7 +37,7 @@ _FALLBACK_ICON_PATHS = {
 # 否则退回 BASE_DIR/MediaArt_Archives。
 # ⚠️ 此前这里是 os.path.join(BASE_DIR, 'MediaArt_Archives')，绕过了配置：用户在设置里
 # 改了归档目录后，归档管理页仍然读写默认目录（而资源中心走的是配置），两边会不一致。
-from server.resources.routes import get_archives_dir
+from server.resources.locations import get_archives_dir
 from server.utils.trash import send_to_trash
 from server.materials.metadata import move_metadata
 ARCHIVE_DIR = get_archives_dir()
@@ -201,7 +201,7 @@ class ArchiveRouter:
         用途：修正历史「机械名」（如 主体__类型_随机数），让人给出可读的标题。
         推荐格式：`主体_标题_日期.扩展名`（前端预填当前名，可改）。
         """
-        from server.resources.routes import _sanitize_filename
+        from server.resources.file_names import _sanitize_filename
         body = request_context.get('body', b'')
         data = json.loads(body) if body else {}
         path = data.get('path', '')

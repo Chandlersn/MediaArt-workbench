@@ -146,7 +146,13 @@ export const usePlayerStore = defineStore('player', () => {
     try {
       const isNew = !playerData.id
       let saved
-      if (!isNew && singleEdit) {
+      if (isNew && dataService.supportsPlayerCreate?.()) {
+        const fields = persistedPlayer(playerData)
+        for (const key of ['id', 'createdAt', 'updatedAt']) delete fields[key]
+        saved = await dataService.createPlayer(fields)
+        revision = null
+        players.value.push(saved)
+      } else if (!isNew && singleEdit) {
         const index = players.value.findIndex(p => p.id === playerData.id)
         if (index === -1) throw new Error('选手不存在，请刷新后重试')
         const before = persistedPlayer(players.value[index])

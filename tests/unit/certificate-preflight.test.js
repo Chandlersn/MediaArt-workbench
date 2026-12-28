@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, nextTick } from 'vue'
+import { useCertificatePrintWorkflow } from '../../src/composables/useCertificatePrintWorkflow.js'
 import { useCertificatePrintPreflight } from '../../src/composables/useCertificatePrintPreflight.js'
 import { printReferenceKey } from '../../src/utils/printReferences.js'
 
@@ -44,11 +45,10 @@ function fixture({ canEdit = true } = {}) {
     return checked(issues, `token-${calls.checked.length}`)
   }
   const env = {
-    ref, computed, watch, nextTick, useCertificatePrintPreflight, certKey,
+    certKey,
     selectedList: selection, selectedKeys: ref(new Set()), certificates: rows,
-    saving: ref(false), canEditCertificates: ref(canEdit),
-    userStore: { loadPermissions: async () => {} }, router: { push() {} },
-    dataService: { load: async () => {}, getData: () => templates },
+    canEditCertificates: ref(canEdit),
+    loadTemplates: async () => templates, openTemplates() {},
     loadPrintIndex: async () => {},
     validatePrint: async payload => {
       calls.checked.push(clone(payload))
@@ -62,27 +62,20 @@ function fixture({ canEdit = true } = {}) {
     archivePrint: async payload => { calls.archived.push(clone(payload)); return { success: true } },
     openHtmlWindow: html => calls.opened.push(html),
     warning: message => calls.warnings.push(message), toastError: message => calls.errors.push(message), success() {},
-    console: { warn() {} },
-    certStore: { updateCert: async (number, patch, sessionId) => {
+    updateCert: async (number, patch, sessionId) => {
       calls.saves.push({ number, patch: clone(patch), sessionId })
       if (io.save) return io.save(number, patch, sessionId)
       const index = rows.value.findIndex(item => item.certNumber === number && item.sessionId === sessionId)
       if (index === -1) return null
       rows.value[index] = { ...rows.value[index], ...patch }
       return rows.value[index]
-    } }
+    }
   }
-  const source = read('src/views/CertificatesView.vue')
-  const print = source.slice(source.indexOf('const showPrint ='), source.indexOf('const removeCert ='))
-  const edit = source.slice(source.indexOf('const editing ='), source.indexOf('const renderCharts ='))
-  const view = new Function(...Object.keys(env), `${print}\n${edit}\nreturn {
-    openPrint,runPrint,closePrint,checkPrint,fillPrintIssue,closeEdit,saveEdit,editing,editFromPrint,editDrawer,
-    showPrint,printing,printReferences,printTplId,printCheck,printCheckError,printReady,checkingPrint,printAttemptError,printPreviewToken
-  };`)(...Object.values(env))
+  const view = useCertificatePrintWorkflow(env)
   view.editDrawer.value = { querySelector: selector => ({
     matches: () => true, focus: () => calls.focused.push(selector), scrollIntoView() {}
   }) }
-  return { ...view, rows, selection, calls, io, saving: env.saving }
+  return { ...view, rows, selection, calls, io }
 }
 
 describe('Certificate print check and correction', () => {

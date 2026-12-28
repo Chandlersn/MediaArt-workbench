@@ -7,7 +7,7 @@ const net = require('node:net')
 const { randomUUID, randomBytes } = require('node:crypto')
 
 const tools = new Set(['mediaart_list_projects', 'mediaart_list_batches', 'mediaart_project_progress',
-  'mediaart_project_tasks', 'mediaart_check_materials', 'mediaart_check_certificates', 'mediaart_open_review'])
+  'mediaart_project_tasks', 'mediaart_project_risks', 'mediaart_check_materials', 'mediaart_check_certificates', 'mediaart_open_review'])
 const failure = (code, message) => ({ success: false, code, message })
 
 function endpointPath(packaged) {

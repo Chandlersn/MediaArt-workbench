@@ -71,6 +71,48 @@ describe('Certificate quick correction', () => {
     assert.equal(view.calls.length, 0)
   })
 
+  it('passes the full-ledger position and skips removed rows after an immutable reorder', async () => {
+    const old = { certNumber: 'A', sessionId: 'old', workName: 'Before' }
+    const visible = ['A', 'B', 'C', 'D'].map(certNumber => ({ certNumber, sessionId: 'active', workName: '' }))
+    let rows = [old, ...visible]
+    const positions = []
+    const view = useCertificateQuickEdit({ canEdit: () => true, records: () => rows,
+      update: async (certNumber, patch, sessionId, position) => {
+        positions.push(position)
+        assert.equal(rows[position].certNumber, certNumber)
+        assert.equal(rows[position].sessionId, sessionId)
+        rows = rows.map((row, i) => i === position ? { ...row, ...patch } : row)
+        if (positions.length === 1) rows = [rows[4], old, rows[1], rows[3]]
+        return true
+      }
+    })
+    assert.ok(view.begin(visible[0], 'workName', visible))
+    assert.equal(view.indexIn(visible), 0)
+    view.draft.value.value = 'First'
+    await view.save(true)
+    assert.equal(view.draft.value.certNumber, 'C')
+    assert.equal(view.indexIn([rows[0], rows[3]]), 1)
+    view.draft.value.value = 'Third'
+    await view.save(true)
+    assert.equal(view.draft.value.certNumber, 'D')
+    assert.equal(view.indexIn([rows[0]]), 0)
+    view.draft.value.value = 'Last'
+    await view.save(true)
+    assert.deepEqual(positions, [1, 3, 0])
+    assert.equal(view.draft.value, null)
+  })
+
+  it('never redirects a missing draft to another batch with the same number', async () => {
+    const view = fixture()
+    view.begin(view.rows[1], 'instructor', view.rows.slice(1))
+    view.rows.splice(1, 1)
+    view.draft.value.value = 'Unsaved'
+    assert.equal(await view.save(true), false)
+    assert.equal(view.calls.length, 0)
+    assert.equal(view.draft.value.value, 'Unsaved')
+    assert.match(view.error.value, /不存在/)
+  })
+
   it('a record deleted before saving cannot be reported as saved', async () => {
     const view = fixture()
     view.begin(view.rows[1], 'workName', view.rows.slice(1))

@@ -43,10 +43,11 @@ from server.archive.taxonomy import SUBDIRS, strip_seq, resolve_subdir_for_type
 from server.utils.auth_middleware import extract_user_from_request
 from server.utils.permissions import has_permission
 from server.materials.metadata import store_material_file
-from server.resources.routes import (
-    _ok, _parse_multipart, _safe_under, valid_entity_name, _sanitize_filename, _compose_filename,
-    get_archives_dir,
+from server.resources.file_names import (
+    _parse_multipart, _safe_under, valid_entity_name, _sanitize_filename, _compose_filename,
 )
+from server.resources.http import _ok
+from server.resources.locations import get_archives_dir
 
 logger = logging.getLogger(__name__)
 

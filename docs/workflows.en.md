@@ -25,6 +25,12 @@ New users start with nine shortcuts in 常用. Follow the four numbered steps fo
 3. Click 核对资料 to check files against stage and organization requirements. Missing rules, ambiguous legacy files and failed scans appear separately. Recheck after changing files. Refreshing or switching projects clears the previous check.
 4. The [daily priorities prompt](external-tools.en.md) can request both checks from an external assistant.
 
+### Registration and score checks
+
+Choose a project and click 报名与成绩预检. Use 查看项目名单 to review possible duplicates. The two group counts can overlap. The check is read-only. Collapse the results and reopen them to refresh after edits.
+
+Select 补录 for the relevant stage to enter scores or 核实 to review advancement records. Zero is a valid score. Later advancement does not invalidate a matching earlier batch. You can also [ask an assistant for a summary](external-tools.en.md#registration-and-score-checks).
+
 ## Registration and files
 
 ![Import preview showing a suspected duplicate left unchecked when merging Excel and CSV files](images/registration.png)

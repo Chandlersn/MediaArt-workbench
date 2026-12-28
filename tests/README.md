@@ -26,6 +26,12 @@ npm run test:e2e
 
 Python 依赖见根目录 `requirements.txt`。浏览器验收需要 Python 3.9 或以上、Node.js 20 或以上；Windows 默认使用已安装的 Microsoft Edge，其他平台需先执行 `npx playwright install chromium`。
 
+## 2.12 模块边界与性能
+
+- [路由依赖与权限](python/test_resource_contracts.py)、[连接隔离与回滚](python/test_request_connections.py)、[单条保存与搜索](python/test_row_commands.py)。
+- [项目预检](python/test_project_risks.py)、[设置模块](unit/settings-modules.test.js)、[证书补录队列](unit/certificate-quick-edit.test.js)。
+- [保存请求与补录队列复测](../docs/性能验证.md)使用模拟数据。耗时随设备而变，回归测试单独断言数据正确性。
+
 ## 本地 MCP
 
 [协议测试](python/test_mediaart_mcp.py)检查握手、通知、工具参数、提示和错误脱敏。[连接器测试](python/test_connect.py)在临时目录中用模拟回环服务验证配置、复用和断线处理。[授权查询测试](python/test_external_tools.py)覆盖真实 JWT、项目权限、分页、退赛、同号和交接前复核。[桌面通信测试](unit/external-bridge.test.js)只在本机临时端口运行，[返回字段测试](unit/external-tools.test.js)验证输出白名单。以上测试不需要外部助手账号。

@@ -7,7 +7,7 @@ from math import isfinite
 from server.database.store import data_store
 from server.resources.delivery import LEGACY, _name as session_name
 from server.resources.events import can_view_events
-from server.resources.routes import _ok, _qp
+from server.resources.http import _ok, _qp
 from server.utils.permissions import has_permission
 
 

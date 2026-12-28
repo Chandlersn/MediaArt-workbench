@@ -89,12 +89,12 @@ class SearchRouter:
     def _collect_files(self, q: str, type_filter: str, entity: str,
                        date_from: str, date_to: str) -> List[Dict[str, Any]]:
         """walk 归档目录 + 素材库，按文件名(含相对路径)匹配 q，并按 type/entity/date 过滤。"""
-        from server.resources.routes import get_archives_dir, RESOURCES_DIR
+        from server.resources.locations import get_archives_dir, get_resources_dir
         hits: List[Dict[str, Any]] = []
         limit = 200
         ql = q.lower()
         entity_l = entity.lower()
-        roots = [('archive', get_archives_dir()), ('resource', RESOURCES_DIR)]
+        roots = [('archive', get_archives_dir()), ('resource', get_resources_dir())]
         for kind, base in roots:
             if not os.path.isdir(base):
                 continue

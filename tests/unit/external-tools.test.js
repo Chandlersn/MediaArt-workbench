@@ -1,4 +1,4 @@
-import { publicToolResult, validateTool } from '../../src/utils/externalTools.js'
+import { matchesToolScope, publicToolResult, toolLabel, toolRequest, validateTool } from '../../src/utils/externalTools.js'
 
 const projects = 'mediaart_list_projects'
 const batches = 'mediaart_list_batches'
@@ -19,12 +19,14 @@ const certificates = {
 }
 
 describe('外部工具参数与返回范围', () => {
-  it('只接受七个工具各自的参数，保留原始精确筛选值', () => {
+  it('只接受八个工具各自的参数，保留原始精确筛选值', () => {
     const filters = Object.freeze({ ...scope, round: '省级展演', award: ' 金奖 ' })
     assert.ok(validateTool(projects, {}))
+    assert.ok(validateTool('mediaart_project_risks', { projectId: 'p1' }))
+    assert.equal(validateTool('mediaart_project_risks', { projectId: 'p1', stage: '初赛' }), false)
     assert.ok(validateTool('mediaart_project_tasks', { projectId: 'p1' }))
     assert.ok(validateTool('mediaart_check_materials', { projectId: 'p1', stage: '复赛' }))
-    for (const name of ['mediaart_project_tasks', 'mediaart_check_materials']) {
+    for (const name of ['mediaart_project_tasks', 'mediaart_project_risks', 'mediaart_check_materials']) {
       assert.equal(validateTool(name, {}), false)
       assert.equal(validateTool(name, { projectId: 'p1', stage: ' ' }), false)
       assert.equal(validateTool(name, { projectId: 'p1', path: 'file' }), false)
@@ -48,6 +50,43 @@ describe('外部工具参数与返回范围', () => {
     assert.equal(validateTool(progress, { projectId: 'p1', offset: 0 }), false)
     assert.equal(validateTool('mediaart_print', scope), false)
     assert.equal(validateTool('constructor', {}), false)
+  })
+
+  it('按白名单生成固定请求，不接受客户端传入的请求路径、操作或扩大的范围', () => {
+    const risk = 'mediaart_project_risks'
+    const args = { projectId: '冬季 + /?&' }
+    const path = toolRequest(risk, args).path
+    assert.equal(path, '/api/data/project-risks?' + new URLSearchParams(args))
+    assert.equal(toolRequest(review, scope).body.action, 'prepare_review')
+    assert.equal(toolRequest(check, scope).body.action, 'check_certificates')
+    assert.equal(toolRequest(progress, args).path, toolRequest('mediaart_project_tasks', args).path)
+    assert.ok(matchesToolScope(risk, args, args))
+    assert.equal(matchesToolScope(risk, args, { projectId: 'other' }), false)
+    assert.equal(matchesToolScope('mediaart_check_materials', args, { ...args, stage: '初赛' }), false)
+    assert.equal(matchesToolScope(progress, args, { ...args, report: null }), false)
+    assert.throws(() => toolRequest(risk, { ...args, path: 'other' }))
+    assert.throws(() => toolRequest(review, { ...scope, action: 'advance' }))
+    assert.throws(() => toolRequest('constructor', args))
+    assert.equal(toolLabel('constructor'), '')
+    assert.ok(toolLabel(risk).includes('晋级'))
+  })
+
+  it('风险只输出计数和场次赛段，拒绝矛盾的总数、组数与晋级状态', () => {
+    const stage = { name: '初赛', scheduled: 3, present: 2, unscored: 1, advanced: 1, promotionConflicts: 1 }
+    const input = { ...stage, success: true, projectId: 'p1', registered: 3, duplicateCardGroups: 1,
+      sameNameGroups: 1, stages: [{ ...stage, playerName: '私密', idCard: '证件' }], org: '单位' }
+    const projectRisks = data => publicToolResult('mediaart_project_risks', data)
+    const result = projectRisks(input)
+    assert.deepEqual(result.stages, [stage])
+    assert.ok(!/私密|证件|单位/.test(JSON.stringify(result)))
+    assert.equal(result.sameNameGroups, 1)
+    for (const override of [{ registered: 1 }, { duplicateCardGroups: -1 }, { stages: [stage, stage] },
+      { scheduled: 4 }, { stages: [{ ...stage, name: '' }] }]) {
+      assert.throws(() => projectRisks({ ...input, ...override }))
+    }
+    for (const override of [{ advanced: 2 }, { present: 4 }, { promotionConflicts: 2 }, { unscored: 0.5 }]) {
+      assert.throws(() => projectRisks({ ...input, ...override, stages: [{ ...stage, ...override }] }))
+    }
   })
 
   it('按 Unicode 码点计数，限制查找长度与页偏移', () => {

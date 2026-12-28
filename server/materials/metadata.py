@@ -16,7 +16,7 @@ _LOCK = threading.RLock()
 
 
 def _path_key(path, archive_root=None):
-    from server.resources.routes import get_archives_dir
+    from server.resources.locations import get_archives_dir
     candidate = os.path.normcase(os.path.abspath(path))
     for prefix, directory in (
         ('archive', archive_root or get_archives_dir()),

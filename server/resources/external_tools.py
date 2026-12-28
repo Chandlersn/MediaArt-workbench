@@ -6,7 +6,7 @@ import unicodedata
 from server.database.store import data_store
 from server.print.routes import MAX_PRINT_RECORDS
 from server.resources.delivery import LEGACY, _name as session_name
-from server.resources.routes import _json_body, _ok
+from server.resources.http import _json_body, _ok
 
 PAGE_SIZE = 30
 REVIEW_KEYS = {'projectId', 'sessionId', 'round', 'award'}

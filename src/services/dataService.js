@@ -3,6 +3,8 @@ import { post, get } from './http.js'
 
 let _data = null
 let playerEdit = false
+let playerCreate = false
+let certificateEdit = false
 let _loading = null
 let generation = 0
 let _queue = Promise.resolve()
@@ -40,6 +42,10 @@ export async function load(sections) {
       }
       if (request.full || request.keys.has('players')) {
         playerEdit = result.playerEdit === true && Array.isArray(data.players)
+        playerCreate = result.playerCreate === true && Array.isArray(data.players)
+      }
+      if (request.full || request.keys.has('certificates')) {
+        certificateEdit = result.certificateEdit === true && Array.isArray(data.certificates)
       }
       if (request.full) {
         _data = data
@@ -65,7 +71,7 @@ export async function load(sections) {
 
 export function clearData() {
   generation++
-  playerEdit = false
+  playerEdit = playerCreate = certificateEdit = false
   _queue = Promise.resolve()
   _data = null
   _loading = null
@@ -124,22 +130,45 @@ export function supportsPlayerEdit() {
   return playerEdit
 }
 
-export function savePlayerEdit(before, changes) {
-  const payload = { _playerEdit: clone({ before, changes }) }
+export function supportsPlayerCreate() {
+  return playerCreate
+}
+
+export function supportsCertificateEdit() {
+  return certificateEdit
+}
+
+function writeRow(section, command, args, verify) {
+  const input = clone(args)
   const session = generation
   _loading = null
   return enqueue(async () => {
     if (session !== generation || !_data) throw new Error('登录状态已改变，请重新加载')
-    const result = await post('/api/data/save', payload)
-    if (session !== generation) throw new Error('登录状态已改变，请重新加载')
-    if (!result.success || result.player?.id !== payload._playerEdit.before.id) {
-      throw new Error(result.message || '无法确认选手保存结果，请刷新后核对')
-    }
-    // 其他行可能被另一窗口改过。下次整段写入必须重新加载名单与对应版本。
-    delete _data.players
-    delete _data._revisions.players
-    return result.player
+    const result = await post('/api/data/save', { [command]: input })
+    if (session !== generation || !_data) throw new Error('登录状态已改变，请重新加载')
+    if (!result?.success) throw new Error(result?.message || '保存失败，请刷新后核对')
+    // 单条回执不能为另一窗口的其他行背书，下次批量操作必须重新核对整段版本。
+    delete _data[section]
+    delete _data._revisions[section]
+    const saved = verify(result, input)
+    if (!saved) throw new Error('无法确认保存结果，请刷新后核对')
+    return saved
   })
+}
+
+export function savePlayerEdit(before, changes) {
+  return writeRow('players', '_playerEdit', { before, changes }, ({ player }, input) =>
+    player?.id === input.before.id && player)
+}
+
+export function createPlayer(fields) {
+  return writeRow('players', '_playerCreate', fields, ({ player }) => player?.id && player)
+}
+
+export function saveCertificateEdit(before, changes) {
+  return writeRow('certificates', '_certificateEdit', { before, changes }, ({ certificate }, input) =>
+    certificate?.certNumber === input.before.certNumber &&
+    (certificate.sessionId || 'legacy-import') === (input.before.sessionId || 'legacy-import') && certificate)
 }
 
 export function isLoaded(key) {

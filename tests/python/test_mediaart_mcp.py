@@ -46,7 +46,7 @@ def test_negotiate_protocol_and_only_discover_public_tools():
         assert replies[1]['result'] == {}
         tools = {tool['name']: tool for tool in replies[2]['result']['tools']}
         assert set(tools) == {'mediaart_list_projects', 'mediaart_list_batches', 'mediaart_project_progress',
-                              'mediaart_project_tasks', 'mediaart_check_materials',
+                              'mediaart_project_tasks', 'mediaart_project_risks', 'mediaart_check_materials',
                               'mediaart_check_certificates', 'mediaart_open_review'}
         assert all(t['inputSchema']['additionalProperties'] is False for t in tools.values())
         assert tools['mediaart_list_projects']['inputSchema']['properties']['query']['maxLength'] == 200
@@ -62,6 +62,7 @@ def test_dispatch_preserves_scope_and_returns_compatible_utf8_content():
                 ('mediaart_list_batches', {'projectId': '项目甲', 'offset': 0}),
                 ('mediaart_project_progress', {'projectId': '项目甲'}),
                 ('mediaart_project_tasks', {'projectId': '项目甲'}),
+                ('mediaart_project_risks', {'projectId': '项目甲'}),
                 ('mediaart_check_materials', {'projectId': '项目甲', 'stage': '初赛'}),
                 ('mediaart_check_certificates', scope), ('mediaart_open_review', scope)]
     body = b''.join(rpc('tools/call', {'name': name, 'arguments': args, '_meta': {'progressToken': i}}, i)
@@ -87,6 +88,11 @@ def test_invalid_parameters_never_broaden_a_tool_call():
         ('mediaart_list_projects', args) for args in (
             {'query': ' '}, {'query': '甲' * 201}, {'offset': True}, {'offset': -1},
             {'offset': 0.1}, {'offset': 2147483648}, {'query': 2}, {'access_token': 'SECRET'},
+        )
+    ] + [
+        ('mediaart_project_risks', args) for args in (
+            {}, {'projectId': ' '}, {'projectId': ['p']}, {'projectId': 'p', 'stage': '初赛'},
+            {'projectId': 'p', 'idCard': 'SECRET'}, {'projectId': 'p', 'action': 'advance'},
         )
     ] + [
         ('mediaart_open_review', args) for args in (
@@ -156,7 +162,8 @@ def test_reusable_prompts_embed_data_separately_and_require_confirmation():
             + rpc('prompts/get', {'name': name, 'arguments': {**scope, 'send': 'yes'}}))
     replies, calls = exchange(body)
     assert not calls
-    assert {p['name'] for p in replies[1]['result']['prompts']} == {brief['name'], name, 'mediaart_daily_priorities'}
+    assert {p['name'] for p in replies[1]['result']['prompts']} == {
+        brief['name'], name, 'mediaart_daily_priorities', 'mediaart_risk_review'}
     assert 'mediaart_project_progress' in replies[2]['result']['messages'][0]['content']['text']
     message, = replies[3]['result']['messages']
     text = message['content']['text']
@@ -172,3 +179,13 @@ def test_daily_priorities_requires_exact_project_and_separates_unknowns():
     text = replies[1]['result']['messages'][0]['content']['text']
     assert not calls and text.index('mediaart_project_tasks') < text.index('mediaart_check_materials')
     assert '同名歧义' in text and '不打印' in text and '禁止相加' in text
+
+
+def test_risk_review_prompt_only_uses_project_id_and_never_combines_groups():
+    params = {'name': 'mediaart_risk_review', 'arguments': {'project': '冬季展演'}}
+    invalid = {**params, 'arguments': {**params['arguments'], 'stage': '决赛'}}
+    replies, calls = exchange(start() + rpc('prompts/get', params) + rpc('prompts/get', invalid))
+    text = replies[1]['result']['messages'][0]['content']['text']
+    assert not calls and text.index('mediaart_list_projects') < text.index('mediaart_project_risks')
+    assert '仅' in text and '禁止相加' in text and '0 分' in text and '不改分' in text and '不合并' in text
+    assert replies[2]['error']['code'] == -32602

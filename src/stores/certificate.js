@@ -97,6 +97,9 @@ export const useCertificateStore = defineStore('certificate', () => {
     return result
   }
   let revisions = {}
+  let patchedLedger = null
+  let needsDefaults = false
+  const fromServer = rows => rows.map(c => ({ ...c, sessionId: c.sessionId || LEGACY_SESSION }))
   const error = ref(null)
   const lastImport = ref(null)
 
@@ -155,7 +158,9 @@ export const useCertificateStore = defineStore('certificate', () => {
       await dataService.load(['certificates', 'certSettings'])
       const raw = dataService.getData('certificates') || []
       // 旧数据（无 sessionId）统一归入 legacy 会话，保证可见、可切换
-      certificates.value = raw.map(c => ({ ...c, sessionId: c.sessionId || LEGACY_SESSION }))
+      certificates.value = fromServer(raw)
+      patchedLedger = null
+      needsDefaults = false
       certSettings.value = normalizeSettings(dataService.getData('certSettings'))
       selectAvailableSession()
       revisions = { certificates: dataService.getRevision('certificates'), certSettings: dataService.getRevision('certSettings') }
@@ -172,14 +177,14 @@ export const useCertificateStore = defineStore('certificate', () => {
 
   const loadCertificates = () => enqueue(readCertificates)
 
-  const transaction = (operation) => enqueue(async () => {
+  const transaction = (operation, { keepOriginal = false } = {}) => enqueue(async () => {
     await ensureLoaded()
     // 设置中的 sessionMeta、templates、defaults 也必须整块替换。
     const before = {
       certificates: certificates.value,
       certSettings: { ...certSettings.value },
       activeSessionId: activeSessionId.value,
-      lastImport: lastImport.value
+      lastImport: lastImport.value, needsDefaults
     }
     loading.value = true
     error.value = null
@@ -192,7 +197,10 @@ export const useCertificateStore = defineStore('certificate', () => {
       certSettings.value = before.certSettings
       activeSessionId.value = before.activeSessionId
       lastImport.value = before.lastImport
-      loaded.value = false
+      needsDefaults = before.needsDefaults
+      // A retry after a conflict must compare against the same original row.
+      // Reloading silently here would apply the stale draft over another operator's edit.
+      loaded.value = keepOriginal
       error.value = e.message
       throw e
     } finally {
@@ -205,11 +213,27 @@ export const useCertificateStore = defineStore('certificate', () => {
     if (!loaded.value) throw new Error(error.value || '证书数据加载失败，无法保存，请重试')
   }
 
+  // A row reply covers only that row. Validate the last committed immutable ledger
+  // before using a fresh revision to save a bulk edit, import or deletion.
+  const verifyPatchedLedger = async () => {
+    await dataService.load(['certificates'])
+    const current = fromServer(dataService.getData('certificates'))
+    if (JSON.stringify(current) !== JSON.stringify(patchedLedger)) {
+      throw new Error('证书台账已被其他操作修改，请刷新核对后重试')
+    }
+    revisions.certificates = dataService.getRevision('certificates')
+  }
+
   const persistSections = async (keys) => {
+    if (patchedLedger && keys.includes('certificates')) await verifyPatchedLedger()
     const values = { certificates: certificates.value, certSettings: certSettings.value }
     for (const key of keys) dataService.setData(key, values[key], revisions[key])
     const result = await dataService.save()
     for (const key of keys) revisions[key] = result._revisions?.[key] ?? revisions[key]
+    if (keys.includes('certificates')) {
+      patchedLedger = null
+      needsDefaults = true
+    }
   }
 
   const getCertById = (certNumber, sessionId) => {
@@ -421,18 +445,43 @@ export const useCertificateStore = defineStore('certificate', () => {
       loading.value = false
     }
   })
-  const updateCert = (certNumber, patch, sessionId) => transaction(async () => {
-    await ensureLoaded()
+  const updateCert = (certNumber, patch, sessionId, position) => transaction(async () => {
     const sid = sessionId || activeSessionId.value || LEGACY_SESSION
-    const idx = certificates.value.findIndex(c => c.certNumber === certNumber && (c.sessionId || LEGACY_SESSION) === sid)
+    const matches = c => c?.certNumber === certNumber && (c.sessionId || LEGACY_SESSION) === sid
+    const fast = dataService.supportsCertificateEdit?.()
+    if (fast && needsDefaults) {
+      // After a bulk insert the server may have filled in missing columns or timestamps.
+      await dataService.load(['certificates'])
+      if (dataService.getRevision('certificates') !== revisions.certificates) {
+        throw new Error('证书台账已变化，请重新加载')
+      }
+      certificates.value = fromServer(dataService.getData('certificates'))
+      needsDefaults = false
+    }
+    const rows = certificates.value
+    const idx = Number.isInteger(position) && matches(rows[position]) ? position : rows.findIndex(matches)
     if (idx < 0) return null
-    const merged = { ...certificates.value[idx], ...patch, sessionId: sid, updatedAt: new Date().toISOString() }
-    const next = certificates.value.slice()
-    next[idx] = merged
+    const before = rows[idx]
+    const next = rows.slice()
+    if (fast) {
+      const changes = {}
+      for (const key of ['playerName', 'groupName', 'award', 'certRound', 'workName', 'instructor',
+        'language', 'promotion', 'packed', 'orgName', 'receivingOrg']) {
+        if (Object.hasOwn(patch, key) && patch[key] !== before[key]) changes[key] = patch[key]
+      }
+      if (!Object.keys(changes).length) return before
+      const saved = await dataService.saveCertificateEdit(before, changes)
+      next[idx] = { ...saved, sessionId: sid }
+      revisions.certificates = null
+      patchedLedger = next
+      certificates.value = next
+      return next[idx]
+    }
+    next[idx] = { ...before, ...patch, sessionId: sid, updatedAt: new Date().toISOString() }
     certificates.value = next
     await persistSections(['certificates'])
-    return merged
-  })
+    return next[idx]
+  }, { keepOriginal: true })
   const deleteCert = (certNumber, sessionId) => transaction(async () => {
     await ensureLoaded()
     const sid = sessionId || activeSessionId.value || LEGACY_SESSION

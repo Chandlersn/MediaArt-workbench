@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 # 数据库文件路径
 from server.config import BASE_DIR
+from server.database.request_connections import RequestConnections
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 DB_FILE = os.path.join(DATA_DIR, 'workbench.db')
 SCHEMA_FILE = os.path.join(os.path.dirname(__file__), 'schema.sql')
@@ -55,6 +56,7 @@ class Database:
         parent, filename = os.path.split(self.db_path)
         self.backup_dir = os.path.join(parent, 'backup' if filename == 'workbench.db' else filename + '.backups')
         self._connection_key = os.path.normcase(os.path.realpath(self.db_path))
+        self.requests = RequestConnections()
         self._ensure_db_dir()
         self._init_db()
 
@@ -103,6 +105,10 @@ class Database:
             conn.execute("PRAGMA journal_mode = WAL")  # 使用 WAL 模式提高并发性能
             _local.connections[self._connection_key] = conn
         return _local.connections[self._connection_key]
+
+    def request_scope(self):
+        """HTTP requests may borrow this database's idle connections. Other callers keep thread affinity."""
+        return self.requests.bind(_local, self._connection_key)
 
     def close_connection(self):
         """关闭数据库连接"""
@@ -813,44 +819,9 @@ class DataStore:
             print(f"每日自动备份跳过（不影响保存）: {e}")
 
     def edit_player(self, before, changes):
-        """按原始行做乐观并发校验。仅修改白名单中的字段，外键约束始终开启。"""
-        from server.search.index import player_index_ready, refresh_player
-        from server.utils.validators import validate_person_fields
-
-        allowed = {'name', 'gender', 'category', 'level', 'orgId', 'projectId', 'phone',
-                   'note', 'stage', 'stageHistory', 'idCard', 'customFields'}
-        if not isinstance(before, dict) or not isinstance(before.get('id'), str) or not before['id']:
-            raise ValueError('缺少原始选手记录')
-        if not isinstance(changes, dict) or not changes or changes.keys() - allowed:
-            raise ValueError('选手修改字段无效')
-        changes = dict(changes)
-        json.dumps(changes, allow_nan=False)
-        for key, value in changes.items():
-            expected = {'stageHistory': list, 'customFields': dict}.get(key, str)
-            if value is not None and not isinstance(value, expected):
-                raise ValueError(f'选手字段类型不正确：{key}')
-            if key == 'stageHistory' and any(not isinstance(r, dict) for r in (value or [])):
-                raise ValueError('晋级记录格式不正确')
-            if key in ('projectId', 'orgId') and value == '':
-                changes[key] = None
-        if 'name' in changes and not (changes['name'] or '').strip():
-            raise ValueError('姓名不能为空')
-        if message := validate_person_fields(changes):
-            raise ValueError(message)
-
-        player_id = before['id']
-        with self.db.transaction(immediate=True) as conn:
-            current = self.players.get_by_id(player_id)
-            if not current or current != before:
-                raise SnapshotConflictError(['players'])
-            incremental = player_index_ready(conn)
-            self.players.update(player_id, changes)
-            if incremental:
-                refresh_player(conn, player_id)
-            self._update_version(self.get_version(), conn)
-            saved = self.players.get_by_id(player_id)
-        self._daily_backup()
-        return saved
+        """Compatibility entry point for callers outside the HTTP layer."""
+        from server.database.row_commands import edit_player
+        return edit_player(self, before, changes)
 
     def save_all_data(self, data: Dict, revision_result: Optional[Dict] = None) -> bool:
         """原子保存出现的数据段。HTTP 必须提供 _revisions；内部迁移可省略。"""

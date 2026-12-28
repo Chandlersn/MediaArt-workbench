@@ -5,7 +5,7 @@ from datetime import datetime
 from server.database.store import data_store
 from server.resources.events import can_view_events
 from server.resources.project_report import _certificates, _participation
-from server.resources.routes import _ok, _qp
+from server.resources.http import _ok, _qp
 from server.utils.permissions import has_permission
 
 

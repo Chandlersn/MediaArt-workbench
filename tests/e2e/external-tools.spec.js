@@ -17,6 +17,7 @@ test('外部工具按连接授权，名单只在工作台展示，修改或撤�
   })
   const sample = {
     players: [], finances: [], eventRuns: [], eventEntries: [], deliveries: [],
+    organizations: [{ id: 'org', name: '青禾机构' }],
     projects: [{ id: 'winter', name: '冬季展演' }, { id: 'summer', name: '夏季展演' }],
     certSettings: { sessionMeta: { w: { name: '冬季评奖', stage: '初赛', projectId: 'winter', kind: 'event' } } },
     certificates: [cert('P0001', '王小明', '金奖'), cert('P0002', '李明', '银奖'),
@@ -75,6 +76,17 @@ test('外部工具按连接授权，名单只在工作台展示，修改或撤�
     expect(JSON.stringify(queue)).not.toMatch(/王小明|跨项目选手|青禾机构|P0001|finances|target/)
     expect(await call('check_materials', project)).toMatchObject({ success: true, registered: 0, stages: [] })
     expect(await call('project_tasks', { projectId: 'gone' })).toMatchObject({ code: 'SCOPE_CHANGED' })
+    expect(await call('project_risks', { ...project, stage: '初赛' })).toMatchObject({ code: 'INVALID_ARGUMENTS' })
+    sample.players = ['a', 'b', 'c'].map(id => ({
+      id, name: '同名学员', projectId: id === 'c' ? 'summer' : 'winter', stage: '初赛', orgId: 'org',
+      idCard: id === 'b' ? '' : '00000020000101003X'
+    }))
+    await save(sample)
+    const risks = await call('project_risks', project)
+    expect(risks).toEqual({
+      success: true, projectId: 'winter', registered: 2, duplicateCardGroups: 0, sameNameGroups: 1,
+      scheduled: 0, present: 0, unscored: 0, advanced: 0, promotionConflicts: 0, stages: []
+    })
     const batches = await call('list_batches', project)
     expect(batches.batches).toEqual([{ sessionId: 'w', name: '冬季评奖', stage: '初赛',
       rounds: ['省级展演'], awards: ['金奖', '银奖'], total: 3 }])

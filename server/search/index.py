@@ -22,7 +22,7 @@ FTS5 自带的分词器对中文都不够用（均已实测）：
 ## 索引新鲜度
 
 业务表的变更在同一事务中标记关联模块，覆盖快照、批量导入和打印留痕。
-单行编辑同步更新已就绪的选手索引，其余在模块下次搜索时刷新。用独立 rowid 区间使 FTS5 能直接定位指定模块。
+单行编辑同步更新已就绪的选手和证书索引，其余在模块下次搜索时刷新。用独立 rowid 区间使 FTS5 能直接定位指定模块。
 """
 
 import json
@@ -39,7 +39,7 @@ LEGACY_TYPE_MAP = {'solutions': 'guide', 'practices': 'tip', 'training': 'refere
 
 INDEXED_REV_KEY = 'searchIndexedRev'
 # 改动索引格式、内容或 MODULE_ORDER 后递增，使旧库按需重建。
-INDEX_VERSION = 5
+INDEX_VERSION = 6
 MODULE_SPAN = 1 << 40
 
 
@@ -142,9 +142,35 @@ def _player_rows(conn, player_id=None):
                f"/players/{p['id']}", split_chars(body))
 
 
+def _certificate_rows(conn, key=None):
+    sql = 'SELECT rowid, * FROM certificates'
+    if key is not None:
+        sql += ' WHERE cert_number=? AND session_id=?'
+    start, end = _bounds('certificates')
+    for c in _rows(conn, sql, key or ()):
+        rowid = start + c['rowid']
+        if not start <= rowid <= end:
+            raise ValueError('证书行号超出搜索索引区间')
+        title = c.get('player_name') or '(未命名)'
+        sub = ' '.join(x for x in (c.get('award'), c.get('cert_round')) if x)
+        number = c['cert_number']
+        session = c.get('session_id') or 'legacy-import'
+        identity = json.dumps([number, session], ensure_ascii=False, separators=(',', ':'))
+        route = '/certificates?' + urlencode({'sessionId': session, 'certNumber': number})
+        yield (rowid, identity, 'certificates', title, sub,
+            c.get('award') or '', c.get('org_name') or '',
+            _date_of(c), route,
+            split_chars(_join_text(c.get('player_name'), c.get('award'), c.get('work_name'),
+                       c.get('cert_number'), c.get('cert_round'), c.get('group_name'),
+                       c.get('instructor'), c.get('org_name'), c.get('receiving_org'),
+                       c.get('language'), c.get('promotion'))))
+
+
 def _build_docs(conn, module: str) -> Iterator[Tuple]:
     if module == 'players':
         yield from _player_rows(conn)
+    elif module == 'certificates':
+        yield from _certificate_rows(conn)
     else:
         for i, doc in enumerate(_module_docs(conn, module), _bounds(module)[0]):
             yield (i, *doc)
@@ -170,22 +196,6 @@ def _module_docs(conn, module: str) -> Iterator[Tuple]:
                 _date_of(o), f"/organizations/{o.get('id')}",
                 _join_text(o.get('name'), o.get('type'), o.get('contact'),
                            o.get('phone'), o.get('note')))
-
-    if module == 'certificates':
-        for c in _rows(conn, 'SELECT * FROM certificates'):
-            title = c.get('player_name') or '(未命名)'
-            sub = ' '.join(x for x in (c.get('award'), c.get('cert_round')) if x)
-            number = c['cert_number']
-            session = c.get('session_id') or 'legacy-import'
-            identity = json.dumps([number, session], ensure_ascii=False, separators=(',', ':'))
-            route = '/certificates?' + urlencode({'sessionId': session, 'certNumber': number})
-            yield doc(identity, title, sub,
-                c.get('award') or '', c.get('org_name') or '',
-                _date_of(c), route,
-                _join_text(c.get('player_name'), c.get('award'), c.get('work_name'),
-                           c.get('cert_number'), c.get('cert_round'), c.get('group_name'),
-                           c.get('instructor'), c.get('org_name'), c.get('receiving_org'),
-                           c.get('language'), c.get('promotion')))
 
     if module == 'finances':
         for f in _rows(conn, 'SELECT * FROM finances'):
@@ -276,17 +286,33 @@ def player_index_ready(conn):
     return _version_ok(conn) and not _dirty(conn, ('players',))
 
 
-def refresh_player(conn, player_id):
-    """只用于修改前索引已就绪的单行更新。匹配不确定时保留触发器的全量重建标记。"""
-    row = next(_player_rows(conn, player_id), None)
+def certificate_index_ready(conn):
+    return _version_ok(conn) and not _dirty(conn, ('certificates',))
+
+
+def _refresh_row(conn, module, row, inserting=False):
+    """Only clear the trigger marker if this was the only pending change and its row matches."""
     if row is None:
         return
     existing = conn.execute('SELECT doc_id FROM search_index WHERE rowid = ?', (row[0],)).fetchone()
-    if not existing or existing[0] != player_id:
-        return
-    conn.execute('DELETE FROM search_index WHERE rowid = ?', (row[0],))
+    if inserting:
+        if existing:
+            return
+    else:
+        if not existing or existing[0] != row[1]:
+            return
+        conn.execute('DELETE FROM search_index WHERE rowid = ?', (row[0],))
     conn.execute(_INSERT_DOC, row)
-    conn.execute("DELETE FROM search_dirty WHERE module = 'players'")
+    conn.execute('DELETE FROM search_dirty WHERE module = ?', (module,))
+
+
+def refresh_player(conn, player_id, inserting=False):
+    _refresh_row(conn, 'players', next(_player_rows(conn, player_id), None), inserting)
+
+
+def refresh_certificate(conn, number, session):
+    # The independent printLogs marker is intentionally preserved.
+    _refresh_row(conn, 'certificates', next(_certificate_rows(conn, (number, session)), None))
 
 
 def ensure_fresh(conn, targets=MODULE_ORDER):

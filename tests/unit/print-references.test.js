@@ -1,9 +1,10 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { ref, computed, watch } from 'vue'
-import { useCertificatePrintPreflight } from '../../src/composables/useCertificatePrintPreflight.js'
+import { useCertificatePrintWorkflow } from '../../src/composables/useCertificatePrintWorkflow.js'
+import { useCertificatePrintHistory } from '../../src/composables/useCertificatePrintHistory.js'
 import {
-  parsePrintReferences, printReferenceKey, printReferenceNumber, indexPrintReferences
+  parsePrintReferences, printReferenceKey, printReferenceNumber
 } from '../../src/utils/printReferences.js'
 
 const source = file => fs.readFileSync(new URL(`../../src/views/${file}.vue`, import.meta.url), 'utf8')
@@ -20,7 +21,7 @@ const clone = value => JSON.parse(JSON.stringify(value))
 function printIO() {
   const calls = { generated: [], archived: [], opened: [], errors: [] }
   const env = {
-    ref, computed, watch, useCertificatePrintPreflight, confirm: async () => true,
+    ref, computed, watch, confirm: async () => true,
     validatePrint: async payload => ({ success: true, itemCount: payload.certNumbers.length,
       issueCount: 0, issues: [], canGenerate: true, validationToken: 'checked-token' }),
     generatePrint: async payload => {
@@ -61,13 +62,10 @@ describe('Print references retain certificate sessions', () => {
       selection.value = [{ certNumber: 'CHANGED', sessionId: 'another' }]
       return result
     }
-    Object.assign(env, {
-      selectedList: selection, selectedKeys: ref(new Set()), saving: ref(false),
-      loadPrintIndex: async () => {},
-      dataService: { load: async () => {}, getData: () => [{ id: 'template', name: 'Certificates', fields: [] }] },
-      userStore: { loadPermissions: async () => {} }, router: { push() {} }
+    const view = useCertificatePrintWorkflow({
+      ...env, selectedList: selection, selectedKeys: ref(new Set()), loadPrintIndex: async () => {},
+      loadTemplates: async () => [{ id: 'template', name: 'Certificates', fields: [] }], openTemplates() {}
     })
-    const view = execute(pick('CertificatesView', 'const showPrint =', 'const removeCert ='), env, 'openPrint,runPrint')
     await view.openPrint()
     await view.runPrint()
     assert.deepEqual(calls.errors, [])
@@ -95,6 +93,27 @@ describe('Print references retain certificate sessions', () => {
     })
   }
 
+  it('ignores older history and field data arriving after a refresh', async () => {
+    const logs = []
+    const catalogs = []
+    const first = { certNumber: 'A', sessionId: 's', workName: '' }
+    const view = useCertificatePrintHistory({
+      certificates: ref([first]),
+      fetchPrintLogs: () => new Promise(resolve => logs.push(resolve)),
+      fetchFieldCatalog: () => new Promise(resolve => catalogs.push(resolve))
+    })
+    const old = Promise.all([view.loadPrintIndex(), view.loadFieldCatalog()])
+    const latest = Promise.all([view.loadPrintIndex(), view.loadFieldCatalog()])
+    logs[1]({ success: true, logs: [{ ref_ids: [first], printed_at: '2026-12-28', title: 'current' }] })
+    catalogs[1]({ success: true, fields: [{ column: 'workName' }, { column: 'certNumber' }] })
+    await latest
+    logs[0]({ success: true, logs: [] })
+    catalogs[0]({ success: true, fields: [] })
+    await old
+    assert.equal(view.printHist(first).title, 'current')
+    assert.deepEqual(view.incompleteFields.value, [{ column: 'workName', missing: 1, total: 1 }])
+  })
+
   it('certificate history separates matching sessions and unassigned legacy history', async () => {
     const first = { certNumber: 'P0001', sessionId: 'first-session' }
     const second = { certNumber: 'P0001', sessionId: 'second-session' }
@@ -104,10 +123,7 @@ describe('Print references retain certificate sessions', () => {
       { ref_ids: JSON.stringify(['P0001']), printed_at: '2026-09-01', title: 'Legacy' },
       { ref_ids: '{broken', printed_at: '2026-10-03', title: 'Invalid' }
     ]
-    const env = { printLogIndex: ref({}), indexPrintReferences, printReferenceKey,
-      fetchPrintLogs: async () => ({ success: true, logs }) }
-    const view = execute(pick('CertificatesView', 'const loadPrintIndex =', 'onMounted(async'), env,
-      'loadPrintIndex,printHist,legacyPrintHist')
+    const view = useCertificatePrintHistory({ fetchPrintLogs: async () => ({ success: true, logs }) })
     await view.loadPrintIndex()
     assert.deepEqual(view.printHist(first), { count: 1, last: '2026-10-01', title: 'First' })
     assert.deepEqual(view.printHist(second), { count: 1, last: '2026-10-02', title: 'Second' })

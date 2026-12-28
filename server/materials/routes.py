@@ -40,7 +40,8 @@ from typing import Dict, Any, List, Optional
 from urllib.parse import unquote
 
 from server.database.store import data_store
-from server.resources.routes import get_archives_dir, _content_disposition, valid_entity_name
+from server.resources.file_names import _content_disposition, valid_entity_name
+from server.resources.locations import get_archives_dir
 from server.archive.taxonomy import strip_seq, MATERIAL_TYPE_TO_SUBDIR
 from server.utils.auth_middleware import extract_user_from_request
 from server.materials.intake import player_directory

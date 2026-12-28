@@ -1,4 +1,6 @@
 import fs from 'node:fs'
+import { useResourceCategories } from '../../src/components/settings/useResourceCategories.js'
+import { exportCSV } from '../../src/components/settings/dataExport.js'
 import assert from 'node:assert/strict'
 import { ref, computed } from 'vue'
 import { defineStore, setActivePinia, createPinia } from 'pinia'
@@ -51,16 +53,10 @@ function store(file, name, dataService) {
 }
 
 function settingsCategories(dataService) {
-  const text = read('src/views/SettingsView.vue')
-  const section = text.slice(text.indexOf('let categoriesRevision ='), text.indexOf('const importData ='))
   const errors = []
-  const env = {
-    dataService, resourceCategories: ref([]), newCategory: ref({}),
-    editingCategoryIndex: ref(-1), showCategoryModal: ref(true),
-    error: message => errors.push(message), console: quietConsole
-  }
-  const actions = new Function(...Object.keys(env), `${section}\nreturn {loadResourceCategories,saveCategory,removeCategory};`)(...Object.values(env))
-  return { ...env, ...actions, errors }
+  const editor = useResourceCategories(dataService, message => errors.push(message))
+  editor.editCategory()
+  return { ...editor, errors }
 }
 
 describe('Data service integration regressions', () => {
@@ -170,23 +166,17 @@ describe('Data service integration regressions', () => {
 
 describe('Knowledge CSV', () => {
   it('exports legacy dates, updated/created dates and an empty date without inventing a timestamp', async () => {
-    const source = read('src/views/SettingsView.vue')
-    const fragment = source.slice(source.indexOf('const exportDataCSV ='), source.indexOf('</script>'))
     const rows = [
       { id: '1', date: '2020-04-12', updatedAt: '2022-01-01' },
       { id: '2', updatedAt: '2026-03-04T08:00:00', createdAt: '2025-01-01' },
       { id: '3', createdAt: '2026-10-08 12:24:00' },
       { id: '4' }
     ]
-    let blob
-    const env = {
-      dataService: { load: async keys => assert.deepEqual(keys, ['knowledge']), getData: () => ({ guide: rows }) },
-      exportOptions: ref({ knowledge: true }),
-      URL: { createObjectURL: value => { blob = value }, revokeObjectURL() {} },
-      document: { createElement: () => ({ click() {} }), body: { appendChild() {}, removeChild() {} } }
-    }
-    await new Function(...Object.keys(env), fragment + '\nreturn exportDataCSV()')(...Object.values(env))
-    const csv = (await blob.text()).trim().split('\n').slice(2)
+    const csvText = await exportCSV({
+      load: async keys => assert.deepEqual(keys, ['knowledge']),
+      getData: () => ({ guide: rows })
+    }, { knowledge: true })
+    const csv = csvText.trim().split('\n').slice(2)
     assert.deepEqual(csv.map(line => line.split(',')[5]), ['2020-04-12', '2026-03-04', '2026-10-08', ''])
   })
 })

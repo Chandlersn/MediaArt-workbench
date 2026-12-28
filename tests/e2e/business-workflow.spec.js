@@ -70,7 +70,9 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     await choose(page, group(page, '所属项目'), '浏览器验收项目')
     await choose(page, group(page, '所属机构'), '浏览器验收机构')
     await choose(page, group(page, '当前阶段'), '初赛')
+    const registration = page.waitForRequest('**/api/data/save')
     await saveAndWait(page, page.getByRole('button', { name: '添加选手', exact: true }))
+    expect(Object.keys((await registration).postDataJSON())).toEqual(['_playerCreate'])
     await expect(page).toHaveURL(/#\/players$/)
     const players = (await snapshot(page)).players
     expect(players).toHaveLength(1)
@@ -196,6 +198,24 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     expect((await rearchived).status()).toBe(200)
     await reprintDocument.close()
     await expect(page.locator('.log-table tbody tr')).toHaveCount(2)
+  })
+
+  await test.step('按需加载设置弹窗，导出 CSV 时只包含选中的业务段', async () => {
+    await page.goto('/#/settings')
+    const exportBox = page.getByRole('dialog', { name: '导出数据配置' })
+    await expect(exportBox).toHaveCount(0)
+    await page.getByRole('button', { name: '导出数据', exact: true }).click()
+    await exportBox.getByLabel('项目数据', { exact: true }).uncheck()
+    await exportBox.getByLabel('机构数据', { exact: true }).uncheck()
+    await exportBox.getByLabel('身份证号', { exact: true }).uncheck()
+    const file = page.waitForEvent('download')
+    await exportBox.getByRole('button', { name: '确认导出' }).click()
+    const csv = await readFile(await (await file).path(), 'utf8')
+    expect(csv).toContain('验收选手')
+    expect(csv).not.toMatch(/=== 项目数据|=== 机构数据|身份证号/)
+    await expect(exportBox).toHaveCount(0)
+    await page.getByRole('button', { name: '+ 添加分类' }).click()
+    await page.getByRole('dialog', { name: '添加分类' }).getByRole('button', { name: '取消' }).click()
   })
 
   await test.step('真实备份、修改项目、从界面恢复并重新读取业务结果', async () => {

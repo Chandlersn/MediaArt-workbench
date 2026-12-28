@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import { ref, shallowRef, computed } from 'vue'
+import { ref, shallowRef, nextTick } from 'vue'
+import { useCertificateLedger, useCertificateSelection } from '../../src/composables/useCertificateLedger.js'
+import { useCertificateIntake } from '../../src/composables/useCertificateIntake.js'
 import { linkCertificateRows, ROUND_ORDER } from '../../src/utils/certificateLedger.js'
-import { printReferenceKey } from '../../src/utils/printReferences.js'
-
-const source = fs.readFileSync(new URL('../../src/views/CertificatesView.vue', import.meta.url), 'utf8')
-function viewSection(start, end, env, names) {
-  const body = source.slice(source.indexOf(start), source.indexOf(end))
-  return new Function(...Object.keys(env), `${body}\nreturn { ${names} }`)(...Object.values(env))
-}
 
 describe('Certificate ledger imports', () => {
   it('preserves first-match order for renamed organizations, aliases and duplicate names', () => {
@@ -57,25 +51,56 @@ describe('Certificate ledger imports', () => {
     assert.deepEqual(rows.map(r => r.certRound), ['省级展演', '全国展演'])
   })
 
+  it('ignores stale or cancelled Excel previews and blocks an import if the project changed', async () => {
+    const files = new Map()
+    const imports = []
+    const view = useCertificateIntake({
+      parseFile: file => new Promise(resolve => files.set(file.name, resolve)),
+      isLoaded: () => true,
+      orgStore: { loaded: true, organizations: [{ id: 'o', name: 'Org' }], loadOrganizations() {} },
+      playerStore: { loaded: true, players: [{ id: 'a', name: 'A', orgId: 'o' }], loadPlayers() {} },
+      certStore: { importCertificates: rows => imports.push(rows) },
+      toastError: assert.fail, success() {}
+    })
+    const preview = { preview: { unique: 1 }, rows: [{ playerName: 'A', orgName: 'Org' }] }
+    const choose = name => view.onFileChange({ target: { files: [{ name }] } })
+    const oldest = choose('old.xlsx')
+    const current = choose('new.xlsx')
+    files.get('new.xlsx')(preview)
+    await current
+    files.get('old.xlsx')(preview)
+    await oldest
+    assert.equal(view.preview.value.fileName, 'new.xlsx')
+    view.importProjectId.value = 'p'
+    const pending = view.confirmImport()
+    view.importProjectId.value = 'other'
+    await pending
+    assert.deepEqual(imports, [])
+    const cancelled = choose('cancelled.xlsx')
+    view.cancelImport()
+    files.get('cancelled.xlsx')(preview)
+    await cancelled
+    assert.equal(view.preview.value, null)
+  })
+
   it('shares an in-flight roster request, blocks failed imports, and ignores canceled drafts', async () => {
     const errors = []
     const imports = []
-    const preview = shallowRef({ fileName: 'ledger', _rows: [{ playerName: 'A', orgName: 'Org' }] })
-    const draft = preview.value
+    const draft = { fileName: 'ledger', _rows: [{ playerName: 'A', orgName: 'Org' }] }
     let reads = 0
     let canReadOrgs = false
     const prompts = []
     const orgStore = { loaded: false, loadOrganizations: async () => { reads++ }, organizations: [] }
-    const showSync = ref(false)
-    const view = viewSection('const loadingRoster =', 'const runSync =', {
-      dataService: { isLoaded: key => key === 'players' || canReadOrgs },
+    const view = useCertificateIntake({
+      isLoaded: key => key === 'players' || canReadOrgs,
       confirm: async ({ message }) => prompts.push(message) === 2,
-      ref, preview, orgStore, showSync, importing: ref(false), importProjectId: ref('p'),
-      playerStore: { loaded: true, loadPlayers: async () => {}, players: [] },
+      orgStore, playerStore: { loaded: true, loadPlayers: async () => {}, players: [] },
       certStore: { importCertificates: async rows => imports.push(rows) },
-      linkCertificateRows, cancelImport: () => { preview.value = null },
       toastError: msg => errors.push(msg), success() {}
-    }, 'toggleSync, confirmImport')
+    })
+    const { preview, showSync } = view
+    preview.value = draft
+    view.importProjectId.value = 'p'
     await Promise.all([view.toggleSync(), view.confirmImport()])
     assert.equal(reads, 1)
     assert.equal(showSync.value, false)
@@ -110,12 +135,9 @@ describe('Certificate selection', () => {
       { orgId: 'c', playerName: 'C', instructor: 'Teacher' }
     ]
     const visibleCertificates = shallowRef(rows)
-    const keyword = ref('')
-    const view = viewSection('const reportIssue =', 'const pagedRows =', {
-      computed, visibleCertificates, keyword, route: { query: {} },
-      ctxOrgId: ref('a'), ctxOrgName: ref('Club'), ctxProjectId: ref(''), ctxMissing: ref(false),
-      filterAward: ref('未分类'), filterRound: ref(''), filterPacked: ref('待核对')
-    }, 'candidates, filtered')
+    const view = useCertificateLedger({ visibleCertificates })
+    view.setQuery({ orgId: 'a', orgName: 'Club', award: '未分类', packed: '待核对' })
+    const { keyword } = view
     const candidates = view.filtered.value
     assert.deepEqual(candidates, rows.slice(0, 2))
     keyword.value = ' TEACHER '
@@ -127,13 +149,35 @@ describe('Certificate selection', () => {
     assert.equal(view.filtered.value.length, 1)
   })
 
+  it('preserves report and exact-number scopes, then resets an invalid page after filtering', async () => {
+    const visibleCertificates = shallowRef([
+      { certNumber: 'A', projectId: 'winter', missingWorkName: 1 },
+      { certNumber: 'AA', projectId: 'winter', missingWorkName: 1 },
+      { certNumber: 'withdrawn', projectId: 'winter', isWithdrawn: 1, missingWorkName: 1 },
+      { certNumber: 'B', projectId: 'summer', missingWorkName: 1 }
+    ])
+    const view = useCertificateLedger({ visibleCertificates, activeSessionId: ref('s'), projectOptions: ref([]) })
+    view.setQuery({ projectId: 'winter', reportIssue: 'work', sessionId: 's', certNumber: 'A' })
+    assert.equal(view.candidates.value.length, 2)
+    assert.deepEqual(view.filtered.value, [visibleCertificates.value[0]])
+    view.keyword.value = ''
+    view.onPageSizeChange(1)
+    view.currentPage.value = 2
+    await nextTick()
+    assert.equal(view.pagedRows.value[0].certNumber, 'AA')
+    view.keyword.value = 'A'
+    await nextTick()
+    assert.equal(view.currentPage.value, 1)
+    view.clearScope()
+    assert.equal(view.reportIssue.value, '')
+    assert.equal(view.candidates.value.length, 4)
+  })
+
   it('counts only visible identities, preserves other sessions, and prints in ledger order', () => {
     const first = { certNumber: 'C1', sessionId: 's1' }
     const second = { certNumber: 'C2', sessionId: 's1' }
     const visibleCertificates = shallowRef([first, second])
-    const view = viewSection('const certKey =', 'const showPrint =', {
-      ref, computed, printReferenceKey, visibleCertificates, pagedRows: visibleCertificates
-    }, 'toggleSelect, toggleSelectPage, selectedList, selectedCount')
+    const view = useCertificateSelection(visibleCertificates, visibleCertificates)
     view.toggleSelect(second)
     view.toggleSelect(first)
     assert.equal(view.selectedCount.value, 2)

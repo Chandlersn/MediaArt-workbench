@@ -513,7 +513,7 @@
 
 <script setup>
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import { ref, shallowRef, computed, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
@@ -522,14 +522,16 @@ import { useProjectStore } from '../stores/project'
 import { useOrganizationStore } from '../stores/organization'
 import { usePlayerStore } from '../stores/player'
 import { useUserStore } from '../stores/user'
-import { useCertificatePrintPreflight } from '../composables/useCertificatePrintPreflight'
+import { useCertificatePrintWorkflow } from '../composables/useCertificatePrintWorkflow.js'
+import { useCertificatePrintHistory } from '../composables/useCertificatePrintHistory.js'
 import { useCertificateQuickEdit } from '../composables/useCertificateQuickEdit'
 import PrintPressHandoff from '../components/PrintPressHandoff.vue'
 import CertificateActions from '../components/CertificateActions.vue'
 import CertificatePrintPreview from '../components/CertificatePrintPreview.vue'
-import { linkCertificateRows, ROUND_ORDER } from '../utils/certificateLedger'
+import { useCertificateLedger, useCertificateSelection } from '../composables/useCertificateLedger.js'
+import { useCertificateIntake } from '../composables/useCertificateIntake.js'
+import { ROUND_ORDER } from '../utils/certificateLedger.js'
 import { validatePrint, generatePrint, archivePrint, openHtmlWindow, fetchPrintLogs, fetchFieldCatalog } from '../services/print'
-import { indexPrintReferences, printReferenceKey } from '../utils/printReferences'
 import * as dataService from '../services/dataService'
 import CustomSelect from '../components/CustomSelect.vue'
 import Pagination from '../components/Pagination.vue'
@@ -559,16 +561,16 @@ const eventSource = computed(() => {
   const meta = certStore.certSettings?.sessionMeta?.[activeSessionId.value]
   return meta?.kind === 'event' ? meta : null
 })
-const fileInput = ref(null)
-const preview = shallowRef(null)
-const importing = ref(false)
-const syncing = ref(false)
-const saving = ref(false)
-const importProjectId = ref('')
-const showSync = ref(false)
 const showRules = ref(false)
-const syncProjectId = ref('')
-const syncRound = ref(ROUND_ORDER[0])
+const projectOptions = computed(() => (projectStore.projects || []).map(p => ({ id: p.id, name: p.name })))
+const {
+  fileInput, preview, importing, syncing, importProjectId, showSync, syncProjectId, syncRound, playerCount,
+  triggerFile, cancelImport, onFileChange, isFileDragOver, onPageDragEnter, onPageDragOver, onPageDragLeave,
+  onPageDrop, loadingRoster, confirmImport, toggleSync, runSync, exportLedger
+} = useCertificateIntake({
+  certStore, playerStore, orgStore, projectOptions, isLoaded: dataService.isLoaded, confirm, toastError, warning, success
+})
+onBeforeUnmount(cancelImport)
 
 // 编号规则编辑（绑定到 certSettings 的模板与默认值）
 const tplProvince = ref('')
@@ -585,30 +587,22 @@ const previewNational = computed(() => {
   try { return certStore.formatCertNumber('全国展演', 1, { province: defProvince.value || '川', code: defCode.value || 'CNRCSOV', year: defYear.value || new Date().getFullYear() }) } catch (e) { return '（模板无效）' }
 })
 
-const filterAward = ref('')
-const filterRound = ref('')
-const filterPacked = ref('')
-const keyword = ref('')
-
-// ===== 来源上下文筛选：由机构 / 项目详情页的「关联证书」点击跳转带入 =====
 const route = useRoute()
 const router = useRouter()
-const ctxOrgId = ref('')
-const ctxOrgName = ref('')
-const ctxProjectId = ref('')
-const ctxMissing = ref(false)
+const {
+  filterAward, filterRound, filterPacked, keyword, ctxProjectId, ctxMissing, ctxActive, ctxLabel, reportIssue,
+  awardOptions, roundOptions, awardOptionsAll, roundOptionsAll, currentPage, pageSize, pagedRows,
+  onPageSizeChange, setQuery, clearScope, candidates, filtered
+} = useCertificateLedger({ visibleCertificates, activeSessionId, projectOptions })
+const {
+  certKey, selectedKeys, selectedCount, selectedList, toggleSelect, toggleSelectPage, allPagedSelected
+} = useCertificateSelection(visibleCertificates, pagedRows)
+const stats = computed(() => certStore.getCertStats({}, candidates.value))
 
 const applyRouteQuery = async () => {
   if (route.path !== '/certificates') { handoff.value = false; return }
   const q = route.query || {}
-  ctxOrgId.value = String(q.orgId || '')
-  ctxOrgName.value = String(q.orgName || '')
-  ctxProjectId.value = String(q.projectId || '')
-  ctxMissing.value = q.missingWorkName === '1'
-  filterAward.value = String(q.award || '')
-  filterRound.value = String(q.round || '')
-  filterPacked.value = String(q.packed || '')
-  keyword.value = String(q.certNumber || q.keyword || '')
+  setQuery(q)
   if (q.sessionId && certStore.loaded && q.sessionId !== activeSessionId.value) {
     await switchSession(String(q.sessionId))
   }
@@ -624,112 +618,18 @@ const applyRouteQuery = async () => {
 }
 
 const clearContext = () => {
-  ctxOrgId.value = ''
-  ctxOrgName.value = ''
-  ctxProjectId.value = ''
-  ctxMissing.value = false
-  currentPage.value = 1
+  clearScope()
   // 同时清掉地址栏参数，避免刷新又回到筛选态
   if (Object.keys(route.query || {}).length) router.replace({ path: '/certificates' })
 }
-
-const currentPage = ref(1)
-const pageSize = ref(50)
 
 const awardChart = ref(null)
 const orgChart = ref(null)
 const chartInstances = { award: null, org: null }
 
-const projectOptions = computed(() => (projectStore.projects || []).map(p => ({ id: p.id, name: p.name })))
-const playerCount = computed(() => (playerStore.players || []).length)
-
-const AWARD_BASE = ['特金奖', '金奖', '银奖', '铜奖', '退赛']
-const awardOptionsAll = ref(AWARD_BASE.slice())
-const roundOptionsAll = ref(ROUND_ORDER.slice())
-
-const awardOptions = computed(() => {
-  const set = new Set(visibleCertificates.value.map(c => c.award).filter(Boolean))
-  const list = AWARD_BASE.filter(a => set.has(a)).concat([...set].filter(a => !AWARD_BASE.includes(a)))
-  // 奖项为空的证书在分组里叫「未分类」，下拉也要能选到
-  return visibleCertificates.value.some(c => !c.award) ? list.concat(['未分类']) : list
-})
-const roundOptions = computed(() => {
-  const set = new Set(visibleCertificates.value.map(c => c.certRound).filter(Boolean))
-  return [...new Set([...ROUND_ORDER.filter(r => set.has(r)), ...[...set].filter(r => !ROUND_ORDER.includes(r))])]
-})
-
-// 上下文是否生效 + 提示条文案
-const ctxActive = computed(() => !!(ctxOrgId.value || ctxOrgName.value || ctxProjectId.value))
-const ctxLabel = computed(() => {
-  if (ctxProjectId.value) {
-    const p = projectOptions.value.find(x => x.id === ctxProjectId.value)
-    return `项目「${p?.name || ctxProjectId.value}」`
-  }
-  if (ctxOrgName.value || ctxOrgId.value) return `机构「${ctxOrgName.value || ctxOrgId.value}」`
-  return ''
-})
-
-const reportIssue = computed(() => ctxProjectId.value && ['org', 'work'].includes(route.query.reportIssue)
-  ? route.query.reportIssue : '')
-const ledgerFilter = computed(() => ({
-  award: filterAward.value,
-  certRound: filterRound.value,
-  packed: filterPacked.value,
-  orgId: ctxOrgId.value,
-  orgName: ctxOrgName.value,
-  projectId: ctxProjectId.value,
-  reportIssue: reportIssue.value,
-  missingWorkName: ctxMissing.value
-}))
-
-// 先限定批次和结构化条件，连续输入关键词时复用候选列表和检索文本。
-const candidates = computed(() => {
-  const criteria = ledgerFilter.value
-  if (!Object.values(criteria).some(Boolean)) return visibleCertificates.value
-  const { orgId, orgName, projectId, missingWorkName, award, certRound, packed } = criteria
-  return visibleCertificates.value.filter(c => {
-    // 机构按 id / 名称任一命中（与详情页统计口径一致）。
-    if ((orgId || orgName) && !((orgId && c.orgId === orgId) || (orgName && c.orgName === orgName))) return false
-    if (projectId && c.projectId !== projectId) return false
-    if (criteria.reportIssue) {
-      if (Number(c.isWithdrawn || 0) || (c.award || '').includes('退赛')) return false
-      if (criteria.reportIssue === 'org' && (c.receivingOrg || c.orgName || '').trim()) return false
-      if (criteria.reportIssue === 'work' && !Number(c.missingWorkName)) return false
-    }
-    if (missingWorkName && !c.missingWorkName) return false
-    if (award && (c.award || '未分类') !== award) return false
-    if (certRound && c.certRound !== certRound) return false
-    return !packed || (c.packed || '待核对') === packed
-  })
-})
-const stats = computed(() => certStore.getCertStats({}, candidates.value))
-const searchText = computed(() => candidates.value.map(c =>
-  [c.playerName, c.orgName, c.receivingOrg, c.workName, c.certNumber, c.instructor].join(' ').toLowerCase()
-))
-const filtered = computed(() => {
-  if (route.query.certNumber && route.query.certNumber === keyword.value &&
-      route.query.sessionId === activeSessionId.value) {
-    return candidates.value.filter(c => c.certNumber === keyword.value)
-  }
-  const kw = keyword.value.trim().toLowerCase()
-  if (!kw) return candidates.value
-  const text = searchText.value
-  return candidates.value.filter((_, index) => text[index].includes(kw))
-})
-
-const pagedRows = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  return filtered.value.slice(start, start + pageSize.value)
-})
-
-const onPageSizeChange = (size) => {
-  pageSize.value = size
-  currentPage.value = 1
-}
-
 const quickFields = [{ column: 'workName', label: '作品名称' }, { column: 'instructor', label: '指导老师' }]
 const quickTable = ref(null)
-const { draft: quickDraft, busy: quickBusy, error: quickError, begin: beginQuick, cancel: cancelQuickEdit, save: commitQuickEdit } = useCertificateQuickEdit({
+const { draft: quickDraft, busy: quickBusy, error: quickError, begin: beginQuick, cancel: cancelQuickEdit, save: commitQuickEdit, indexIn: quickIndexIn } = useCertificateQuickEdit({
   canEdit: () => canEditCertificates.value,
   records: () => certificates.value,
   update: (...args) => certStore.updateCert(...args)
@@ -737,7 +637,7 @@ const { draft: quickDraft, busy: quickBusy, error: quickError, begin: beginQuick
 const isQuickEditing = (record, column) => quickDraft.value?.column === column && certKey(quickDraft.value) === certKey(record)
 const focusQuickEdit = async () => {
   if (!quickDraft.value) return
-  const index = filtered.value.findIndex(record => certKey(record) === certKey(quickDraft.value))
+  const index = quickIndexIn(filtered.value)
   if (index >= 0) currentPage.value = Math.floor(index / pageSize.value) + 1
   await nextTick()
   const input = quickTable.value?.querySelector('.quick-input')
@@ -767,181 +667,12 @@ const leaveQuickEdit = async () => {
 onBeforeRouteLeave(leaveQuickEdit)
 onBeforeRouteUpdate(leaveQuickEdit)
 
-watch([filtered], () => { if (currentPage.value > Math.max(1, Math.ceil(filtered.value.length / pageSize.value))) currentPage.value = 1 })
-
 const awardClass = (award) => {
   if (award === '特金奖') return 'a-gold'
   if (award === '金奖') return 'a-silver'
   if (award === '银奖') return 'a-bronze'
   if (award === '铜奖') return 'a-copper'
   return 'a-other'
-}
-
-const triggerFile = () => fileInput.value?.click()
-const cancelImport = () => { preview.value = null; if (fileInput.value) fileInput.value.value = '' }
-onBeforeUnmount(cancelImport)
-
-/** 解析并预览导入文件（点击选择与拖拽导入共用同一逻辑） */
-const importFile = async (file) => {
-  if (!file) return
-  try {
-    const { parseCertificateFile } = await import('../services/certificateImport')
-    const { preview: p, rows, meta } = await parseCertificateFile(file)
-    preview.value = { ...p, fileName: file.name, _rows: rows, _meta: meta }
-  } catch (err) {
-    toastError('解析文件失败：' + (err.message || err))
-  }
-}
-
-const onFileChange = (e) => importFile(e.target.files && e.target.files[0])
-
-// ---- 拖拽导入：把 Excel 拖到页面任意处即可导入台账 ----
-// 台账是本页的主体操作，用户从资源管理器直接拖文件进来最省事。
-const isFileDragOver = ref(false)
-let dragDepth = 0
-
-const isExcelFile = (name) => /\.(xlsx|xls)$/i.test(name || '')
-
-const onPageDragEnter = (e) => {
-  if (!e.dataTransfer?.types?.includes('Files')) return
-  dragDepth += 1
-  isFileDragOver.value = true
-}
-
-const onPageDragOver = (e) => {
-  if (e.dataTransfer?.types?.includes('Files')) isFileDragOver.value = true
-}
-
-const onPageDragLeave = () => {
-  dragDepth -= 1
-  if (dragDepth <= 0) {
-    dragDepth = 0
-    isFileDragOver.value = false
-  }
-}
-
-const onPageDrop = (e) => {
-  dragDepth = 0
-  isFileDragOver.value = false
-  const file = e.dataTransfer?.files?.[0]
-  if (!file) return
-  if (!isExcelFile(file.name)) {
-    toastError('只支持 Excel 文件（.xlsx / .xls）')
-    return
-  }
-  importFile(file)
-}
-
-// 查看、筛选和打印台账无需拉取选手及机构档案。导入和同步同时启动时共享同一次加载。
-const loadingRoster = ref(false)
-let rosterRequest = null
-const loadRoster = () => {
-  if (rosterRequest) return rosterRequest
-  loadingRoster.value = true
-  rosterRequest = Promise.all([playerStore.loadPlayers(), orgStore.loadOrganizations()])
-    .then(() => {
-      if (!playerStore.loaded || !orgStore.loaded) throw new Error('选手或机构数据加载失败，请重试')
-      if (!dataService.isLoaded('players') || !dataService.isLoaded('organizations')) {
-        throw new Error('无法读取完整名单，请检查选手和机构的查看权限')
-      }
-    })
-    .finally(() => {
-      loadingRoster.value = false
-      rosterRequest = null
-    })
-  return rosterRequest
-}
-
-const confirmImport = async () => {
-  const draft = preview.value
-  const projectId = importProjectId.value
-  if (!draft || importing.value) return
-  importing.value = true
-  try {
-    await loadRoster()
-    if (preview.value !== draft) return
-    const rows = linkCertificateRows(draft._rows, playerStore.players || [], orgStore.organizations || [],
-      projectId, draft._meta?.parsedAt || new Date().toISOString())
-    const missing = id => id === '' || id == null
-    const missingPlayers = rows.filter(row => missing(row.playerId)).length
-    const missingOrgs = rows.filter(row => row.orgName && missing(row.orgId)).length
-    if (missingPlayers || missingOrgs) {
-      const reason = [!playerStore.players.length && '选手库为空', !orgStore.organizations.length && '机构库为空']
-        .filter(Boolean).join('，') || '名单中没有匹配的记录'
-      const agreed = await confirm({
-        title: '部分证书无法关联',
-        message: `${reason}。共 ${rows.length} 条证书，${missingPlayers} 条缺少选手关联，${missingOrgs} 条缺少机构关联。继续导入将保留空关联。`,
-        confirmText: '继续导入', cancelText: '返回核对', type: 'warning'
-      })
-      if (!agreed || preview.value !== draft || importProjectId.value !== projectId) return
-    }
-    const count = await certStore.importCertificates(rows, { fileName: draft.fileName, projectId })
-    success(`已导入 ${count} 条证书`)
-    if (preview.value === draft) cancelImport()
-  } catch (err) {
-    toastError('导入失败：' + (err.message || err))
-  } finally {
-    importing.value = false
-  }
-}
-
-/** 自动关联：由选手库生成证书 */
-const toggleSync = async () => {
-  showSync.value = !showSync.value
-  if (!showSync.value) return
-  try {
-    await loadRoster()
-  } catch (err) {
-    showSync.value = false
-    toastError(err.message || '读取名单失败，请重试')
-  }
-}
-const runSync = async () => {
-  if (loadingRoster.value || syncing.value) return
-  if (!playerStore.loaded || !orgStore.loaded) {
-    toastError('选手或机构数据加载失败，请重新打开同步面板')
-    return
-  }
-  if (playerCount.value === 0) {
-    warning('选手库为空，请先在「选手」中录入参赛选手')
-    return
-  }
-  syncing.value = true
-  try {
-    const res = await certStore.syncFromPlayers(playerStore.players || [], orgStore.organizations || [], {
-      projectId: syncProjectId.value,
-      certRound: syncRound.value,
-      assignNumbers: true
-    })
-    if (!res.created && !res.updated) warning('所选项目没有可同步的选手，证书数据未变更')
-    else success(`同步完成：新增 ${res.created} 条，更新 ${res.updated} 条${res.created ? '；新增证书位于新批次，已有证书保留原批次' : '；已显示更新所在批次'}`)
-    showSync.value = false
-  } catch (err) {
-    toastError('同步失败：' + (err.message || err))
-  } finally {
-    syncing.value = false
-  }
-}
-
-/** 导出台账 */
-const exportLedger = async (list, scopeLabel) => {
-  if (!list || list.length === 0) {
-    warning('没有可导出的证书数据')
-    return
-  }
-  try {
-    const projectName = importProjectId.value
-      ? (projectOptions.value.find(p => p.id === importProjectId.value)?.name || '')
-      : ''
-    const { exportCertificateLedger } = await import('../services/certificateExport')
-    const res = exportCertificateLedger(list, {
-      titlePrefix: projectName || '证书台账',
-      includeSummaries: true
-    })
-    success(`${scopeLabel}：已生成 ${res.sheetCount} 张工作表，共 ${res.certCount} 条证书`)
-  } catch (err) {
-    toastError('导出失败：' + (err.message || err))
-  }
 }
 
 const setPacked = async (c, packed) => {
@@ -952,153 +683,24 @@ const setPacked = async (c, packed) => {
   }
 }
 
-// ===== 勾选 + 批量打印 =====
-const certKey = (c) => printReferenceKey({ certNumber: c.certNumber, sessionId: c.sessionId || '' })
-const selectedKeys = ref(new Set())
-const toggleSelect = (c) => {
-  const key = certKey(c)
-  if (!selectedKeys.value.delete(key)) selectedKeys.value.add(key)
-}
-const toggleSelectPage = () => {
-  const all = allPagedSelected.value
-  pagedRows.value.forEach(c => all ? selectedKeys.value.delete(certKey(c)) : selectedKeys.value.add(certKey(c)))
-}
-const allPagedSelected = computed(() =>
-  pagedRows.value.length > 0 && pagedRows.value.every(c => selectedKeys.value.has(certKey(c))))
-// 计数仅查当前批次的勾选，保留其他批次的勾选状态。执行批量操作时才按原顺序取全行。
-const visibleKeyCounts = computed(() => {
-  const counts = new Map()
-  for (const c of visibleCertificates.value) {
-    const key = certKey(c)
-    counts.set(key, (counts.get(key) || 0) + 1)
-  }
-  return counts
-})
-const selectedCount = computed(() => {
-  if (!selectedKeys.value.size) return 0
-  const counts = visibleKeyCounts.value
-  let count = 0
-  for (const key of selectedKeys.value) count += counts.get(key) || 0
-  return count
-})
-const selectedList = computed(() => visibleCertificates.value.filter(c => selectedKeys.value.has(certKey(c))))
-
-const showPrint = ref(false)
-const printTemplates = ref([])
-const printTplId = ref('')
-const printing = ref(false)
-const openingPrint = ref(false)
-const printWarnings = ref([])
-const printAttemptError = ref('')
-const printPreviewToken = ref('')
-const onPrintPreviewReady = token => { printPreviewToken.value = token }
-const printRecords = ref([])
 const {
-  references: printReferences, checking: checkingPrint, result: printCheck,
-  error: printCheckError, checkedTemplateId, begin: beginPrintCheck,
-  invalidate: invalidatePrintCheck, check: checkPrintTemplate
-} = useCertificatePrintPreflight(validatePrint)
-const printReady = computed(() => Boolean(printCheck.value?.canGenerate &&
-  checkedTemplateId.value === printTplId.value && !printCheckError.value && !checkingPrint.value))
-const printIssueCount = computed(() => printCheck.value?.issueCount || 0)
-const checkPrint = () => checkPrintTemplate(printTplId.value)
-const closePrint = () => {
-  if (printing.value || saving.value) return
-  showPrint.value = false
-  invalidatePrintCheck()
-  printPreviewToken.value = ''
-}
-watch(printTplId, () => {
-  printAttemptError.value = ''
-  if (showPrint.value) checkPrint()
-}, { flush: 'sync' })
+  loadFieldCatalog, incompleteFields, loadPrintIndex, printHist, legacyPrintHist
+} = useCertificatePrintHistory({ certificates, fetchFieldCatalog, fetchPrintLogs })
 
-const openPrint = async () => {
-  if (openingPrint.value || printing.value) return
-  if (!selectedList.value.length) { warning('请先勾选要打印的证书'); return }
-  // 打开即固定身份；补录、筛选及当前批次变化均不改变本次范围。
-  printRecords.value = selectedList.value.map(c => ({ ...c }))
-  beginPrintCheck(printRecords.value)
-  printWarnings.value = []
-  printAttemptError.value = ''
-  printPreviewToken.value = ''
-  openingPrint.value = true
-  try {
+const {
+  showPrint, printTemplates, printTplId, printing, openingPrint, printWarnings, printAttemptError,
+  printPreviewToken, onPrintPreviewReady, printRecords, printReferences, checkingPrint, printCheck,
+  printCheckError, printReady, printIssueCount, checkPrint, closePrint, openPrint, runPrint,
+  saving, editing, editDrawer, editFromPrint, canFillPrintIssue, openEdit, fillPrintIssue, closeEdit, saveEdit
+} = useCertificatePrintWorkflow({
+  certificates, canEditCertificates, updateCert: certStore.updateCert, certKey, selectedList, selectedKeys,
+  async loadTemplates() {
     await Promise.all([dataService.load(['printTemplates']), userStore.loadPermissions()])
-    printTemplates.value = (dataService.getData('printTemplates') || [])
-      .filter(t => (t.docType || 'certificate') === 'certificate')
-    if (!printTemplates.value.length) {
-      warning('还没有证书打印模板，请先到「模板管理」创建')
-      router.push('/templates')
-      return
-    }
-    printTplId.value = printTemplates.value[0]?.id || ''
-    showPrint.value = true
-    await checkPrint()
-  } catch (err) {
-    toastError('读取打印模板失败：' + (err.message || err))
-  } finally {
-    openingPrint.value = false
-  }
-}
-
-const issueSignature = result => JSON.stringify({
-  count: result?.issueCount || 0, truncated: Boolean(result?.truncated),
-  issues: result?.issues || []
+    return dataService.getData('printTemplates')
+  },
+  openTemplates: () => router.push('/templates'),
+  loadPrintIndex, validatePrint, generatePrint, archivePrint, openHtmlWindow, warning, toastError, success
 })
-
-const runPrint = async () => {
-  if (printing.value || saving.value || checkingPrint.value || !printReady.value) return
-  const tpl = printTemplates.value.find(t => t.id === printTplId.value)
-  if (!tpl) { warning('请选择打印模板'); return }
-  const acknowledgedIssues = issueSignature(printCheck.value)
-  const viewedToken = printPreviewToken.value
-  const references = printReferences.value.map(reference => ({ ...reference }))
-  printing.value = true
-  printWarnings.value = []
-  printAttemptError.value = ''
-  try {
-    const checked = await checkPrintTemplate(tpl.id)
-    if (!checked || !checked.canGenerate) return
-    if (viewedToken && checked.validationToken !== viewedToken) {
-      warning('证书或模板已更新，请查看新的预览后再打印')
-      return
-    }
-    if (checked.issueCount && issueSignature(checked) !== acknowledgedIssues) {
-      warning('检查结果已更新，请确认列出的问题后再生成')
-      return
-    }
-    const res = await generatePrint({
-      templateId: tpl.id,
-      certNumbers: references,
-      validationToken: checked.validationToken
-    })
-    if (!res.success) throw new Error(res.message || '生成失败')
-    printWarnings.value = res.warnings || []
-    openHtmlWindow(res.html)
-    // 生成即归档 + 留痕（失败不阻断打印）
-    try {
-      await archivePrint({
-        html: res.html,
-        templateId: tpl.id,
-        docType: tpl.docType || 'certificate',
-        title: tpl.name,
-        itemCount: res.itemCount,
-        refIds: references
-      })
-    } catch (e) { console.warn('打印留痕失败（不阻断）:', e) }
-    success(`已生成 ${res.itemCount} 份证书，请在打印窗口确认后打印`)
-    loadPrintIndex() // 打印历史即时更新
-    showPrint.value = false
-    selectedKeys.value = new Set()
-  } catch (err) {
-    printAttemptError.value = err.message || '生成失败'
-    toastError('批量打印失败：' + (err.message || err))
-    if (err.status === 409) await checkPrintTemplate(tpl.id)
-  } finally {
-    printing.value = false
-  }
-}
 
 const removeCert = async (c) => {
   const ok = await confirm({
@@ -1244,75 +846,6 @@ const syncRulesFromStore = () => {
   defYear.value = certStore.defaults.year
 }
 
-// 填写抽屉
-const editing = ref(null)
-const editDrawer = ref(null)
-const editFromPrint = ref(false)
-const editableCertFields = new Set(['playerName', 'certRound', 'groupName', 'award', 'workName', 'instructor', 'language', 'promotion', 'orgName', 'receivingOrg', 'packed'])
-const canFillPrintIssue = issue => Boolean(issue.reference && editableCertFields.has(issue.column))
-const openEdit = (c) => {
-  if (saving.value || printing.value) return
-  if (!canEditCertificates.value) { warning('当前账户没有修改证书的权限'); return }
-  editFromPrint.value = false
-  editing.value = { ...c }
-}
-const fillPrintIssue = async issue => {
-  if (saving.value || printing.value || checkingPrint.value || !canFillPrintIssue(issue)) return
-  if (!canEditCertificates.value) { warning('当前账户没有修改证书的权限'); return }
-  const reference = issue.reference
-  const record = certificates.value.find(c => String(c.certNumber) === String(reference.certNumber) &&
-    (c.sessionId || 'legacy-import') === (reference.sessionId || 'legacy-import'))
-  if (!record) { toastError('这份证书已不存在，请重新检查'); await checkPrint(); return }
-  editFromPrint.value = true
-  editing.value = { ...record }
-  showPrint.value = false
-  invalidatePrintCheck()
-  await nextTick()
-  const control = editDrawer.value?.querySelector(`[data-cert-field="${issue.column}"]`)
-  const target = control?.matches('input,textarea') ? control : control?.querySelector('.custom-select-trigger')
-  if (target) {
-    if (!target.matches('input,textarea')) target.setAttribute('tabindex', '-1')
-    target.focus()
-    target.scrollIntoView?.({ block: 'nearest' })
-  }
-}
-const closeEdit = async () => {
-  if (saving.value) return
-  editing.value = null
-  if (editFromPrint.value) {
-    editFromPrint.value = false
-    showPrint.value = true
-    await checkPrint()
-  }
-}
-const saveEdit = async () => {
-  if (!editing.value || saving.value || !canEditCertificates.value) return
-  saving.value = true
-  let returnToPrint = false
-  try {
-    const patch = { ...editing.value }
-    delete patch.certNumber
-    patch.missingWorkName = patch.workName ? 0 : 1
-    patch.isWithdrawn = (patch.award || '').includes('退赛') ? 1 : 0
-    patch.receivingOrg = patch.receivingOrg || patch.orgName
-    const saved = await certStore.updateCert(editing.value.certNumber, patch, editing.value.sessionId)
-    if (saved === null) throw new Error('证书已不存在，未保存修改')
-    printRecords.value = printRecords.value.map(c => certKey(c) === certKey(editing.value) ? { ...editing.value } : c)
-    success('已保存')
-    editing.value = null
-    returnToPrint = editFromPrint.value
-    editFromPrint.value = false
-  } catch (err) {
-    toastError('保存失败：' + (err.message || err))
-  } finally {
-    saving.value = false
-  }
-  if (returnToPrint) {
-    showPrint.value = true
-    await checkPrint()
-  }
-}
-
 const renderCharts = ([summary, award, org]) => {
   if (!summary.total || !award || !org) return destroyCharts()
   renderBar('award', award, summary.byAward, '#b0392b', 'x')
@@ -1345,44 +878,6 @@ const renderBar = (key, canvas, rows, color, indexAxis) => {
 // 关键词只过滤明细。图表依赖聚合统计，不深度监听台账中的每个字段。
 watch([stats, awardChart, orgChart], renderCharts, { flush: 'post' })
 onBeforeUnmount(destroyCharts)
-
-// ===== 字段完整度概览 + 打印历史（数据透明，不拦截） =====
-// 字段清单来自打印字段目录（台账真实数据派生）；空值在维护页即可见，
-// 不用到打印弹窗才发现——符合「出口把关 + 过程透明」的分层。
-const fieldCatalog = shallowRef([])
-const printLogIndex = shallowRef({})
-
-const loadFieldCatalog = async () => {
-  try {
-    const res = await fetchFieldCatalog()
-    if (res.success) fieldCatalog.value = res.fields || []
-  } catch { /* 完整度概览失败不阻断页面 */ }
-}
-
-const incompleteFields = computed(() => {
-  const total = certificates.value.length
-  if (!total) return []
-  return fieldCatalog.value
-    .map(f => {
-      let missing = 0
-      for (const c of certificates.value) {
-        const v = c[f.column] ?? c[f.dbColumn]
-        if (v === null || v === undefined || String(v).trim() === '') missing++
-      }
-      return { ...f, total, missing }
-    })
-    .filter(f => f.missing > 0)
-})
-
-const loadPrintIndex = async () => {
-  try {
-    const res = await fetchPrintLogs('certificate')
-    printLogIndex.value = indexPrintReferences((res.success && res.logs) || [])
-  } catch { /* 打印历史失败不阻断页面 */ }
-}
-
-const printHist = (c) => printLogIndex.value[printReferenceKey({ certNumber: c.certNumber, sessionId: c.sessionId || '' })]
-const legacyPrintHist = (c) => printLogIndex.value[printReferenceKey(c.certNumber)]
 
 const loadLedger = async () => {
   await Promise.all([

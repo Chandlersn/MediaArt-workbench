@@ -44,6 +44,10 @@ _TOOLS = {tool['name']: tool for tool in (
     _tool('mediaart_project_tasks',
           '列出项目待办及处理入口名称。各项人数可重叠，不扫描文件。List outstanding tasks, excluding material scans.',
           ('projectId',)),
+    _tool('mediaart_project_risks',
+          '只读预检同项目内同证件号组、同机构同名且有人缺证件号的组，以及各场次已到场未记分和晋级历史冲突人次。'
+          '重名仅供复核，组数可能重叠。Only counts of possible duplicate groups, missing scores and promotion conflicts.',
+          ('projectId',)),
     _tool('mediaart_check_materials',
           '按项目和可选赛段核对本地资料，只返回人数和缺件数。未配置、扫描失败和同名歧义单列。'
           'Check missing materials on demand. Returns counts only, no file contents.',
@@ -60,6 +64,10 @@ _TOOLS = {tool['name']: tool for tool in (
 
 _PROJECT = {'name': 'project', 'description': '项目名称或 ID / Project name or ID', 'required': True}
 _PROMPTS = {
+    'mediaart_risk_review': {
+        'description': '核对疑似重复报名、漏分和晋级记录 / Review registration, scoring and promotion risks',
+        'arguments': [_PROJECT],
+    },
     'mediaart_daily_priorities': {
         'description': '核对项目待办和资料缺件，给出今日优先事项 / Daily priorities and material checks',
         'arguments': [_PROJECT],
@@ -82,6 +90,14 @@ _GUIDANCE = (
     '不要索取密码、令牌或直接读取数据库。'
 )
 _STEPS = {
+    'mediaart_risk_review': (
+        '用唯一 projectId 调用 mediaart_project_risks。先列报名总数 registered、同一非空证件号的组数 '
+        'duplicateCardGroups、同机构同名且有人未填证件号的组数 sameNameGroups。两者都是疑似重复线索，'
+        '可能重叠，禁止相加或断言为重复报名。按来源赛段列已到场未记分人次 unscored，0 分视为已记分。'
+        '晋级历史冲突 promotionConflicts 指本项目选手缺失或无唯一对应晋级批次和目标赛段的记录，'
+        '需人工核实。保留后续晋级的历史，不根据当前赛段猜测晋级错误。'
+        '给出在工作台的复核顺序，只读，不索取名单、证件号或联系方式，不合并、不改分、不撤销晋级。'
+    ),
     'mediaart_daily_priorities': (
         '先用唯一 projectId 调用 mediaart_project_tasks，按赛段和批次区分待办。人数、出场人次、证书份数分开，'
         '多项可能重叠，禁止相加。participationAvailable 为 false 表示未授权，不能写成零。'

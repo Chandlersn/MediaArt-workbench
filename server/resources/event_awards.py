@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from server.database.store import data_store
 from server.resources.events import EventError, _check, _run, can_view_events
-from server.resources.routes import _json_body, _ok
+from server.resources.http import _json_body, _ok
 from server.utils.permissions import has_permission
 
 

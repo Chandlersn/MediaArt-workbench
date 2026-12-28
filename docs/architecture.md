@@ -1,0 +1,46 @@
+# 工作台架构与维护指南
+
+[English](#maintainer-guide) · [接口契约](../server/swagger/openapi.yaml) · [测试入口](../tests/README.md) · [性能实测](性能验证.md)
+
+工作台采用模块化单体架构。Vue 负责呈现和交互，Python 在本机处理权限与业务规则，SQLite 保存业务数据。Electron 管理桌面运行环境和外部助手的临时授权。网页版和桌面版共用业务接口。
+
+## 修改功能时从哪里开始
+
+| 需求 | 界面或接入层 | 业务边界 | 优先运行的测试 |
+| --- | --- | --- | --- |
+| 新增设置项 | [SettingsView](../src/views/SettingsView.vue) 负责导航和弹窗 | [settings](../src/components/settings/) 按备份、清理、导出、资源分类和目录等独立维护 | [设置模块](../tests/unit/settings-modules.test.js) |
+| 修改证书补录 | [CertificatesView](../src/views/CertificatesView.vue) 组合视图与操作 | [台账](../src/composables/useCertificateLedger.js)、[导入](../src/composables/useCertificateIntake.js)、[连续补录](../src/composables/useCertificateQuickEdit.js)、[打印预检](../src/composables/useCertificatePrintWorkflow.js)、[打印历史](../src/composables/useCertificatePrintHistory.js) | [补录回归](../tests/unit/certificate-quick-edit.test.js)、[浏览器制证](../tests/e2e/certificate-preflight.spec.js) |
+| 调整报名和成绩预检 | [ProjectRiskCheck](../src/components/ProjectRiskCheck.vue) | [project_risks.py](../server/resources/project_risks.py) 统一统计口径，首页和外部助手共用 | [预检规则](../tests/python/test_project_risks.py)、[首页](../tests/e2e/project-desk.spec.js) |
+| 修改保存逻辑 | [dataService](../src/services/dataService.js) 管理能力与版本，[选手](../src/stores/player.js)和[证书](../src/stores/certificate.js)各自串行更新 | [snapshots.py](../server/resources/snapshots.py) 负责访问控制与协议，[row_commands.py](../server/database/row_commands.py) 负责验证和事务 | [单条保存](../tests/python/test_row_commands.py)、[证书状态](../tests/unit/certificate-workflow.test.js) |
+
+## 一次请求经过哪些模块
+
+1. [入口](../server/api/router.py)将资源请求交给 [ResourcesRouter](../server/resources/routes.py)。[operations.py](../server/resources/operations.py) 按 HTTP 方法与路径选择已登记的处理函数。新增业务操作时，登记固定模块与函数，在业务函数中检查对应的模块权限。
+2. 共用的 [HTTP 读写](../server/resources/http.py)、[授权](../server/resources/access.py)、[路径配置](../server/resources/locations.py)和[文件名处理](../server/resources/file_names.py)由业务模块直接引用。[备份与恢复](../server/resources/backups.py)独立维护。禁止从业务模块回引资源路由，见[边界测试](../tests/python/test_resource_contracts.py)。
+3. [请求连接管理](../server/database/request_connections.py)按数据库实例保留至多 4 条空闲连接。活跃请求各自独占连接，嵌套调用沿用当前事务。异常退出、事务未结束或外键检查关闭时丢弃连接。服务关闭时释放空闲连接。[并发测试](../tests/python/test_request_connections.py)覆盖请求隔离和未提交写入。
+4. 向外部助手增加能力时，同步更新 [MCP 参数与提示](../scripts/mediaart_mcp.py)、[桌面通道](../electron/external.cjs)、[授权说明](../src/utils/externalTools.js)、[服务端业务入口](../server/resources/external_tools.py)和[输出字段白名单](../src/utils/externalToolResults.js)。复用现有统计函数。用[桥接测试](../tests/unit/external-bridge.test.js)与[授权流程](../tests/e2e/external-tools.spec.js)检查撤销和字段范围。
+
+## 单条保存和批量保存
+
+`GET /api/data/load` 按数据段声明 `playerCreate`、`playerEdit` 和 `certificateEdit` 能力。前端仅在服务端明确支持时启用对应命令。`POST /api/data/save` 每次只接受一个单条命令，禁止与整段快照混用。
+
+| 操作 | 请求字段 | 并发约束 |
+| --- | --- | --- |
+| 新增选手 | `_playerCreate` 传可编辑字段 | 服务端生成编号与时间。网络中断后先查名单再决定是否重试，避免重复创建 |
+| 编辑选手 | `_playerEdit` 传 `before` 和 `changes` | 以选手编号查原行，事务内比较完整原值 |
+| 编辑证书 | `_certificateEdit` 传 `before` 和 `changes` | 以批次和证书号定位，旧批次别名必须唯一。作品缺失与退赛标记由服务端计算 |
+| 批量导入、删除与旧服务兼容 | `_snapshot`、`_revisions` 和业务段 | 校验段版本。单条写入后旧段版本失效，后续整段写入须重新读取并核对 |
+
+原记录已变更、被删除或匹配不唯一时，服务端返回 HTTP 409。保留用户输入，重新核对后再提交。数据库写入和已就绪的[搜索索引](../server/search/index.py)在同一事务内更新。索引未就绪时留待下次搜索重建。升级后首次全文搜索有重建成本。
+
+当前仍有整段读取、批量保存和视图渲染成本。后续改造可单独测量打开报名表、批量导入与证书列表更新，按耗时决定是否进一步分页或拆分视图。复测保持相同数据量、预热方式和计时边界。
+
+## Maintainer guide
+
+The desktop and web clients share a local Python API and SQLite database. Electron hosts the desktop bridge. Keep feature logic in Vue composables or settings components. Pinia stores serialize mutations, while the data service negotiates write capabilities.
+
+- Register feature routes by method and path in [operations.py](../server/resources/operations.py). Import HTTP, authorization and file helpers directly. Each feature checks its own permissions.
+- Use a single row command per save when advertised. Compare the original record inside the transaction. On HTTP 409, keep the draft and review the current row. Identify certificates by both batch and number. Check the list before retrying a create after a lost response.
+- Bulk edits still use section revisions. Refresh invalidated sections before a bulk write. Keep ready search indexes consistent with the transaction. A request owns its connection exclusively. Up to four idle connections are kept per database.
+- Reuse the same read-only query for Home and MCP. Update the tool schema, consent text, desktop dispatch and result allowlist together. See the [external tools guide](external-tools.en.md).
+- Run the [test suites](../tests/README.md) and [benchmarks](性能验证.md) separately. The reported speedups cover individual warm saves and the in-memory edit queue. Opening a page, rebuilding an index and importing an entire roster have separate costs.

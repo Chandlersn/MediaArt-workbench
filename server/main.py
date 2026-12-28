@@ -5,6 +5,7 @@ Replaces the original monolithic server.py
 """
 
 import os
+from contextlib import nullcontext
 import sys
 import json
 import time
@@ -162,7 +163,9 @@ class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             
             # Route the request
             # 静态资源请求无需构造所有业务路由，也无需读取归档目录配置。
-            response = APIRouter().route_request(request_context)
+            database = getattr(self.server, 'request_database', None)
+            with database.request_scope() if database is not None else nullcontext():
+                response = APIRouter().route_request(request_context)
             
             # Send response
             status_code = response.get('status', 200)
@@ -252,7 +255,12 @@ def main():
 
         with ThreadingWorkbenchServer((HOST, PORT), WorkbenchHTTPRequestHandler) as httpd:
             logger.info(f"Server running at http://{HOST}:{PORT}")
-            httpd.serve_forever()
+            from server.database.store import data_store
+            httpd.request_database = data_store.db
+            try:
+                httpd.serve_forever()
+            finally:
+                data_store.db.requests.close()
     except KeyboardInterrupt:
         logger.info("Server stopped by user")
     except Exception as e:

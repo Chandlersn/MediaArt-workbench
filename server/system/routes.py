@@ -402,7 +402,7 @@ class SystemRouter:
         """
         if source == 'file':
             # 相对路径可能是归档路径（01_项目资料/…）或素材库路径，交给统一解析
-            from server.resources.routes import _resolve_material_path
+            from server.resources.locations import _resolve_material_path
             rel = _qp(request_context, 'path', '') or _qp(request_context, 'fileName', '')
             target = _resolve_material_path(rel) if rel else None
             return target if target and os.path.isfile(target) else None

@@ -8,7 +8,7 @@ const source = path => fs.readFileSync(new URL(`../../${path}`, import.meta.url)
   .replace(/^import .*$/mg, '').replace(/^export /mg, '')
 const quietConsole = { error() {}, warn() {} }
 
-function workflow(initial = {}, storageOverride) {
+function workflow(initial = {}, storageOverride, incremental = false) {
   const server = {
     certificates: [],
     certSettings: {
@@ -19,10 +19,18 @@ function workflow(initial = {}, storageOverride) {
     ...clone(initial)
   }
   const calls = { writes: [], failSave: false }
-  const get = async () => ({ success: true, data: clone(server) })
+  const get = async () => ({ success: true, data: clone(server), certificateEdit: incremental })
   const post = async (_, payload) => {
     calls.writes.push(clone(payload))
     if (calls.failSave) throw new Error('write denied')
+    if (payload._certificateEdit) {
+      const { before, changes } = payload._certificateEdit
+      const row = server.certificates.find(c => c.certNumber === before.certNumber && c.sessionId === before.sessionId)
+      if (JSON.stringify(row) !== JSON.stringify(before)) throw new Error('conflict')
+      Object.assign(row, changes)
+      server._revisions.certificates += '+'
+      return { success: true, certificate: clone(row) }
+    }
     for (const key of Object.keys(payload._revisions)) {
       if (server._revisions[key] !== payload._revisions[key]) throw new Error('revision conflict')
     }
@@ -33,7 +41,7 @@ function workflow(initial = {}, storageOverride) {
     return { success: true, _revisions: clone(server._revisions) }
   }
   const dataService = new Function('get', 'post', `${source('src/services/dataService.js')}
-    return {load,getData,getRevision,setData,save};`)(get, post)
+    return {load,getData,getRevision,setData,save,supportsCertificateEdit,saveCertificateEdit};`)(get, post)
   const preferences = new Map()
   const storage = storageOverride || {
     getItem: key => preferences.get(key) ?? null,
@@ -213,5 +221,45 @@ describe('Certificate workflow', () => {
     const reloaded = makeStore()
     await reloaded.loadCertificates()
     assert.equal(reloaded.activeSessionId, 's2')
+  })
+})
+
+describe('证书增量保存', () => {
+  const setup = () => workflow({ certificates: [previousCertificate, otherCertificate] }, undefined, true)
+  it('位置提示过期时仍按批次和编号更新，整批操作前重新核对版本', async () => {
+    const { store, calls, server } = setup()
+    await store.loadCertificates()
+    await store.updateCert('P0001', { ...previousCertificate, workName: '作品甲' }, 's1', 1)
+    assert.deepEqual(calls.writes[0], {
+      _certificateEdit: { before: previousCertificate, changes: { workName: '作品甲' } }
+    })
+    await store.updateCert('P0001', { workName: '作品乙' }, 's1', 0)
+    assert.equal(calls.writes[1]._certificateEdit.before.workName, '作品甲')
+    await store.deleteCert('P0002', 's2')
+    assert.equal(calls.writes[2]._revisions.certificates, 'c1++')
+    assert.equal(server.certificates.length, 1)
+    assert.equal(server.certificates[0].workName, '作品乙')
+  })
+
+  it('冲突后重试保持原始版本，不能悄悄盖掉他人更正', async () => {
+    const { store, server } = setup()
+    await store.loadCertificates()
+    server.certificates[0].workName = '另一窗口'
+    for (let i = 0; i < 2; i++) {
+      await assert.rejects(store.updateCert('P0001', { workName: '未确认' }, 's1'), /conflict/)
+      assert.equal(server.certificates[0].workName, '另一窗口')
+    }
+  })
+
+  it('单条保存之后另一窗口的更改会阻止整批写入', async () => {
+    const { store, server, calls } = setup()
+    await store.loadCertificates()
+    await store.updateCert('P0001', { workName: '本窗口' }, 's1')
+    server.certificates[1].workName = '其他窗口'
+    server._revisions.certificates += '+'
+    await assert.rejects(store.deleteCert('P0001', 's1'), /台账已被/)
+    assert.equal(calls.writes.length, 1)
+    assert.equal(server.certificates[1].workName, '其他窗口')
+    assert.equal(store.certificates.length, 2)
   })
 })

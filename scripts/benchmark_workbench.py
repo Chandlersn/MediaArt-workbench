@@ -30,12 +30,15 @@ def local_http(token, db):
                 db.close_connection()
 
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as httpd:
-        def read(path):
+        httpd.request_database = db
+
+        def read(path, body=None):
             conn = http.client.HTTPConnection('127.0.0.1', httpd.server_port, timeout=15)
             try:
-                conn.request('GET', path, headers={'Authorization': f'Bearer {token}'})
+                headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+                conn.request('GET' if body is None else 'POST', path, body=body, headers=headers)
                 response = conn.getresponse()
-                assert response.status == 200
+                assert response.status == 200, (response.status, response.read()[:240])
                 return response.read()
             finally:
                 conn.close()
@@ -48,6 +51,8 @@ def local_http(token, db):
         finally:
             httpd.shutdown()
             thread.join()
+            if hasattr(db, 'requests'):
+                db.requests.close()
 
 
 def benchmark_edits(store, router, token, args):

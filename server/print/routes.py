@@ -35,10 +35,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from server.config import BASE_DIR
 from server.database.store import data_store
-from server.resources.routes import (
-    _ok, _qp, _json_body, _auth, _perm, _parse_multipart, _sanitize_filename,
-    get_archives_dir,
-)
+from server.resources.access import authenticate as _auth, authorize as _perm
+from server.resources.file_names import _parse_multipart, _sanitize_filename
+from server.resources.http import _ok, _qp, _json_body
+from server.resources.locations import get_archives_dir
 from server.archive.taxonomy import PRINT_ARCHIVE_DIR
 from server.print.preflight import DEFAULT_FONT_PT, inspect_batch, empty_warnings, number as layout_number
 

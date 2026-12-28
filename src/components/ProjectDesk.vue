@@ -26,6 +26,7 @@
           <button class="link" :disabled="scanning" @click="check">{{ materials ? '重新核对' : '核对资料' }}</button>
         </template>
       </div>
+      <ProjectRiskCheck v-if="report.participation" :key="project" :project="project" />
       <template v-if="tasks.length">
         <div class="categories" v-if="categories.length > 1" role="group" aria-label="按事项筛选">
           <button v-for="category in ['全部', ...categories]" :key="category" :aria-pressed="filter === category"
@@ -61,6 +62,7 @@ import { get } from '../services/http.js'
 import { getAuthSession } from '../utils/auth-constants.js'
 import { projectTasks } from '../utils/projectDesk.js'
 import WorkspaceIcon from './WorkspaceIcon.vue'
+import ProjectRiskCheck from './ProjectRiskCheck.vue'
 
 const emit = defineEmits(['scope'])
 const route = useRoute()

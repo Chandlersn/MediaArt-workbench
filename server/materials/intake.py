@@ -5,10 +5,10 @@ import uuid
 from server.archive.taxonomy import resolve_subdir_for_type
 from server.database.store import data_store
 from server.materials.metadata import store_material_file, undo_intake
-from server.resources.routes import (
-    _compose_filename, _json_body, _ok, _parse_multipart, _perm, _safe_under, get_archives_dir,
-    valid_entity_name,
-)
+from server.resources.file_names import _compose_filename, _parse_multipart, _safe_under, valid_entity_name
+from server.resources.http import _json_body, _ok
+from server.resources.access import authorize as _perm
+from server.resources.locations import get_archives_dir
 
 TOP = '02_选手档案'
 EXTENSIONS = set('pdf doc docx xls xlsx txt csv jpg jpeg png gif webp heic bmp tif tiff '

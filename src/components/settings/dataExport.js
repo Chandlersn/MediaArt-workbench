@@ -1,0 +1,101 @@
+// 字段中文名映射（未收录的字段回退显示原始键名，保证新字段不会被静默漏掉）
+const PROJECT_FIELD_LABELS = {
+  name: '项目名称', type: '项目类型', status: '项目状态', manager: '负责人',
+  startDate: '开始日期', endDate: '结束日期', description: '描述', orgIds: '关联机构',
+  id: 'ID'
+}
+const ORG_FIELD_LABELS = {
+  name: '机构名称', type: '机构类型', level: '合作等级', contact: '联系人',
+  phone: '联系电话', address: '机构地址', note: '备注', id: 'ID'
+}
+const PLAYER_FIELD_LABELS = {
+  name: '姓名', gender: '性别', category: '艺术类别', level: '专业等级',
+  phone: '联系电话', idCard: '身份证号', orgId: '所属机构', projectId: '所属项目',
+  stage: '赛段', stageHistory: '赛段历史', note: '备注', customFields: '自定义字段',
+  id: 'ID'
+}
+
+export const sections = [
+  { key: 'projects', title: '项目', labels: PROJECT_FIELD_LABELS },
+  { key: 'organizations', title: '机构', labels: ORG_FIELD_LABELS },
+  { key: 'players', title: '选手', labels: PLAYER_FIELD_LABELS },
+  { key: 'finances', title: '财务' },
+  { key: 'knowledge', title: '知识库' }
+]
+
+export const configurable = sections.filter(section => section.labels)
+
+// Use a union so fields present only in later records remain selectable.
+export function buildFields(records, labels) {
+  const keys = new Set()
+  for (const record of records || []) {
+    if (record && typeof record === 'object') {
+      for (const key of Object.keys(record)) keys.add(key)
+    }
+  }
+  keys.delete('createdAt')
+  keys.delete('updatedAt')
+  const fields = []
+  for (const [key, label] of Object.entries(labels)) {
+    if (keys.delete(key)) fields.push({ key, label })
+  }
+  for (const key of [...keys].sort()) fields.push({ key, label: key })
+  return fields
+}
+
+function escapeCell(value) {
+  const text = value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
+  return /[,"\r\n]/.test(text) ? '"' + text.replaceAll('"', '""') + '"' : text
+}
+
+const line = cells => cells.map(escapeCell).join(',')
+const nameMap = records => new Map(records.map(r => [r.id, r.name]))
+
+export async function exportCSV(dataService, selected, fields = {}) {
+  const keys = sections.map(s => s.key).filter(key =>
+    selected[key] || (selected.finances && ['projects', 'organizations'].includes(key)))
+  if (!keys.length) return ''
+  // Recheck access on confirmation. Column discovery never authorizes a later download.
+  await dataService.load(keys)
+  const output = []
+  // getData returns a deep copy. Reuse each section for financial name lookups.
+  const names = {}
+
+  for (const { key, title, labels } of configurable) {
+    if (!selected[key] || !fields[key]?.length) continue
+    const rows = dataService.getData(key)
+    if (!rows.length) continue
+    if (selected.finances && (key === 'projects' || key === 'organizations')) names[key] = nameMap(rows)
+    const columns = Array.from(fields[key])
+    output.push('=== ' + title + '数据 ===', line(columns.map(k => Object.hasOwn(labels, k) ? labels[k] : k)))
+    for (const row of rows) output.push(line(columns.map(k => Object.hasOwn(row, k) ? row[k] : '')))
+    output.push('')
+  }
+
+  if (selected.finances) {
+    const finances = dataService.getData('finances')
+    if (finances.length) {
+      const orgs = names.organizations ?? nameMap(dataService.getData('organizations'))
+      const projects = names.projects ?? nameMap(dataService.getData('projects'))
+      output.push('=== 财务数据 ===', 'ID,类型,分类,金额,日期,关联机构,关联项目,摘要,备注')
+      for (const f of finances) {
+        output.push(line([f.id, f.type, f.category, f.amount, f.date,
+          orgs.get(f.orgId), projects.get(f.projectId), f.title, f.note]))
+      }
+      output.push('')
+    }
+  }
+
+  if (selected.knowledge) {
+    const items = Object.values(dataService.getData('knowledge') || {}).flat()
+    if (items.length) {
+      output.push('=== 知识库数据 ===', 'ID,分类,标题,摘要,作者,日期,标签,内容,关联')
+      for (const item of items) {
+        const date = String(item.date || item.updatedAt || item.createdAt || '').slice(0, 10)
+        output.push(line([item.id, item.type, item.title, item.description, item.author, date,
+          item.tags || [], item.fields || {}, item.links || []]))
+      }
+    }
+  }
+  return output.length ? '\uFEFF' + output.join('\n') + '\n' : ''
+}

@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 from uuid import uuid4
 
 from server.database.store import data_store
-from server.resources.routes import _json_body, _ok, _qp
+from server.resources.http import _json_body, _ok, _qp
 from server.utils.permissions import has_permission
 from server.resources.events import can_view_events
 

@@ -98,10 +98,11 @@ describe('桌面 MCP 回环连接', () => {
     assert.deepEqual(await first.call('mediaart_check_certificates', scope), { success: true })
     assert.deepEqual(await first.call('mediaart_open_review', scope), { success: true })
     const second = await connect()
-    for (const name of [list, 'mediaart_list_batches', 'mediaart_project_progress', 'mediaart_project_tasks', 'mediaart_check_materials']) {
+    for (const name of [list, 'mediaart_list_batches', 'mediaart_project_progress', 'mediaart_project_tasks',
+      'mediaart_project_risks', 'mediaart_check_materials']) {
       await second.call(name, name === list ? {} : { projectId: 'p1' })
     }
-    assert.equal(calls.length, 7)
+    assert.equal(calls.length, 8)
     const { connection } = calls[0]
     assert.ok(connection)
     assert.deepEqual(calls[0], { connection, name: 'mediaart_check_certificates', args: scope })

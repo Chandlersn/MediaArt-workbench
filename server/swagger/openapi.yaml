@@ -572,9 +572,52 @@ paths:
                   exists:
                     type: boolean
                     description: 数据文件是否存在
+                  playerCreate:
+                    type: boolean
+                    description: 支持通过 _playerCreate 新增单条选手
+                  certificateEdit:
+                    type: boolean
+                    description: 支持按批次和证书号修改单份证书
                   playerEdit:
                     type: boolean
                     description: 读取选手段时返回，指示支持单条编辑
+
+  /api/data/project-risks:
+    get:
+      tags: [数据管理]
+      summary: 按项目只读预检疑似重复报名、漏分和晋级历史
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: projectId
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: 返回报名人数、疑似重复组数、按赛段汇总的出场人次及风险数。不会返回证件号或选手明细。
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: {type: boolean}
+                  projectId: {type: string}
+                  registered: {type: integer}
+                  duplicateCardGroups: {type: integer}
+                  sameNameGroups: {type: integer}
+                  scheduled: {type: integer}
+                  present: {type: integer}
+                  unscored: {type: integer}
+                  advanced: {type: integer}
+                  promotionConflicts: {type: integer}
+                  stages:
+                    type: array
+                    items: {type: object}
+        '400': {description: 需要唯一项目编号}
+        '401': {description: 需要登录}
+        '403': {description: 需要项目、选手和机构查看权限}
+        '404': {description: 项目不存在}
 
   /api/data/save:
     post:
@@ -583,7 +626,9 @@ paths:
       summary: 保存数据
       description: |
         整段保存需同时提交每个数据段加载时的 _revisions，删除记录还需删除权限。
-        支持单条编辑的客户端可只提交 _playerEdit，需要选手查看和编辑权限。
+        每次只能提交一个单条命令，与整段保存互斥。根据 load 的能力标记选择写入方式。
+        _playerCreate 与 _playerEdit 需要选手查看和编辑权限。_certificateEdit 需要项目查看和编辑权限。
+        单条写入不会返回整段版本，不能复用旧版本或静默重试。
         服务器在事务内比对原始行，修改指定字段并返回最新行。后续整段保存前须重新加载名单。
       security:
         - BearerAuth: []
@@ -595,6 +640,25 @@ paths:
               type: object
               description: 选择整段或单行保存，二者互斥
               properties:
+                _playerCreate:
+                  type: object
+                  required: [name]
+                  description: 提交选手字段，编号与创建时间由服务端生成。拒绝客户端提供的 id。
+                  example: {name: 示例选手, projectId: project-a, stage: 初赛}
+                _certificateEdit:
+                  type: object
+                  required: [before, changes]
+                  additionalProperties: false
+                  properties:
+                    before:
+                      type: object
+                      required: [certNumber, sessionId]
+                      description: load 返回的完整原始证书行，包括时间戳、批次和未填写的字段
+                    changes:
+                      type: object
+                      minProperties: 1
+                      description: 允许修改 playerName、groupName、award、certRound、workName、instructor、language、promotion、packed、orgName、receivingOrg。缺作品和退赛标记由服务端推导。
+                      example: {workName: 晨光}
                 _playerEdit:
                   type: object
                   required: [before, changes]
@@ -641,7 +705,10 @@ paths:
                     example: true
                   player:
                     type: object
-                    description: 单条编辑后的完整记录
+                    description: 单条创建或编辑后的完整选手记录
+                  certificate:
+                    type: object
+                    description: 修改后的完整证书记录
                   _revisions:
                     type: object
                     description: 整段保存成功后返回的版本

@@ -13,6 +13,8 @@
 
 ## 代码规范
 
+新增功能前请先查阅[模块职责、写入协议与回归要求](docs/architecture.md)。
+
 ### 前端（Vue 3）
 
 - 使用 Composition API + `<script setup>`
