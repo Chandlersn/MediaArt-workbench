@@ -39,6 +39,21 @@
           </div>
         </div>
 
+        <details v-if="hasConnector" class="quick-start connector">
+          <summary>用 Codex 或 WorkBuddy 调用工作台</summary>
+          <p>点选客户端，复制本机配置。将内容合并到对应的 MCP 配置中，保留已有服务。配置只需添加一次，不需要提供登录密码。</p>
+          <div>
+            <button class="btn-secondary" @click="showConfig('codex')">Codex · config.toml</button>
+            <button class="btn-secondary" @click="showConfig('workbuddy')">WorkBuddy · mcp.json</button>
+          </div>
+          <template v-if="configuration">
+            <textarea :value="configuration" readonly rows="6" aria-label="MCP 配置片段" @focus="$event.target.select()" />
+            <button class="btn-secondary" @click="copyConfig">复制配置</button>
+          </template>
+          <span role="status">{{ copyState }}</span>
+          <p>保持桌面版运行并登录，在外部助手中试试「用 mediaart 盘点冬季展演的进度，只汇总缺项」。首次访问请回到工作台确认授权。</p>
+          <p>核对证书时可说「检查冬季展演初赛金奖证书，列出缺项数量并打开批印坊名单核对页」。核对页中的选手明细只在工作台显示，交接和打印由你确认。</p>
+        </details>
         <div class="quick-start">
           <h3>🚀 快速上手</h3>
           <div class="steps-row">
@@ -366,6 +381,25 @@
 import { ref } from 'vue'
 
 const activeTab = ref('overview')
+const hasConnector = typeof window.electronAPI?.externalConfiguration === 'function'
+const configuration = ref('')
+const copyState = ref('')
+let configRequest = 0
+async function showConfig(client) {
+  const id = ++configRequest
+  configuration.value = ''
+  copyState.value = '正在读取本机路径…'
+  const text = await window.electronAPI.externalConfiguration(client).catch(() => '')
+  if (id !== configRequest) return
+  configuration.value = text
+  copyState.value = text ? '' : '配置读取失败，请检查桌面安装文件。'
+}
+async function copyConfig() {
+  try {
+    await navigator.clipboard.writeText(configuration.value)
+    copyState.value = '已复制配置'
+  } catch { copyState.value = '请选中上方文字手动复制。' }
+}
 
 const tabs = [
   { id: 'overview', icon: '🏠', label: '总览' },
@@ -553,6 +587,12 @@ const modules = [
   border-radius: 12px;
   padding: 24px;
 }
+
+.connector { margin-bottom: 18px; }
+.connector summary { cursor: pointer; font-weight: 600; }
+.connector div { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+.connector textarea { display: block; width: 100%; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--border); margin-bottom: 8px; padding: 10px; }
+.connector span { margin-left: 8px; font-size: 13px; }
 
 .quick-start h3 {
   font-size: 16px;

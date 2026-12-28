@@ -52,9 +52,9 @@ describe('Desktop distribution', () => {
       assert.equal(packaged(file), false, file)
     }
     for (const file of ['server/main.py', 'server/database/schema.sql', 'scripts/desktop.py',
-      'scripts/init_admin.py', 'dist/index.html', 'dist/js/app.js', 'dist/images/mediaart.png', 'dist/images/favicon.ico']) {
+      'scripts/init_admin.py', 'scripts/connect.py', 'scripts/mediaart_mcp.py', 'dist/index.html', 'dist/js/app.js', 'dist/images/mediaart.png', 'dist/images/favicon.ico']) {
       assert.equal(packaged(file), true, file)
     }
-    assert.deepEqual(config.files.filter(file => !file.startsWith('!')), ['electron/main.cjs', 'electron/preload.js', 'electron/printpress.cjs'])
+    assert.deepEqual(config.files.filter(file => !file.startsWith('!')), ['electron/main.cjs', 'electron/preload.js', 'electron/printpress.cjs', 'electron/external.cjs'])
   })
 })

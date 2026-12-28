@@ -31,13 +31,17 @@
 | [证书交付](docs/workflows.md#证书交付) | 按收件机构扫码打包，登记快递或自取，手动确认签收 | 每次交付时的证书清单和作废历史 |
 | [项目复盘](docs/workflows.md#项目看板) | 比较各赛段、机构和批次的进度，按权限查看项目收支 | 可复制的简报和 Excel 项目报表 |
 
-**2.9 新增批印坊交接。** 工作台负责报名、评奖、证书编号和交付。Windows 桌面版可将核对后的名单直接交给本机批印坊，继续使用已有模板。名单相同就复用，正式打印前由你确认样张。[查看名单预览](docs/images/printpress.png) · [了解交接范围](docs/workflows.md#交给批印坊)
+**2.10 支持 Codex 和 WorkBuddy。** 在桌面版「使用说明」复制本机 MCP 配置，就能让常用助手盘点进度、核对证书缺项并打开指定批次。选手明细留在工作台。[接入指南与可复制指令](docs/external-tools.md)
+
+> 用 mediaart 检查「冬季展演」初赛金奖证书。先报告有效数量和缺项，再打开批印坊名单核对页。遇到多个候选批次先问我。
+
+**批印坊交接。** 工作台负责报名、评奖、证书编号和交付。Windows 桌面版可将核对后的名单直接交给本机批印坊，继续使用已有模板。名单相同就复用，正式打印前由你确认样张。[查看名单预览](docs/images/printpress.png) · [了解交接范围](docs/workflows.md#交给批印坊)
 
 ## 快速开始
 
 ### 使用 Windows 桌面版
 
-已有安装包时，运行 `MediaArt-Workbench-2.9.0-win-x64.exe`，从桌面快捷方式启动。安装包内置 Python 和 SQLite。升级前请完整退出旧版，备份工作目录和自定义归档目录。
+已有安装包时，运行 `MediaArt-Workbench-2.10.0-win-x64.exe`，从桌面快捷方式启动。安装包内置 Python 和 SQLite。升级前请完整退出旧版，备份工作目录和自定义归档目录。
 
 首次启动空库时，程序创建 `admin` 账号。初始密码保存在 `%APPDATA%\MediaArt-workbench\workbench\data\initial_password.txt`。登录后请修改密码并妥善处理该文件。
 

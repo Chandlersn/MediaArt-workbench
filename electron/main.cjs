@@ -127,6 +127,7 @@ function createWindow() {
         mainWindow.loadURL(`http://127.0.0.1:${PYTHON_SERVER_PORT}`);
     }
 
+    require('./external.cjs').install({ app, ipcMain, window: mainWindow, trusted: isWorkbenchPage });
     mainWindow.once('ready-to-show', () => {
         if (loadingWindow) {
             loadingWindow.close();
@@ -389,6 +390,20 @@ function isWorkbenchPage(event) {
     const origin = isDev ? 'http://localhost:' + VITE_DEV_SERVER_PORT : 'http://127.0.0.1:' + PYTHON_SERVER_PORT;
     try { return new URL(event.senderFrame.url).origin === origin; } catch { return false; }
 }
+
+// Show the active installation's command in Help without editing either client's settings.
+ipcMain.handle('external-configuration', async (event, client) => {
+    if (!isWorkbenchPage(event) || !['codex', 'workbuddy'].includes(client)) return '';
+    const base = getBasePath();
+    const script = path.join(base, 'scripts', 'connect.py');
+    const { command } = getPythonLaunch(base, script);
+    const run = require('node:util').promisify(require('node:child_process').execFile);
+    try {
+        const { stdout } = await run(command, ['-I', '-B', '-X', 'utf8', script, '--config', client],
+            { windowsHide: true, shell: false, timeout: 8000, encoding: 'utf8', maxBuffer: 65536 });
+        return stdout.trim();
+    } catch { return ''; }
+});
 
 ipcMain.handle('printpress-status', event => {
     if (!isWorkbenchPage(event)) return { available: false };

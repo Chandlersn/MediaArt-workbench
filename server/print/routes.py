@@ -898,6 +898,20 @@ class PrintRouter:
             'warnings': empty_warnings(template, records),
         })
 
+    @staticmethod
+    def _check_external_scope(conn, sid, numbers, guard):
+        from server.resources.external_tools import review_scope, valid_request
+        if not isinstance(guard, dict) or guard.get('sessionId') != sid:
+            raise PrintRequestError('交接批次不匹配，请重新检查')
+        conditions = {key: value for key, value in guard.items() if key != 'revision'}
+        if ('action' in conditions or not valid_request({'action': 'prepare_review', **conditions})
+                or not isinstance(guard.get('revision'), str)):
+            raise PrintRequestError('请重新核对交接条件')
+        scope = review_scope(conn, guard['projectId'], sid, award=guard.get('award'),
+                             cert_round=guard.get('round'), prepare=True)
+        if scope['revision'] != guard['revision'] or scope.get('certNumbers') != numbers:
+            raise PrintRequestError('范围或内容已变更，请关闭窗口并让外部工具重新检查', 409)
+
     def handoff(self, request_context):
         """Resolve one explicit batch against the current ledger. Never trust client print values."""
         packet = _json_body(request_context)
@@ -916,6 +930,8 @@ class PrintRouter:
         requested = set(numbers)
         found = {}
         with data_store.db.transaction() as conn:
+            if 'guard' in packet:
+                self._check_external_scope(conn, sid, numbers, packet['guard'])
             for row in conn.execute("""
                 SELECT cert_number, player_name, group_name, award, cert_round, work_name,
                        instructor, org_name, is_withdrawn

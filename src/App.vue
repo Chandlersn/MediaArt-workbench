@@ -12,6 +12,7 @@
       </router-view>
     </main>
 
+    <ExternalTools v-if="hasConnector" :key="sessionId" :enabled="loggedIn && !isPublicRoute" />
     <LoginModal v-if="!isPublicRoute" v-model="showLogin" @login-success="handleLoginSuccess" />
     <!-- 安装后首次使用的一次性引导（仅全新部署且未看过时出现，不属于任何页面内容） -->
     <OnboardingGuide v-if="!isPublicRoute" :active="loggedIn" />
@@ -38,6 +39,7 @@ import { clearSessionStores } from './stores/session.js'
 import { clearData } from './services/dataService.js'
 import { ref, onMounted, onUnmounted, computed, provide } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
+import ExternalTools from './components/ExternalTools.vue'
 import LoginModal from './components/LoginModal.vue'
 import OnboardingGuide from './components/OnboardingGuide.vue'
 import Toast from './components/Toast.vue'
@@ -51,6 +53,7 @@ import { useToast } from './composables/useToast'
 import { getCurrentUser, isAuthenticated, logout } from './services/auth'
 import { setLoginCallback } from './router'
 
+const hasConnector = typeof window.electronAPI?.onExternalTool === 'function'
 const pinia = getActivePinia()
 const sessionId = ref(0)
 const drawer = ref(false)

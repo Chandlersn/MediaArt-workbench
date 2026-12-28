@@ -8,9 +8,10 @@ const props = defineProps({
   title: { type: String, required: true },
   filtered: { type: Array, required: true },
   selected: { type: Array, required: true },
-  ready: Boolean
+  ready: Boolean,
+  guard: { type: Object, default: null }
 })
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'checked'])
 const columns = ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构']
 const dialog = ref(null)
 const hidden = computed(() => {
@@ -47,7 +48,9 @@ const messages = {
   failed: '无法读取批印坊资料库。可下载单表手动导入。'
 }
 let revision = 0
-const review = () => post('/api/print/handoff', { sessionId: props.sessionId, certNumbers: numbers.value })
+const review = () => post('/api/print/handoff', {
+  sessionId: props.sessionId, certNumbers: numbers.value, ...(props.guard ? { guard: props.guard } : {})
+})
 async function refresh() {
   const id = ++revision
   result.value = preview.value = null
@@ -61,7 +64,10 @@ async function refresh() {
   } catch (err) {
     if (revision === id) notice.value = err.message
   } finally {
-    if (revision === id) loading.value = false
+    if (revision === id) {
+      loading.value = false
+      emit('checked', !!preview.value && !blocked.value)
+    }
   }
 }
 
@@ -122,6 +128,7 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
       <div>
         <h3 id="press-title">批印坊名单</h3>
         <p>{{ title }}</p>
+        <p v-if="guard">外部请求 · {{ guard.round || '全部证书阶段' }} · {{ guard.award || '全部奖项' }}</p>
       </div>
       <button aria-label="关闭批印坊名单" :disabled="!!working" @click="close">关闭</button>
     </header>

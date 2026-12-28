@@ -15,6 +15,15 @@ contextBridge.exposeInMainWorld('electronAPI', {
   printPressStatus: () => ipcRenderer.invoke('printpress-status'),
   printPressHandoff: payload => ipcRenderer.invoke('printpress-handoff', payload),
 
+  externalConfiguration: client => ipcRenderer.invoke('external-configuration', client),
+  onExternalTool: callback => {
+    const dispatch = (_, request) => callback(request);
+    ipcRenderer.on('external-tool', dispatch);
+    return () => ipcRenderer.removeListener('external-tool', dispatch);
+  },
+  focusExternalTool: id => ipcRenderer.send('external-tool-focus', id),
+  replyExternalTool: (id, result) => ipcRenderer.send('external-tool-result', id, result),
+
   // 应用信息
   getAppVersion: () => ipcRenderer.invoke('get-app-version'),
   isPackaged: () => ipcRenderer.invoke('is-packaged'),

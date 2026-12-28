@@ -33,13 +33,17 @@ The application interface is in Simplified Chinese. This README and the [English
 | [Delivery](docs/workflows.en.md#certificate-delivery) | Scan certificates by recipient, record pickup or shipping and confirm receipt manually. | A manifest for each handoff, including cancelled deliveries |
 | [Reporting](docs/workflows.en.md#project-dashboard) | Review progress by round, organization and batch. View project finances with the appropriate permissions. | A copyable summary and an Excel workbook |
 
-**New in 2.9 · PrintPress handoff.** Workbench manages registrations, awards, certificate numbers and delivery. The Windows desktop app can send a reviewed list to a local copy of PrintPress (批印坊). Reuse an existing list and template, then check a proof before printing. [Preview the handoff](docs/images/printpress.png) · [See which fields are shared](docs/workflows.en.md#printpress-handoff)
+**New in 2.10 · Codex and WorkBuddy.** Copy your local MCP configuration from Help (使用说明) in the desktop app. Ask your assistant for a progress report or certificate check. Participant rows stay in Workbench. [Connection guide and prompts](docs/external-tools.en.md)
+
+> Use mediaart to check gold certificates for the Winter Showcase preliminaries. Report eligible and missing-field counts, then open the PrintPress review. Ask me to choose if several batches match.
+
+**PrintPress handoff.** Workbench manages registrations, awards, certificate numbers and delivery. The Windows desktop app can send a reviewed list to a local copy of PrintPress (批印坊). Reuse an existing list and template, then check a proof before printing. [Preview the handoff](docs/images/printpress.png) · [See which fields are shared](docs/workflows.en.md#printpress-handoff)
 
 ## Quick start
 
 ### Windows desktop
 
-If you have the Windows x64 installer, run `MediaArt-Workbench-2.9.0-win-x64.exe` and open the desktop shortcut. The installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations.
+If you have the Windows x64 installer, run `MediaArt-Workbench-2.10.0-win-x64.exe` and open the desktop shortcut. The installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations.
 
 On the first launch with an empty database, the app creates an `admin` account. Find its initial password in `%APPDATA%\MediaArt-workbench\workbench\data\initial_password.txt`. Change it after signing in and protect the password file.
 

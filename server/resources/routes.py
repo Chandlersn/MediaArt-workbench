@@ -6,6 +6,7 @@
     数据管理
       GET    /api/data/load?sections=    读取指定业务数据段，默认全部
       GET    /api/data/dashboard         概览统计和最近项目
+      POST   /api/data/external-tools    只读项目和批次检索、证书交接核对
       POST   /api/data/save              按权限与加载版本保存修改的数据段
       GET    /api/data/export            管理员导出业务数据
       POST   /api/data/import            管理员导入业务数据
@@ -418,6 +419,14 @@ class ResourcesRouter:
                 if (a := _auth(request_context)):
                     return a
                 return self.dashboard_data(request_context)
+
+            if norm == '/api/data/external-tools' and method == 'POST':
+                result = _auth(request_context) or _perm(request_context, 'projects', 'view')
+                if not result:
+                    from server.resources.external_tools import external_tools
+                    result = external_tools(request_context)
+                result['headers']['Cache-Control'] = 'no-store'
+                return result
 
             if norm == '/api/data/project-report' and method == 'GET':
                 if (a := _auth(request_context)):

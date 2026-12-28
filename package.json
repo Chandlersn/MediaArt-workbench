@@ -1,6 +1,6 @@
 {
   "name": "media-art-workbench",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "媒体艺术智能工作台 - 项目全生命周期管理工具",
   "type": "module",
   "scripts": {
@@ -65,6 +65,7 @@
       "electron/main.cjs",
       "electron/preload.js",
       "electron/printpress.cjs",
+      "electron/external.cjs",
       "!node_modules/**/*"
     ],
     "extraMetadata": {
@@ -101,7 +102,9 @@
         "to": "scripts",
         "filter": [
           "desktop.py",
-          "init_admin.py"
+          "init_admin.py",
+          "connect.py",
+          "mediaart_mcp.py"
         ]
       },
       {

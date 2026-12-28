@@ -57,6 +57,8 @@ If another window saves changes first, the app may reject your submission. Keep 
 5. The app saves the rules and deferrals when it successfully creates the batch. Leaving earlier discards unsaved changes. If scores, rankings, advancement or awards change after issuance, reopen the original session and review the 生成后有变化 flags.
 6. Follow the link for missing work titles if needed. Choose PrintPress or Workbench for printing.
 
+If you already use Codex or WorkBuddy locally, ask your assistant to check a batch and open the review below. See [setup and prompts](external-tools.en.md).
+
 ### PrintPress handoff
 
 ![Review the batch, withdrawn participants, missing work titles and eight fields before transfer](images/printpress.png)

@@ -26,7 +26,13 @@ npm run test:e2e
 
 Python 依赖见根目录 `requirements.txt`。浏览器验收需要 Python 3.9 或以上、Node.js 20 或以上；Windows 默认使用已安装的 Microsoft Edge，其他平台需先执行 `npx playwright install chromium`。
 
+## 本地 MCP
+
+[协议测试](python/test_mediaart_mcp.py)检查握手、通知、工具参数、提示和错误脱敏。[连接器测试](python/test_connect.py)在临时目录中用模拟回环服务验证配置、复用和断线处理。[授权查询测试](python/test_external_tools.py)覆盖真实 JWT、项目权限、分页、退赛、同号和交接前复核。[桌面通信测试](unit/external-bridge.test.js)只在本机临时端口运行，[返回字段测试](unit/external-tools.test.js)验证输出白名单。以上测试不需要外部助手账号。
+
 ## 浏览器验收
+
+[外部工具验收](e2e/external-tools.spec.js)模拟桌面通信，使用临时后端检查拒绝授权、两个独立连接、名单修改、打开核对页、取消共享、配置展示与退出账号。
 
 [建项到报名](e2e/intake-flow.spec.js)覆盖项目和赛段传递、混合导入、切换默认值和手动取消勾选。[评奖](e2e/awards.spec.js)检查同名选手的预填隔离、修改后制证和按批跳转。[批印坊交接](e2e/printpress.spec.js)通过模拟桌面接口配合真实临时后端核对变化、退赛、筛选、重试和单表下载。另见[桌面命令模拟](unit/printpress.test.js)与[交接接口测试](python/test_print_handoff.py)。自动化测试无需安装批印坊，不访问其真实资料库。
 
