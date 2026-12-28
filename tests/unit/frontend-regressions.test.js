@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { ref, shallowRef, computed, watch, reactive } from 'vue'
 import { blankField, fieldError, fieldScopes } from '../../src/utils/extraFields.js'
+import { stageError, stagesFor, withHistory } from '../../src/utils/stages.js'
 import { createPinia, defineStore, setActivePinia } from 'pinia'
 
 // Execute the production script bodies with real Vue/Pinia and isolated I/O.
@@ -280,7 +281,7 @@ function loadForm(file, stores, params = {}) {
   const messages = []
   const toast = { success() {}, warning() {}, error: message => messages.push(message) }
   const env = {
-    ref, computed, watch, useExtraFields: stores.useExtraFields,
+    ref, computed, watch, useExtraFields: stores.useExtraFields, dataService: stores.dataService, stageError, stagesFor, withHistory,
     onMounted: fn => { mounted = fn },
     useRouter: () => ({ push() {} }),
     useRoute: () => ({ params, query: {} }),
@@ -303,6 +304,7 @@ function formStores(service) {
   const factory = new Function('reactive', 'dataService', 'blankField', 'fieldError', 'fieldScopes',
     stripImports(read('src/composables/useExtraFields.js')) + '\nreturn useExtraFields')
   stores.useExtraFields = factory(reactive, service, blankField, fieldError, fieldScopes)
+  stores.dataService = service
   return stores
 }
 

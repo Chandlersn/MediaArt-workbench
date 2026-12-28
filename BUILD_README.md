@@ -1,5 +1,9 @@
 # Windows 桌面版安装与升级
 
+## 2.17.0 本地构建版
+
+本地安装程序为 `dist-output/release-2.17.0/MediaArt-Workbench-2.17.0-win-x64.exe`。请先退出工作台并备份工作目录和自定义归档目录。首次启动自动补齐项目阶段配置列。旧项目沿用通用阶段，已有选手、场次及成绩按原名称保留。详见[赛事阶段配置](docs/workflows.md#赛事阶段)。
+
 ## 2.16.0 升级包
 
 在 [GitHub Releases](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0) 下载 Windows x64 安装程序 `MediaArt-Workbench-2.16.0-win-x64.exe` 和 `SHA256.txt`。在下载目录运行以下 PowerShell 命令，将结果与校验文件中的哈希值比对。

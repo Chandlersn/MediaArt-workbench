@@ -41,7 +41,6 @@ export function useCertificateLedger({ visibleCertificates, activeSessionId, pro
   }
 
   const awardOptionsAll = ref(AWARD_BASE.slice())
-  const roundOptionsAll = ref(ROUND_ORDER.slice())
 
   const awardOptions = computed(() => {
     const set = new Set(visibleCertificates.value.map(c => c.award).filter(Boolean))
@@ -127,7 +126,7 @@ export function useCertificateLedger({ visibleCertificates, activeSessionId, pro
   })
   return {
     filterAward, filterRound, filterPacked, keyword, ctxProjectId, ctxMissing, ctxActive, ctxLabel, reportIssue,
-    awardOptions, roundOptions, awardOptionsAll, roundOptionsAll, currentPage, pageSize, pagedRows,
+    awardOptions, roundOptions, awardOptionsAll, currentPage, pageSize, pagedRows,
     onPageSizeChange, setQuery, clearScope, candidates, filtered
   }
 }

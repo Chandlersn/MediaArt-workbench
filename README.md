@@ -47,6 +47,8 @@
 
 ### 使用 Windows 桌面版
 
+本地构建版 `MediaArt-Workbench-2.17.0-win-x64.exe` 支持[配置赛事阶段](docs/workflows.md#赛事阶段)。可设通用顺序，也可为单个项目编排。以下下载链接指向已发布的 2.16.0。
+
 2.16.0 支持在项目、机构和选手表单里[添加自定义字段](docs/workflows.md#自定义字段)。可以只填本条记录，也可以设为常用，让之后的表单和导入模板自动带上这些字段。
 
 [下载 Windows x64 安装包](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256 校验文件](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [版本说明](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0)

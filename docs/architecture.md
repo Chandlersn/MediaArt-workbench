@@ -48,6 +48,12 @@
 
 选手列表仍需读取所有展示行，编辑和详情页仍使用完整记录。性能复测应单独衡量列表、导入和详情页的成本。复测保持相同数据量、预热方式和计时边界。
 
+## 赛事阶段
+
+`config.stages` 存通用顺序，`projects[].stageNames` 存项目专用顺序，对应 SQLite 的 `projects.stage_names` JSON 列。项目值为空时沿用通用顺序，通用值为空时使用内置列表。旧库启动时自动补列。调整顺序只写配置，选手、场次、资料和证书继续使用当时的名称。资料要求以阶段名为键保存在 `config.stageMaterials`。
+
+前端 `src/utils/stages.js` 和后端 `server/database/stages.py` 负责校验与默认值。导入时按项目建立首阶段索引，表格明确填写的名称优先。现场列表只显示有选手或场次的阶段，按项目顺序展示并保留历史项。
+
 ## 自定义字段
 
 项目、机构和选手的 `extraFields` 数组随记录保存。每项含 `name`、`type` 和字符串 `value`，下拉类型另含 `options`。选手的 `customFields` 仍用于作品、指导老师和报名范围。前端定义与校验在 `src/utils/extraFields.js`，后端在 `server/database/extra_fields.py`。每条记录最多 100 项，字段名按 NFKC 归一化并忽略大小写判重。

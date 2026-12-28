@@ -20,10 +20,14 @@ function materialRequirements(stageMaterials, materialTypes) {
     // 同名配置沿用首次匹配的规则。
     if (!orgByType.has(type.name)) orgByType.set(type.name, type.orgId)
   }
-  return player => (stageMaterials[player.stage] || []).filter(name => {
-    const orgId = orgByType.get(name)
-    return !orgId || orgId === player.orgId
-  })
+  return player => {
+    const rules = stageMaterials[player.stage]
+    if (!Array.isArray(rules)) return []
+    return rules.filter(name => {
+      const orgId = orgByType.get(name)
+      return !orgId || orgId === player.orgId
+    })
+  }
 }
 
 function historicalMaterials(player) {

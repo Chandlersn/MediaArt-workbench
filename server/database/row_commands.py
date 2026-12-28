@@ -4,6 +4,7 @@ import json
 
 from server.database.db import SnapshotConflictError
 from server.database.extra_fields import load_defaults, save_defaults, validate_fields
+from server.database.stages import first_stage, valid_stage
 from server.search import index
 from server.utils.validators import validate_person_fields
 
@@ -50,6 +51,10 @@ def create_player(store, fields, *, defaults=None):
     if 'name' not in fields:
         raise ValueError('姓名不能为空')
     with store.db.transaction(immediate=True) as conn:
+        if 'stage' not in fields:
+            fields['stage'] = first_stage(store.db, fields.get('projectId'))
+        if fields['stage'] and not valid_stage(fields['stage']):
+            raise ValueError('阶段名称无效，请核对长度和归档字符')
         _save_player_defaults(store, conn, defaults)
         incremental = index.player_index_ready(conn)
         player_id = store.players.create(fields)
@@ -70,6 +75,8 @@ def edit_player(store, before, changes, *, defaults=None):
         current = store.players.get_by_id(player_id)
         if not current or current != before:
             raise SnapshotConflictError(['players'])
+        if changes.get('stage') and changes['stage'] != current.get('stage') and not valid_stage(changes['stage']):
+            raise ValueError('阶段名称无效，请核对长度和归档字符')
         _save_player_defaults(store, conn, defaults)
         incremental = index.player_index_ready(conn)
         store.players.update(player_id, changes)

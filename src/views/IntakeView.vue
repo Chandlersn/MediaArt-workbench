@@ -29,6 +29,7 @@ import { computed, onMounted, ref, shallowRef } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import * as dataService from '../services/dataService.js'
 import { loadDefaultFields } from '../composables/useExtraFields.js'
+import { stagesFor, withHistory } from '../utils/stages.js'
 import { get } from '../services/http.js'
 import { usePlayerStore } from '../stores/player.js'
 import { useToast } from '../composables/useToast.js'
@@ -67,13 +68,15 @@ async function load() {
     const config = dataService.getData('config')
     const types = dataService.getData('materialTypes')
     const stageMaterials = config.stageMaterials || {}
+    const commonStages = stagesFor(null, config.stages)
     context.value = {
       players, organizations, projects, permissions, stageMaterials, types, extraDefaults,
       orgNames: new Map(organizations.map(v => [v.id, v.name])),
       projectNames: new Map(projects.map(v => [v.id, v.name])),
       revision: dataService.getRevision('players'),
-      stages: [...new Set(['初赛', '复赛', '市赛', '省赛', '国赛', '半决赛', '决赛',
-        ...Object.keys(stageMaterials), ...players.map(v => v.stage).filter(Boolean)])]
+      commonStages,
+      stages: withHistory(commonStages, [...projects.flatMap(p => p.stageNames || []),
+        ...Object.keys(stageMaterials), ...players.map(v => v.stage)])
     }
   } catch (e) { error.value = e.message }
   finally { loading.value = false }

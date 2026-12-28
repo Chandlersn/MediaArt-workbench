@@ -9,8 +9,8 @@
  * - 明细表头：序号|赛事阶段|证书编号|选手姓名|组别|奖项|作品名称|指导老师|选送机构（校区）|语种|晋级情况|打包核对
  *
  * 重要坑（曾导致数据丢失，勿回退）：
- * - 赛事阶段有「省级展演」「全国展演」两类。**省赛证书号为「【川】CNRCSOV2026xxxx」，
- *   国赛证书号为「Q1780」「Q2368」这类**。早期版本用“遇到不以【开头即停止”判断明细区结束，
+ * - 赛事阶段可自定义。历史台账中的两类常见编号示例为「【川】CNRCSOV2026xxxx」，
+ *   以及「Q1780」「Q2368」。早期版本用“遇到不以【开头即停止”判断明细区结束，
  *   结果在每个分表遇到第一条国赛记录时就 break，1113 条国赛被静默丢弃。
  *   现改为：遍历到表尾，证书号单元格非空即采信，仅跳过空行与重复出现的表头行。
  * - 作品名称存在占位值「（国赛未收录）」，须与真空白一并计入缺作品名。
@@ -121,8 +121,8 @@ export async function parseCertificateFile(file) {
   const { rows, sheets, orgSheets } = extractFromWorkbook(wb)
   const { unique, dup } = dedupByCertNumber(rows)
 
-  const byAward = {}
-  const byRound = {}
+  const byAward = Object.create(null)
+  const byRound = Object.create(null)
   let missingWorkName = 0
   for (const r of unique) {
     const awardKey = r.award || '未分类'

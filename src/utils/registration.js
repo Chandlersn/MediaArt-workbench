@@ -1,6 +1,7 @@
 import { phone, idCard } from './formValidator.js'
 import { parseCsv } from './importCsv.js'
 import { extraPrefix, fieldError, fieldKey } from './extraFields.js'
+import { stagesFor, stageError } from './stages.js'
 
 const aliases = {
   name: '姓名 选手姓名 参赛选手姓名 学员姓名 学生姓名 参赛者姓名 参赛人 姓名全称 名字 姓名必填 name',
@@ -105,6 +106,8 @@ export function previewRegistration(entries, context, defaults = {}) {
   const definitions = new Map((context.extraDefaults || []).map(f => [fieldKey(f.name), f]))
   const orgs = lookup(context.organizations)
   const projects = lookup(context.projects)
+  const starts = new Map(context.projects.map(p => [p.id, stagesFor(p, context.commonStages)[0]]))
+  const commonStart = stagesFor(null, context.commonStages)[0]
   const identity = (name, org, project) => JSON.stringify([normal(name), org || '', project || ''])
   const seen = new Set(context.players.map(p => identity(p.name, p.orgId, p.projectId)))
   const cards = new Set(context.players.filter(p => p.idCard).map(p => identity(p.idCard, '', p.projectId)))
@@ -136,8 +139,8 @@ export function previewRegistration(entries, context, defaults = {}) {
     if (!player.stage && defaults.stage === '' && !otherProject) {
       player.stage = ''
       issues.push('请选择默认赛段')
-    } else player.stage ||= (!otherProject && defaults.stage) || '初赛'
-    if (/[<>:"/\\|?*\p{Cc}]|\.\.|\.$/u.test(player.stage)) issues.push('赛段包含归档不支持的字符')
+    } else player.stage ||= (!otherProject && defaults.stage) || starts.get(player.project_id) || commonStart
+    if (player.stage && stageError(player.stage)) issues.push(stageError(player.stage))
     if (phone(player.phone)) issues.push('电话格式有误')
     if (idCard(player.idCard)) issues.push('身份证无效，请使用文本格式')
     if (workName || instructor) {

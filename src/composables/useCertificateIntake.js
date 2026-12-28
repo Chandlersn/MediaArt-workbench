@@ -20,6 +20,11 @@ export function useCertificateIntake({
   const showSync = ref(false)
   const syncProjectId = ref('')
   const syncRound = ref(ROUND_ORDER[0])
+  const matchStage = ref(false)
+  const syncRows = computed(() => (playerStore.players || []).filter(p =>
+    (!syncProjectId.value || p.projectId === syncProjectId.value) &&
+    (!matchStage.value || p.stage === syncRound.value)))
+  const syncCount = computed(() => syncRows.value.length)
 
   const playerCount = computed(() => (playerStore.players || []).length)
 
@@ -155,9 +160,10 @@ export function useCertificateIntake({
       warning('选手库为空，请先在「选手」中录入参赛选手')
       return
     }
+    if (!syncCount.value) return warning('当前项目和阶段下没有可同步的选手')
     syncing.value = true
     try {
-      const res = await certStore.syncFromPlayers(playerStore.players || [], orgStore.organizations || [], {
+      const res = await certStore.syncFromPlayers(syncRows.value, orgStore.organizations || [], {
         projectId: syncProjectId.value,
         certRound: syncRound.value,
         assignNumbers: true
@@ -194,7 +200,7 @@ export function useCertificateIntake({
   }
 
   return {
-    fileInput, preview, importing, syncing, importProjectId, showSync, syncProjectId, syncRound, playerCount,
+    fileInput, preview, importing, syncing, importProjectId, showSync, syncProjectId, syncRound, playerCount, matchStage, syncCount,
     triggerFile, cancelImport, onFileChange, isFileDragOver, onPageDragEnter, onPageDragOver, onPageDragLeave,
     onPageDrop, loadingRoster, confirmImport, toggleSync, runSync, exportLedger
   }

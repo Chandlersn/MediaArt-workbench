@@ -4,7 +4,7 @@ import { extraHeader, extraPrefix, fieldKey } from '../../utils/extraFields.js'
 const PROJECT_FIELD_LABELS = {
   name: '项目名称', type: '项目类型', status: '项目状态', manager: '负责人',
   startDate: '开始日期', endDate: '结束日期', budget: '预算', description: '描述', orgIds: '关联机构',
-  id: 'ID'
+  stageNames: '项目专用阶段', id: 'ID'
 }
 const ORG_FIELD_LABELS = {
   name: '机构名称', type: '机构类型', level: '合作等级', contact: '联系人',

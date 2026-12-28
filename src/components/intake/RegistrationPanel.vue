@@ -48,14 +48,15 @@
           </label>
           <label>默认赛段
             <select :value="stage" @change="setDefault('stage', $event.target.value)" :disabled="locked" aria-label="默认赛段">
-              <option v-if="!stage" value="" disabled>请选择赛段</option>
-              <option v-for="s in context.stages" :key="s">{{ s }}</option>
+              <option v-if="!project && (!route.query.stage || stage)" value="">按各项目的首阶段</option>
+              <option v-else-if="!stage" value="" disabled>请选择赛段</option>
+              <option v-for="s in stageChoices" :key="s">{{ s }}</option>
             </select>
           </label>
         </div>
         <p v-if="(route.query.project && !project) || (route.query.org && !org) || (route.query.stage && route.query.stage !== stage)" role="alert" class="warn">原项目、机构或赛段已不可用，请核对当前默认值。</p>
         <p class="muted">默认值仅补空白。机构优先按表内名称、工作表名或文件名匹配。疑似重复项需手动确认，导入仅新增选手。</p>
-        <p v-if="reviewCount" class="warn">有 {{ reviewCount }} 行属于其他项目，未沿用当前项目的机构和赛段。空白赛段暂按初赛显示，请核对后手动勾选。</p>
+        <p v-if="reviewCount" class="warn">有 {{ reviewCount }} 行属于其他项目，空白赛段按对应项目的第一阶段显示，请核对后手动勾选。</p>
         <p v-if="unassignedWorks" class="warn">有 {{ unassignedWorks }} 位选手填写了作品或指导老师，但未分配项目。导入前指定项目，评奖时才能自动带入这些信息。</p>
       </template>
       <template v-if="rows.length">
@@ -105,6 +106,7 @@ import PageStrip from './PageStrip.vue'
 import { previewRegistration, readRegistrations } from '../../utils/registration.js'
 import { newImportId } from '../../utils/importCsv.js'
 import { extraHeader } from '../../utils/extraFields.js'
+import { stagesFor } from '../../utils/stages.js'
 import { fetchWithAuth } from '../../services/http.js'
 import { getAuthSession } from '../../utils/auth-constants.js'
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
@@ -119,11 +121,25 @@ const route = useRoute()
 const router = useRouter()
 const project = computed(() => props.context.projectNames.has(route.query.project) ? route.query.project : '')
 const org = computed(() => props.context.orgNames.has(route.query.org) ? route.query.org : '')
-const stage = computed(() => !route.query.stage ? '初赛' : props.context.stages.includes(route.query.stage) ? route.query.stage : '')
+const stageChoices = computed(() => {
+  const { projects, players, commonStages } = props.context
+  const choices = stagesFor(projects.find(p => p.id === project.value), commonStages)
+  const requested = route.query.stage
+  if (requested && !choices.includes(requested) &&
+      players.some(p => (!project.value || p.projectId === project.value) && p.stage === requested)) {
+    return [...choices, requested]
+  }
+  return choices
+})
+const stage = computed(() => {
+  const requested = route.query.stage
+  if (!requested) return project.value ? stageChoices.value[0] : ''
+  return stageChoices.value.includes(requested) ? requested : ''
+})
 function setDefault(key, value) {
   const query = { ...route.query, [key]: value || undefined }
-  if (key === 'project' && route.query.project && value !== route.query.project) {
-    delete query.org
+  if (key === 'project' && value !== route.query.project) {
+    if (route.query.project) delete query.org
     delete query.stage
   }
   router.replace({ path: '/intake', query })
@@ -159,7 +175,9 @@ const visible = computed(() => filtered.value.slice((page.value - 1) * size, pag
 watch(filter, () => { page.value = 1 })
 watch([entries, project, org, stage, () => props.context], () => {
   if (pending.value) return
-  const next = previewRegistration(entries.value, props.context, { project: project.value, org: org.value, stage: stage.value })
+  const next = previewRegistration(entries.value, props.context, {
+    project: project.value, org: org.value, stage: route.query.stage ? stage.value : undefined
+  })
   for (const row of next) if (skipped.has(row.index)) row.checked = false
   rows.value = next
   filter.value = ''

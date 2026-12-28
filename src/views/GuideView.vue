@@ -190,10 +190,10 @@
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="chart" :size="18" /> 阶段资料管理</div>
-            <div class="feature-desc">按赛事阶段（初赛、市赛、省赛等）分别上传和管理资料</div>
+            <div class="feature-desc">在「资料配置 → 配置阶段」设置通用顺序，或在项目表单里单独编排。报名未填阶段时使用第一项，同名阶段共用资料要求。</div>
             <div class="feature-tip">
               <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
-              <span>选手晋级后，新阶段会自动出现</span>
+              <span>晋级时会推荐下一阶段，确认后生效。调整顺序不会改写历史资料。</span>
             </div>
           </div>
           <div class="feature-card">
@@ -367,7 +367,7 @@
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="settings" :size="18" /> 资料配置</div>
-            <div class="feature-desc">定义资料类型和各阶段所需资料，设置必填项，上传时自动归档</div>
+            <div class="feature-desc">配置赛事阶段和资料类型，设置每个阶段的必交资料。证书同步时也可按选手当前阶段筛选。</div>
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="done" :size="18" /> 检查清单</div>

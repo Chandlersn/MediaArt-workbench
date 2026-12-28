@@ -2,10 +2,10 @@
 from datetime import date, datetime
 import hashlib
 import json
-import re
 from uuid import uuid4
 
 from server.database.store import data_store
+from server.database.stages import decode_stages, general_stages, stage_key, valid_stage
 from server.resources.http import _json_body, _ok, _qp
 from server.utils.permissions import has_permission
 
@@ -39,8 +39,10 @@ def _number(data, key, low, high):
 
 def _overview(conn):
     # A historical schedule remains accessible after a project is archived or removed.
-    projects = {r['id']: {**dict(r), 'stages': []} for r in conn.execute("""
-        SELECT id,name,COALESCE(start_date,'') AS startDate FROM projects
+    defaults = general_stages(data_store.db)
+    projects = {r['id']: {'id': r['id'], 'name': r['name'], 'startDate': r['startDate'],
+                          'stageNames': decode_stages(r['stage_names']), 'stages': []} for r in conn.execute("""
+        SELECT id,name,COALESCE(start_date,'') AS startDate,stage_names FROM projects
         ORDER BY start_date DESC, created_at DESC, id""")}
     stages = {}
     for row in conn.execute("""SELECT project_id,stage,COUNT(*) AS n FROM players
@@ -55,7 +57,10 @@ def _overview(conn):
         item['startsAt'] = row['starts_at']
     for (pid, _), info in stages.items():
         projects[pid]['stages'].append(info)
-    return {'projects': list(projects.values()), 'today': date.today().isoformat()}
+    for project in projects.values():
+        order = {name: i for i, name in enumerate(project.get('stageNames') or defaults)}
+        project['stages'].sort(key=lambda item: order.get(item['name'], len(order)))
+    return {'projects': list(projects.values()), 'stageNames': defaults, 'today': date.today().isoformat()}
 
 
 def _player_records(conn, player_id):
@@ -227,7 +232,7 @@ def _change_stage(conn, player_id, stage, history):
 def _advance(conn, run, data):
     ids = _ids(data.get('ids'))
     target = _text(data, 'nextStage', 50)
-    _check(target != run['stage'] and not re.search(r'[\\/<>:"|?*\x00-\x1f]|\.\.|\.$', target), '目标赛段无效')
+    _check(valid_stage(target) and stage_key(target) != stage_key(run['stage']), '目标赛段无效')
     batch = uuid4().hex
     today = date.today().isoformat()
     for key in ids:

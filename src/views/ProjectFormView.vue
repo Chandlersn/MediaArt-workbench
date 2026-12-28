@@ -99,6 +99,8 @@
         </div>
       </div>
 
+      <StageEditor v-if="formReady" project :names="formData.stageNames" :common="commonStages"
+        :busy="saving" :save="setStages" />
       <ExtraFieldsEditor v-if="formReady" v-model="custom.rows" v-model:defaults="custom.defaults" scope="projects" :disabled="saving" />
 
       <div class="form-actions">
@@ -128,6 +130,8 @@ import { useToast } from '../composables/useToast'
 import CustomSelect from '../components/CustomSelect.vue'
 import ExtraFieldsEditor from '../components/ExtraFieldsEditor.vue'
 import { useExtraFields } from '../composables/useExtraFields.js'
+import StageEditor from '../components/StageEditor.vue'
+import * as dataService from '../services/dataService.js'
 
 const custom = useExtraFields('projects')
 const { success, error, warning } = useToast()
@@ -141,12 +145,15 @@ const userStore = useUserStore()
 const isEdit = computed(() => !!route.params.id)
 const formReady = ref(false)
 const saving = ref(false)
+const commonStages = ref([])
+function setStages(names) { formData.value.stageNames = names }
 
 const formData = ref({
   name: '',
   type: '',
   status: '筹备中',
   orgIds: [],
+  stageNames: [],
   manager: '',
   startDate: '',
   endDate: '',
@@ -171,6 +178,7 @@ onMounted(async () => {
     if (project) {
       formData.value = {
         id: project.id,
+        stageNames: project.stageNames || [],
         name: project.name || '',
         type: project.type || '',
         status: project.status || '筹备中',
@@ -184,7 +192,8 @@ onMounted(async () => {
     }
   }
   try {
-    await custom.prepare(project)
+    await Promise.all([custom.prepare(project), dataService.load(['config'])])
+    commonStages.value = dataService.getData('config').stages || []
     formReady.value = true
   } catch (e) { error(e.message) }
 })

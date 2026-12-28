@@ -54,17 +54,18 @@ import PageStrip from '../intake/PageStrip.vue'
 import { attendanceNames, eligible, leaders, rankings, scoreText } from '../../utils/eventDay.js'
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
 import { useToast } from '../../composables/useToast.js'
+import { nextStage, stageError, stageKey } from '../../utils/stages.js'
 
-const props = defineProps({ run: Object, rows: Array, submit: Function, busy: Boolean, editable: Boolean })
+const props = defineProps({ run: Object, rows: Array, submit: Function, busy: Boolean, editable: Boolean, stageNames: Array })
 const { confirm } = useConfirmDialog()
 const toast = useToast()
 const group = ref('')
 const selected = ref([])
 const limit = ref(3)
-const target = ref('')
+const target = ref(nextStage(props.stageNames, props.run.stage))
 const page = ref(1)
 const size = 30
-const stages = ['复赛', '市赛', '省赛', '国赛', '半决赛', '决赛'].filter(s => s !== props.run.stage)
+const stages = computed(() => props.stageNames.filter(name => name !== props.run.stage))
 const ranked = computed(() => rankings(props.rows))
 const groups = computed(() => new Map(ranked.value.map(row => [row.groupKey, row.group])))
 const filtered = computed(() => ranked.value.filter(r => !group.value || r.groupKey === group.value))
@@ -85,6 +86,8 @@ function names(rows) {
   return rows.slice(0, 12).map(r => r.number + ' ' + r.name).join('、') + (rows.length > 12 ? ' 等' : '')
 }
 async function advance() {
+  if (stageError(target.value)) return toast.warning(stageError(target.value))
+  if (stageKey(target.value) === stageKey(props.run.stage)) return toast.warning('请选择其他阶段')
   const ids = new Set(selected.value)
   const list = filtered.value.filter(r => ids.has(r.id) && eligible(r))
   if (list.length !== ids.size || !list.length) return

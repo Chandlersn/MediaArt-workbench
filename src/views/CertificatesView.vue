@@ -45,28 +45,30 @@
       <div class="panel-desc">
         选择赛事项目与赛事阶段后，系统会读取已录入的「选手」「机构」数据，为每位选手自动建立一张证书，
         自动带出姓名、选送机构、组别；赛事阶段、奖项、作品名称等可在下方明细中补填。
-        证书编号按规范自动生成（省赛：【川】CNRCSOV + 年份 + 四位序号；国赛：Q + 序号）。
+        可选择项目阶段或临时输入证书阶段。名称含「国赛」或「全国展演」时用国赛编号模板，其余用省赛模板。
         已关联同一选手、同一赛事阶段的证书<b>只刷新身份字段</b>，保留原批次与手工填写内容；
         只有新增证书才建立新批次，再次同步已有选手不会产生空批次。
       </div>
       <div class="panel-actions">
         <label class="field">
           赛事项目
-          <CustomSelect aria-label="同步项目" v-model="syncProjectId" style="width: 260px">
+          <CustomSelect aria-label="同步项目" v-model="syncProjectId" :disabled="syncing" style="width: 260px">
             <option value="">（不限项目，按全部选手）</option>
             <option v-for="p in projectOptions" :key="p.id" :value="p.id">{{ p.name }}</option>
           </CustomSelect>
         </label>
         <label class="field">
           赛事阶段
-          <CustomSelect aria-label="同步阶段" v-model="syncRound" style="width: 160px">
-            <option v-for="r in ROUND_ORDER" :key="r" :value="r">{{ r }}</option>
-          </CustomSelect>
+          <CertificateStageSelect label="同步阶段" v-model="syncRound" :names="certificateStages(syncProjectId)"
+            :disabled="syncing" style="width: 180px" />
+        </label>
+        <label class="field" v-if="!loadingRoster">
+          <input v-model="matchStage" type="checkbox" :disabled="syncing">仅同步当前阶段与证书阶段相同的选手
         </label>
         <button class="btn-primary" :disabled="syncing || loadingRoster" @click="runSync">
           {{ syncing ? '同步中…' : loadingRoster ? '正在加载名单…' : '开始同步' }}
         </button>
-        <span v-if="!loadingRoster" class="muted">当前选手库共 {{ playerCount }} 人</span>
+        <span v-if="!loadingRoster" class="muted">本次同步 {{ syncCount }} 人，选手库共 {{ playerCount }} 人</span>
       </div>
     </div>
 
@@ -423,9 +425,8 @@
           </div>
           <div class="drawer-row">
             <span class="drawer-label">赛事阶段</span>
-            <CustomSelect v-model="editing.certRound" data-cert-field="certRound" aria-label="赛事阶段" :disabled="saving || !canEditCertificates" style="width:100%">
-              <option v-for="r in roundOptionsAll" :key="r" :value="r">{{ r }}</option>
-            </CustomSelect>
+            <CertificateStageSelect v-model="editing.certRound" :names="certificateStages(editing.projectId)"
+              data-cert-field="certRound" label="赛事阶段" :disabled="saving || !canEditCertificates" style="width:100%" />
           </div>
           <div class="drawer-row">
             <span class="drawer-label">组别</span>
@@ -537,7 +538,8 @@ import CertificateActions from '../components/CertificateActions.vue'
 import CertificatePrintPreview from '../components/CertificatePrintPreview.vue'
 import { useCertificateLedger, useCertificateSelection } from '../composables/useCertificateLedger.js'
 import { useCertificateIntake } from '../composables/useCertificateIntake.js'
-import { ROUND_ORDER } from '../utils/certificateLedger.js'
+import CertificateStageSelect from '../components/CertificateStageSelect.vue'
+import { stagesFor, withHistory } from '../utils/stages.js'
 import { validatePrint, generatePrint, archivePrint, openHtmlWindow, fetchPrintLogs, fetchFieldCatalog } from '../services/print'
 import * as dataService from '../services/dataService'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -569,8 +571,16 @@ const eventSource = computed(() => {
 })
 const showRules = ref(false)
 const projectOptions = computed(() => (projectStore.projects || []).map(p => ({ id: p.id, name: p.name })))
+const commonStages = ref([])
+function certificateStages(projectId) {
+  const project = projectStore.getProjectById(projectId)
+  return withHistory(stagesFor(project, commonStages.value), [
+    ...(!projectId ? projectStore.projects.flatMap(p => p.stageNames || []) : []),
+    ...roundOptions.value
+  ])
+}
 const {
-  fileInput, preview, importing, syncing, importProjectId, showSync, syncProjectId, syncRound, playerCount,
+  fileInput, preview, importing, syncing, importProjectId, showSync, syncProjectId, syncRound, playerCount, matchStage, syncCount,
   triggerFile, cancelImport, onFileChange, isFileDragOver, onPageDragEnter, onPageDragOver, onPageDragLeave,
   onPageDrop, loadingRoster, confirmImport, toggleSync, runSync, exportLedger
 } = useCertificateIntake({
@@ -597,7 +607,7 @@ const route = useRoute()
 const router = useRouter()
 const {
   filterAward, filterRound, filterPacked, keyword, ctxProjectId, ctxMissing, ctxActive, ctxLabel, reportIssue,
-  awardOptions, roundOptions, awardOptionsAll, roundOptionsAll, currentPage, pageSize, pagedRows,
+  awardOptions, roundOptions, awardOptionsAll, currentPage, pageSize, pagedRows,
   onPageSizeChange, setQuery, clearScope, candidates, filtered
 } = useCertificateLedger({ visibleCertificates, activeSessionId, projectOptions })
 const {
@@ -920,8 +930,10 @@ const loadLedger = async () => {
   await Promise.all([
     certStore.loadCertificates(),
     userStore.loadPermissions(),
-    projectStore.loadProjects()
+    projectStore.loadProjects(),
+    dataService.load(['config']).catch(() => warning('未能读取通用阶段，仍可手动填写证书阶段'))
   ])
+  commonStages.value = dataService.getData('config')?.stages || []
   if (!certStore.loaded || !projectStore.loaded) {
     toastError('证书数据加载失败，请刷新后重试')
     return

@@ -4,6 +4,7 @@ import hashlib
 import json
 
 from server.database.db import SnapshotConflictError
+from server.database.stages import decode_stages
 
 
 def _row_version(row):
@@ -55,8 +56,15 @@ def player_view(store, visible, choices_only, can_delete):
         data = {table: [] for table in ('projects', 'organizations')}
         for table in data:
             if table in visible:
-                data[table] = [dict(row) for row in conn.execute(
-                    f'SELECT id, name FROM {table} ORDER BY created_at DESC')]
+                if choices_only and table == 'projects':
+                    for row in conn.execute('SELECT id,name,stage_names FROM projects ORDER BY created_at DESC'):
+                        item = {'id': row['id'], 'name': row['name']}
+                        if names := decode_stages(row['stage_names']):
+                            item['stageNames'] = names
+                        data[table].append(item)
+                else:
+                    data[table] = [dict(row) for row in conn.execute(
+                        f'SELECT id, name FROM {table} ORDER BY created_at DESC')]
         if not choices_only:
             rules = store._load_config().get('stageMaterials')
             data['stageMaterials'] = rules if isinstance(rules, dict) else {}

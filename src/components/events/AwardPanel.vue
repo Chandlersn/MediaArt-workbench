@@ -20,9 +20,8 @@
       <fieldset class="rules" :disabled="busy">
         <div class="ev-line">
           <label>证书阶段
-            <select v-model="form.round" @change="changed">
-              <option>省级展演</option><option>全国展演</option>
-            </select>
+            <CertificateStageSelect label="证书阶段" :model-value="form.round" :disabled="busy"
+              :names="[run.stage, ...stageNames]" @update:model-value="form.round = $event; changed()" style="width: 175px" />
           </label>
           <label>评奖方式
             <select v-model="form.mode" @change="resetTiers">
@@ -115,6 +114,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import PageStrip from '../intake/PageStrip.vue'
+import CertificateStageSelect from '../CertificateStageSelect.vue'
 import { post } from '../../services/http.js'
 import { getAuthSession } from '../../utils/auth-constants.js'
 import { scoreText } from '../../utils/eventDay.js'
@@ -122,7 +122,7 @@ import { awardCounts, awardStates, defaultTiers, displayPolicy, exportAwards, ma
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
 import { useToast } from '../../composables/useToast.js'
 
-const props = defineProps({ run: Object, editable: Boolean })
+const props = defineProps({ run: Object, editable: Boolean, stageNames: Array })
 const emit = defineEmits(['busy', 'dirty'])
 const { confirm } = useConfirmDialog()
 const toast = useToast()

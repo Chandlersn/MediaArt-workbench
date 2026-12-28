@@ -60,13 +60,15 @@
           </div>
           <div class="form-group">
             <label>当前阶段</label>
-            <CustomSelect aria-label="阶段" v-model="formData.stage" style="width:100%">
-              <option value="">请选择阶段</option>
-              <option value="初赛">初赛</option>
-              <option value="市赛">市赛</option>
-              <option value="省赛">省赛</option>
-              <option value="决赛">决赛</option>
+            <CustomSelect v-if="!typingStage" aria-label="阶段" :model-value="formData.stage" style="width:100%" @change="chooseStage">
+              <option value="">暂不指定阶段</option>
+              <option v-for="stage in stageOptions" :key="stage" :value="stage">{{ stage }}</option>
+              <option value="__custom__">自定义阶段…</option>
             </CustomSelect>
+            <div v-else class="custom-stage">
+              <input class="form-input" v-model.trim="formData.stage" placeholder="输入本次阶段" aria-label="自定义阶段名称" maxlength="50">
+              <button type="button" class="btn-secondary btn-sm" @click="chooseStage(activeStages[0])">返回列表</button>
+            </div>
           </div>
         </div>
       </div>
@@ -93,10 +95,11 @@
 <script setup>
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, computed, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores'
-import { loadPlayerView } from '../services/dataService.js'
+import * as dataService from '../services/dataService.js'
+import { stageError, stagesFor, withHistory } from '../utils/stages.js'
 import { required, phone, idCard, validate } from '../utils/formValidator'
 import { useToast } from '../composables/useToast'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -115,6 +118,9 @@ const isEdit = computed(() => !!route.params.id)
 const formReady = ref(false)
 const saving = ref(false)
 const choices = ref(null)
+const commonStages = ref([])
+const typingStage = ref(false)
+let originalStage = ''
 
 const formData = ref({
   name: '',
@@ -131,10 +137,25 @@ const formData = ref({
 
 const projects = computed(() => choices.value?.projects ?? projectStore.projects)
 const organizations = computed(() => choices.value?.organizations ?? orgStore.organizations)
+const activeStages = computed(() => stagesFor(
+  projects.value.find(p => p.id === formData.value.projectId), commonStages.value))
+const stageOptions = computed(() => withHistory(activeStages.value, [originalStage, formData.value.stage]))
+let manuallyChosen = false
+function chooseStage(name) {
+  manuallyChosen = true
+  typingStage.value = name === '__custom__'
+  formData.value.stage = typingStage.value ? '' : name
+}
+watch(() => formData.value.projectId, () => {
+  if (!formReady.value || isEdit.value || typingStage.value) return
+  if (manuallyChosen && (!formData.value.stage || activeStages.value.includes(formData.value.stage))) return
+  manuallyChosen = false
+  formData.value.stage = activeStages.value[0]
+}, { flush: 'sync' })
 
 onMounted(async () => {
   try {
-    if (!isEdit.value) choices.value = await loadPlayerView(true)
+    if (!isEdit.value) choices.value = await dataService.loadPlayerView(true)
     if (choices.value && !choices.value.canCreate) throw new Error('没有新增选手权限')
     if (!choices.value) {
       await Promise.all([projectStore.loadProjects(), orgStore.loadOrganizations(), playerStore.loadPlayers()])
@@ -170,7 +191,10 @@ onMounted(async () => {
     }
   }
   try {
-    await custom.prepare(player)
+    await Promise.all([custom.prepare(player), choices.value && dataService.load(['config'])])
+    commonStages.value = dataService.getData('config').stages || []
+    originalStage = player?.stage || ''
+    if (!player) formData.value.stage = activeStages.value[0]
     formReady.value = true
   } catch (e) { error(e.message) }
 })
@@ -181,6 +205,8 @@ const handleSave = async () => {
     name: [() => required(formData.value.name, '姓名')],
     gender: [() => required(formData.value.gender, '性别')],
     category: [() => required(formData.value.category, '艺术类别')],
+    stage: [() => typingStage.value || (formData.value.stage && formData.value.stage !== originalStage)
+      ? stageError(formData.value.stage) : ''],
     phone: [() => phone(formData.value.phone)],
     idCard: [() => idCard(formData.value.idCard)]
   })
@@ -205,6 +231,11 @@ const handleSave = async () => {
   }
 }
 </script>
+
+<style scoped>
+.custom-stage { display: flex; align-items: center; gap: 6px; }
+.custom-stage input { flex: 1; min-width: 0; }
+</style>
 
 <style scoped>
 .form-content {

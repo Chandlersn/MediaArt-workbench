@@ -14,7 +14,7 @@ test('编排出场、重名签到、批量记分、并列晋级、撤销和首�
     const res = await request.post('/api/data/import', { headers, data: { data } })
     expect(res.status()).toBe(200)
   }
-  const projects = [{ id: 'event-project', name: '冬季展演', startDate: today }]
+  const projects = [{ id: 'event-project', name: '冬季展演', startDate: today, stageNames: ['初赛', '城市联演', '决赛'] }]
   const organizations = [{ id: 'event-a', name: '星光艺术' }, { id: 'event-b', name: '新月艺术' }]
   const players = ['同名', '同名', '周青', '杨松'].map((name, i) => ({
     id: 'concert-' + i, name, category: '器乐', level: '少年组', stage: '初赛',
@@ -94,6 +94,7 @@ test('编排出场、重名签到、批量记分、并列晋级、撤销和首�
     await expect(page.locator('.ev-rank')).toHaveText(['1', '1', '3', '—'])
     await page.locator('.ev-limit').fill('1')
     await button('按名次勾选').click()
+    await expect(page.getByPlaceholder('目标赛段')).toHaveValue('城市联演')
     await page.getByPlaceholder('目标赛段').fill('决赛')
     await shot('results')
     await button('晋级所选 2 人').click()

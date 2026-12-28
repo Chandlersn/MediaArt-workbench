@@ -5,7 +5,7 @@ info:
     工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
     登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
     角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
-  version: 2.16.0
+  version: 2.17.0
 
 servers:
   - url: http://localhost:8080
@@ -1644,6 +1644,14 @@ components:
       type: object
       properties:
         budget: {type: number, nullable: true}
+        stageNames:
+          type: array
+          nullable: true
+          description: 有序的项目专用阶段。空数组或 null 继承 config.stages，首项为新报名的默认阶段。更改选项不会改写历史记录。
+          maxItems: 50
+          uniqueItems: true
+          items: {type: string, minLength: 1, maxLength: 50}
+          example: [校内选拔, 作品复核, 联合展演]
         extraFields:
           $ref: '#/components/schemas/ExtraFields'
         id:

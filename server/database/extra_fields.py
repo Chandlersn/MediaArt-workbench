@@ -18,21 +18,6 @@ BUILTINS = {
 TYPES = frozenset(('text', 'longText', 'number', 'date', 'select', 'boolean'))
 
 
-def ensure_columns(db):
-    # A single JSON column per table. User labels are never SQL identifiers.
-    columns = {
-        'projects': {'extra_fields': 'TEXT', 'budget': 'REAL'},
-        'organizations': {'extra_fields': 'TEXT'},
-        'players': {'extra_fields': 'TEXT'},
-    }
-    with db.transaction(immediate=True) as conn:
-        for table, additions in columns.items():
-            seen = {row[1] for row in conn.execute(f'PRAGMA table_info({table})')}
-            for key, sql_type in additions.items():
-                if key not in seen:
-                    conn.execute(f'ALTER TABLE {table} ADD COLUMN {key} {sql_type}')
-
-
 def _label_key(label, limit=60):
     if (not isinstance(label, str) or not label.strip() or label.strip() != label
             or len(label) > limit or re.search(r'[\x00-\x1f\x7f]', label)):

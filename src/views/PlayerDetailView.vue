@@ -93,8 +93,8 @@
             />
             <CustomSelect aria-label="上传阶段"
               v-model="uploadStage"
-              placeholder="选择阶段"
-              :options="stageOptions.map(s => ({ value: s, label: s }))"
+              placeholder="通用资料"
+              :options="[{ value: '', label: '通用资料' }, ...stageOptions.map(s => ({ value: s, label: s }))]"
             />
             <FileDropArea
               accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.gif,.mp4,.avi,.mov"
@@ -151,7 +151,7 @@
       <div class="detail-section">
         <div class="section-header-with-action">
           <h3>赛事历程</h3>
-          <button class="btn-primary btn-sm" @click="showAdvanceModal = true">
+          <button class="btn-primary btn-sm" @click="openAdvance">
             晋级记录
           </button>
         </div>
@@ -180,7 +180,7 @@
           <button class="btn-primary" @click="$router.push(`/players/${player.id}/edit`)">
             编辑选手
           </button>
-          <button class="btn-secondary" @click="showAdvanceModal = true">
+          <button class="btn-secondary" @click="openAdvance">
             晋级下一阶段
           </button>
           <button class="btn-secondary" @click="sedimentKnowledge">
@@ -215,13 +215,10 @@
             <label>阶段名称 <span class="required">*</span></label>
             <CustomSelect aria-label="阶段" v-model="advanceForm.stage" style="width:100%">
               <option value="">请选择阶段</option>
-              <option value="初赛">初赛</option>
-              <option value="市赛">市赛</option>
-              <option value="省赛">省赛</option>
-              <option value="决赛">决赛</option>
+              <option v-for="name in activeStages" :key="name" :value="name">{{ name }}</option>
               <option value="__custom__">自定义...</option>
             </CustomSelect>
-            <input v-if="advanceForm.stage === '__custom__'" type="text" v-model="advanceForm.customStage" class="form-input" style="margin-top: 8px;" placeholder="请输入自定义阶段名称" />
+            <input v-if="advanceForm.stage === '__custom__'" type="text" v-model="advanceForm.customStage" maxlength="50" class="form-input" style="margin-top: 8px;" placeholder="请输入自定义阶段名称" />
           </div>
           <div class="form-group">
             <label>比赛结果</label>
@@ -258,6 +255,7 @@ import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores
 import { fetchWithAuth, getBlob } from '../services/http.js'
 import { knowledgeSedimentRoute } from '../utils/dataHelpers'
 import * as dataService from '../services/dataService.js'
+import { stageError, stagesFor, withHistory, nextStage } from '../utils/stages.js'
 import CustomSelect from '../components/CustomSelect.vue'
 import FileDropArea from '../components/FileDropArea.vue'
 import FilePreviewPanel from '../components/FilePreviewPanel.vue'
@@ -287,16 +285,20 @@ const uploadStage = ref('')
 const uploadTitle = ref('')
 const selectedFile = ref(null)
 const materialTypes = ref([])
-const expandedStages = reactive({})
-
-const stageOptions = ['初赛', '市赛', '省赛', '国赛', '决赛']
+const expandedStages = reactive(Object.create(null))
+const commonStages = ref([])
+const activeStages = computed(() => stagesFor(projectStore.getProjectById(player.value?.projectId), commonStages.value))
+const stageOptions = computed(() => withHistory(activeStages.value, [
+  player.value?.stage, ...stageHistory.value.map(item => item.stage),
+  ...(player.value?.materials || []).map(m => m.stage)
+]))
 
 const player = computed(() => playerStore.getPlayerById(route.params.id))
 
 const materialsByStage = computed(() => {
   if (!player.value?.materials) return {}
-  const stages = {}
-  const stageOrder = [...stageOptions]
+  const stages = Object.create(null)
+  const stageOrder = stageOptions.value
 
   for (const mat of player.value.materials) {
     const stage = mat.stage || '通用资料'
@@ -304,7 +306,7 @@ const materialsByStage = computed(() => {
     stages[stage].push(mat)
   }
 
-  const ordered = {}
+  const ordered = Object.create(null)
   for (const s of stageOrder) {
     if (stages[s]) ordered[s] = stages[s]
   }
@@ -325,6 +327,7 @@ let materialLoadId = 0
 
 const loadMaterialTypes = () => {
   materialTypes.value = dataService.getData('materialTypes') || []
+  commonStages.value = dataService.getData('config').stages || []
 }
 
 const loadPlayerMaterials = async () => {
@@ -399,6 +402,14 @@ const stageHistory = computed(() => {
   return Array.isArray(list) ? list : []
 })
 
+function openAdvance() {
+  advanceForm.value = {
+    stage: nextStage(activeStages.value, player.value.stage),
+    customStage: '', result: '', customResult: '', note: ''
+  }
+  showAdvanceModal.value = true
+}
+
 const advancePlayer = async () => {
   if (advancing.value) return
   if (!advanceForm.value.stage) {
@@ -409,7 +420,8 @@ const advancePlayer = async () => {
   const stage = advanceForm.value.stage === '__custom__' ? advanceForm.value.customStage : advanceForm.value.stage
   const result = advanceForm.value.result === '__custom__' ? advanceForm.value.customResult : advanceForm.value.result
 
-  if (!stage.trim()) return warning('请输入阶段名称')
+  const problem = stageError(stage.trim())
+  if (problem) return warning(problem)
   const id = player.value.id
   const entry = {
     stage: stage.trim(), result: result || '晋级', note: advanceForm.value.note,
@@ -498,7 +510,7 @@ const uploadMaterial = async () => {
       await playerStore.loadPlayers()
       await loadPlayerMaterials()
       // 展开上传阶段
-      const stage = uploadStage.value || player.value.stage || '通用资料'
+      const stage = uploadStage.value || '通用资料'
       expandedStages[stage] = true
       // 清空选择
       materialType.value = ''

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS projects (
     end_date TEXT,
     manager TEXT,
     budget REAL,
+    stage_names TEXT,  -- Ordered project stages, NULL or [] inherits config.stages
     description TEXT,
     org_ids TEXT,  -- JSON 数组存储
     extra_fields TEXT,

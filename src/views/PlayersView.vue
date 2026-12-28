@@ -42,6 +42,10 @@
         <option value="戏剧">戏剧</option>
         <option value="其他">其他</option>
       </CustomSelect>
+      <CustomSelect v-if="!missingStage" aria-label="筛选阶段" v-model="stageFilter">
+        <option value="">全部阶段</option>
+        <option v-for="stage in listedStages" :key="stage" :value="stage">{{ stage }}</option>
+      </CustomSelect>
       <button v-if="canDelete" class="btn-secondary"
         @click="toggleSelectAll" :disabled="loading"
       >
@@ -75,6 +79,7 @@
         <div class="player-card-body">
           <span class="player-category">{{ player.category || '未分类' }}</span>
           <span class="player-level" v-if="player.level">{{ player.level }}</span>
+          <span class="player-stage" v-if="player.stage">{{ player.stage }}</span>
         </div>
         <div class="player-card-footer">
           <span class="player-meta">
@@ -186,6 +191,7 @@ const { error } = useToast()
 
 const searchKeyword = ref('')
 const filterCategory = ref('all')
+const stageFilter = ref('')
 const currentPage = ref(1)
 const pageSize = ref(10)
 const allPlayers = shallowRef([])
@@ -210,17 +216,25 @@ const route = useRoute()
 const projectFilter = computed(() => String(route.query.project || ''))
 const missingOrg = computed(() => route.query.missingOrg === '1' && !!projectFilter.value)
 const missingStage = computed(() => route.query.missingStage === '1' && !!projectFilter.value)
+const listedStages = computed(() => [...new Set(allPlayers.value
+  .filter(p => !projectFilter.value || String(p.projectId) === projectFilter.value)
+  .map(p => p.stage).filter(Boolean))])
+watch(projectFilter, () => { stageFilter.value = '' })
+watch(listedStages, names => {
+  if (stageFilter.value && !names.includes(stageFilter.value)) stageFilter.value = ''
+})
 
 const filteredAllPlayers = computed(() => {
   const keyword = searchKeyword.value.toLowerCase()
   const category = filterCategory.value
   const project = projectFilter.value
-  if (!project && !keyword && category === 'all') return allPlayers.value
+  const stage = missingStage.value ? '' : stageFilter.value
+  if (!project && !keyword && category === 'all' && !stage) return allPlayers.value
   const requireOrg = missingOrg.value
   const requireStage = missingStage.value
   return allPlayers.value.filter(p =>
     (!project || String(p.projectId) === project) && (!requireOrg || !p.orgId) && (!requireStage || !String(p.stage || '').trim()) &&
-    (category === 'all' || p.category === category) && (!keyword || p.searchName.includes(keyword))
+    (!stage || p.stage === stage) && (category === 'all' || p.category === category) && (!keyword || p.searchName.includes(keyword))
   )
 })
 
@@ -305,7 +319,7 @@ watch([projectFilter, missingStage, missingOrg], () => {
   currentPage.value = 1
 })
 
-watch([searchKeyword, filterCategory], () => {
+watch([searchKeyword, filterCategory, stageFilter], () => {
   currentPage.value = 1
 })
 
@@ -374,7 +388,7 @@ const prepareImport = rows => {
       category: row.category || row.艺术类别 || row.类别,
       level: row.level || row.专业等级 || row.级别,
       phone: row.phone || row.联系电话 || row.电话,
-      stage: row.stage || row.当前阶段 || row.阶段,
+      stage: row.stage || row.当前阶段 || row.阶段 || row.赛段,
       project_id: projectId,
       org_id: orgId
     })
@@ -521,8 +535,19 @@ const batchDelete = async () => {
 
 .player-card-body {
   display: flex;
-  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
   margin-bottom: 12px;
+}
+
+.player-stage {
+  font-size: 12px;
+  border-radius: 7px;
+  padding: 3px 8px;
+  color: var(--accent);
+  background: var(--accent-light);
+  overflow-wrap: anywhere;
 }
 
 .player-category, .player-level {

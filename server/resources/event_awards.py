@@ -7,6 +7,7 @@ import re
 from uuid import uuid4
 
 from server.database.store import data_store
+from server.database.stages import DEFAULT_STAGES, valid_stage
 from server.resources.events import EventError, _check, _run, can_view_events
 from server.resources.http import _json_body, _ok
 from server.utils.permissions import has_permission
@@ -14,13 +15,16 @@ from server.utils.permissions import has_permission
 
 def _policy(value, stage):
     if value is None:
+        suggested = '全国展演' if '国赛' in stage or '全国' in stage else '省级展演'
+        if stage not in DEFAULT_STAGES and valid_stage(stage):
+            suggested = stage
         value = {
-            'mode': 'rank', 'round': '全国展演' if '国赛' in stage or '全国' in stage else '省级展演',
+            'mode': 'rank', 'round': suggested,
             'tiers': [{'name': name, 'limit': n} for name, n in [('金奖', 1), ('银奖', 3), ('铜奖', 6)]],
         }
     _check(isinstance(value, dict), '评奖规则无效')
     mode, cert_round, tiers = value.get('mode'), value.get('round'), value.get('tiers')
-    _check(mode in ('rank', 'score') and cert_round in ('省级展演', '全国展演'), '评奖方式或证书阶段无效')
+    _check(mode in ('rank', 'score') and valid_stage(cert_round), '评奖方式或证书阶段无效')
     _check(isinstance(tiers, list) and 1 <= len(tiers) <= 10, '请设置 1 至 10 档奖项')
     names, normalized = set(), []
     last = 0 if mode == 'rank' else 10001
@@ -58,7 +62,7 @@ def _changes(values, policy):
 
 def _numbers(settings, cert_round, used):
     """Follow the certificate store's variable names, including padded and suffixed sequences."""
-    national = cert_round == '全国展演'
+    national = '国赛' in cert_round or '全国展演' in cert_round
     templates = settings.get('templates') or {}
     defaults = settings.get('defaults') or {}
     _check(isinstance(templates, dict) and isinstance(defaults, dict), '证书编号设置有误')

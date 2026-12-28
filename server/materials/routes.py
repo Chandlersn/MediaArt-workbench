@@ -41,6 +41,7 @@ from urllib.parse import unquote
 
 from server.database.store import data_store
 from server.database.extra_fields import import_columns
+from server.database.stages import import_stage_defaults, valid_stage
 from server.resources.file_names import _content_disposition, valid_entity_name
 from server.resources.locations import get_archives_dir
 from server.archive.taxonomy import strip_seq, MATERIAL_TYPE_TO_SUBDIR
@@ -437,6 +438,7 @@ class MaterialsRouter:
                 return _ok({'success': False, 'message': '名单已变化，请刷新并重新预览'}, 409)
         rows = payload.get('players') or []
         extra = import_columns(data_store.db, 'playerFieldDefaults')
+        default_stage = import_stage_defaults(data_store.db)
         imported = 0
         failed = 0
         scopes = {}
@@ -465,7 +467,6 @@ class MaterialsRouter:
                 'level': row.get('level') or row.get('级别') or '',
                 'phone': phone_val,
                 'note': row.get('note') or row.get('备注') or '',
-                'stage': row.get('stage') or row.get('赛段') or row.get('阶段') or '初赛',
             }
             if idcard_val:
                 record['idCard'] = idcard_val
@@ -476,6 +477,12 @@ class MaterialsRouter:
             if project_id:
                 record['project_id'] = project_id
             try:
+                stage = row.get('stage') or row.get('赛段') or row.get('阶段') or row.get('当前阶段') or ''
+                if not isinstance(stage, str) or not isinstance(project_id, str):
+                    raise ValueError('项目或阶段格式无效')
+                record['stage'] = stage.strip() or default_stage(project_id)
+                if not valid_stage(record['stage']):
+                    raise ValueError('阶段名称无效，请核对长度和归档字符')
                 fields = _registration_fields(row, project_id, record['stage'])
                 if fields:
                     record['customFields'] = fields

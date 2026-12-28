@@ -55,8 +55,10 @@
           :busy="locked" :submit="submit" :editable="editable" @dirty="setDirty" />
         <CheckinPanel v-else-if="tab === 'attendance'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" />
         <ScorePanel v-else-if="tab === 'scores'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" @dirty="setDirty" />
-        <AwardPanel v-else-if="tab === 'awards'" :run="run" :editable="editable" @dirty="setDirty" @busy="setBusy" />
-        <ResultsPanel v-else-if="tab === 'results'" :rows="rows" :run="run" :editable="editable" :busy="locked" :submit="submit" />
+        <AwardPanel v-else-if="tab === 'awards'" :run="run" :editable="editable" :stage-names="stagesFor(project, overview.stageNames)"
+          @dirty="setDirty" @busy="setBusy" />
+        <ResultsPanel v-else-if="tab === 'results'" :rows="rows" :run="run" :editable="editable" :busy="locked" :submit="submit"
+          :stage-names="stagesFor(project, overview.stageNames)" />
       </section>
     </template>
   </div>
@@ -64,6 +66,7 @@
 
 <script setup>
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import { stagesFor } from '../utils/stages.js'
 import PageHeader from '../components/PageHeader.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'

@@ -56,6 +56,10 @@
       </div>
 
       <ExtraFieldsDetail :fields="project.extraFields" />
+      <section v-if="project.stageNames?.length" class="detail-section">
+        <h3>本项目赛事阶段</h3>
+        <div class="detail-desc">{{ project.stageNames.join(' → ') }}</div>
+      </section>
       <div class="detail-section">
         <h3>项目资料</h3>
         <div class="material-upload-section">

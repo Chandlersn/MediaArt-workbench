@@ -49,6 +49,8 @@ Select 批印坊 next to the date on Home to check the detected version, scan ag
 
 ### Windows desktop
 
+The local build `MediaArt-Workbench-2.17.0-win-x64.exe` supports [custom competition stages](docs/workflows.en.md#competition-stages) for all events or a specific project. The download links below point to the published 2.16.0 release.
+
 Version 2.16.0 adds [custom fields](docs/workflows.en.md#custom-fields) to projects, organizations and entrants. Keep a field on one record or reuse it on new forms and import templates. Each new record starts with blank values.
 
 [Download for Windows x64](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256 checksum](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [Release notes](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0)

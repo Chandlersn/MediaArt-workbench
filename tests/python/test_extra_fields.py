@@ -139,6 +139,7 @@ def test_upgrade_is_idempotent_and_keeps_legacy_rows(tmp_path):
     path = tmp_path / 'old.db'
     schema = Path('server/database/schema.sql').read_text(encoding='utf-8')
     old = schema.replace('    extra_fields TEXT,', '').replace('    budget REAL,', '')
+    old = '\n'.join(line for line in old.splitlines() if 'stage_names TEXT' not in line)
     with sqlite3.connect(path) as conn:
         conn.executescript(old)
         for table in ('projects', 'organizations', 'players'):
@@ -153,5 +154,6 @@ def test_upgrade_is_idempotent_and_keeps_legacy_rows(tmp_path):
                 assert record['name'] == '原有记录'
                 assert record['extraFields'] is None
             assert store.projects.get_by_id('old')['budget'] is None
+            assert store.projects.get_by_id('old')['stageNames'] is None
         finally:
             store.db.close_connection()

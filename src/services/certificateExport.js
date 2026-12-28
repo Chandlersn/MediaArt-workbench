@@ -7,6 +7,7 @@
  * 工作簿结构（逐层对标参照文件）：
  *   ① 打包总览            —— 12 列，每家收件机构一行 + 「合计」行
  *   ② 各校区奖项统计      —— 15 列，收件机构×选送校区 拆解省赛/国赛奖项 + 「合计」行
+ *   ③ 赛事阶段统计        —— 存在其他阶段时，按阶段、收件机构、选送机构、奖项分组
  *   ④ 作品名称待补清单    —— 9 列，缺作品名的证书列表（用于补录）
  *   NN-收件机构           —— 每个收件机构一张分表：
  *        第1行 标题（合并 A:L）、第2行 统计副标题（合并 A:L）
@@ -78,8 +79,12 @@ function sheetNameFor(index, orgName) {
  */
 function buildOrgSheet(orgName, certs) {
   const total = certs.length
-  const provList = certs.filter(c => c.certRound === '省级展演')
-  const natList = certs.filter(c => c.certRound === '全国展演')
+  const rounds = new Map()
+  for (const cert of certs) {
+    const name = cert.certRound || '未分类'
+    rounds.set(name, (rounds.get(name) || 0) + 1)
+  }
+  const breakdown = [...rounds].map(([name, count]) => name + ' ' + count).join(' + ')
   const awards = awardCounts(certs)
 
   // 校区拆解
@@ -98,7 +103,7 @@ function buildOrgSheet(orgName, certs) {
   // eslint-disable-next-line no-irregular-whitespace
   const awardPart = parts.length ? `　|　奖项构成：${parts.join(SP)}` : ''
   rows.push([
-    `收件/打包单位：${orgName}${SP}|${SP}证书合计 ${total} 张（省赛 ${provList.length} + 国赛 ${natList.length}）${awardPart}${SP}|${SP}含 ${campuses.length} 个选送校区`
+    `收件/打包单位：${orgName}${SP}|${SP}证书合计 ${total} 张（${breakdown}）${awardPart}${SP}|${SP}含 ${campuses.length} 个选送校区`
   ])
   rows.push([])
 
@@ -188,7 +193,9 @@ function buildOverviewSheet(certs, opts) {
     grandNat += list.filter(c => c.certRound === '全国展演').length
   }
   const orderText = opts.sortBy === 'certNumber' ? '按证书编号升序' : '按收件机构名称排序'
-  rows.push([`省赛 ${grandProv} 条 + 国赛 ${grandNat} 条|${SP}收件机构 ${groups.length} 家｜工作表顺序：${orderText}`])
+  const other = certs.length - grandProv - grandNat
+  const more = other ? ` + 其他阶段 ${other} 条（详见③）` : ''
+  rows.push([`省赛 ${grandProv} 条 + 国赛 ${grandNat} 条${more}|${SP}收件机构 ${groups.length} 家｜工作表顺序：${orderText}`])
   rows.push(['序号', '收件机构\n（负责单位/打包单位）', '特金奖', '金奖', '银奖', '铜奖', '退赛', '证书合计', '其中省赛', '其中国赛', '含校区数', '已打包\n(打勾)'])
 
   const sums = { t: 0, j: 0, y: 0, b: 0, w: 0, total: 0, prov: 0, nat: 0, campuses: 0 }
@@ -262,6 +269,18 @@ function buildCampusSheet(certs, opts) {
   return rows
 }
 
+function buildStageSheet(certs) {
+  const summary = new Map()
+  for (const cert of certs) {
+    const group = [cert.certRound || '未分类', receivingOf(cert), cert.orgName || '未注明', cert.award || '未分类']
+    const key = JSON.stringify(group)
+    if (!summary.has(key)) summary.set(key, [...group, 0])
+    summary.get(key)[4]++
+  }
+  const rows = [...summary.values()].sort((a, b) => a[0].localeCompare(b[0], 'zh-Hans-CN') || a[1].localeCompare(b[1], 'zh-Hans-CN'))
+  return [['赛事阶段', '收件机构', '选送机构', '奖项', '证书数量'], ...rows, ['合计', '', '', '', certs.length]]
+}
+
 function buildMissingSheet(certs, opts) {
   const missing = sortDetail(certs.filter(c => c.missingWorkName === 1 || c.missingWorkName === true || !c.workName))
   const rows = []
@@ -308,12 +327,19 @@ export function buildCertificateWorkbook(certificates, opts = {}) {
     XLSX.utils.book_append_sheet(wb, ws1, '① 打包总览')
 
     const campus = buildCampusSheet(certificates, options)
+    const hasCustom = certificates.some(c => !ROUND_ORDER.includes(c.certRound))
+    if (hasCustom) campus[1][0] += ' 其他阶段已计入证书合计，各阶段和奖项详见③。'
     const ws2 = XLSX.utils.aoa_to_sheet(campus)
     ws2['!merges'] = [
       { s: { c: 0, r: 0 }, e: { c: 14, r: 0 } },
       { s: { c: 0, r: 1 }, e: { c: 14, r: 1 } }
     ]
     XLSX.utils.book_append_sheet(wb, ws2, '② 各校区奖项统计')
+    if (hasCustom) {
+      const stageSheet = XLSX.utils.aoa_to_sheet(buildStageSheet(certificates))
+      stageSheet['!cols'] = [22, 28, 28, 18, 14].map(wch => ({ wch }))
+      XLSX.utils.book_append_sheet(wb, stageSheet, '③ 赛事阶段统计')
+    }
 
     const missing = buildMissingSheet(certificates, options)
     const ws4 = XLSX.utils.aoa_to_sheet(missing)

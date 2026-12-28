@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { ref, computed, reactive, watch, shallowRef, toRaw } from 'vue'
 import { defineStore, createPinia, setActivePinia } from 'pinia'
+import { stageError, stagesFor, withHistory, nextStage } from '../../src/utils/stages.js'
 
 const read = path => fs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
 const strip = text => text.replace(/^import .*$/mg, '').replace(/^export /mg, '')
@@ -74,7 +75,7 @@ function detailView(workflow) {
   let mount
   const messages = { success: [], error: [] }
   const env = {
-    ref, computed, reactive, watch,
+    ref, computed, reactive, watch, stageError, stagesFor, withHistory, nextStage,
     onMounted: fn => { mount = fn }, onActivated() {},
     useRoute: () => ({ params: { id: 'p1' } }), useRouter: () => ({ push() {} }),
     usePlayerStore: () => store,

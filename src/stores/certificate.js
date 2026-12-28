@@ -268,8 +268,8 @@ export const useCertificateStore = defineStore('certificate', () => {
     if (filter.packed) list = list.filter(c => c.packed === filter.packed)
     if (filter.missingWorkName) list = list.filter(c => c.missingWorkName)
 
-    const byAward = {}
-    const byRound = {}
+    const byAward = Object.create(null)
+    const byRound = Object.create(null)
     const byLanguage = {}
     const byOrg = {}
     let packedCount = 0
@@ -565,7 +565,7 @@ export const useCertificateStore = defineStore('certificate', () => {
 
   /**
    * 生成符合编号模板的证书编号
-   * @param {string} round 省级展演 / 全国展演
+   * @param {string} round 证书阶段，按 isNational 选择编号模板
    * @param {number} seq 序号
    * @param {object} opts { province, code, year }
    */

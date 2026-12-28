@@ -1,8 +1,11 @@
 <template>
   <div class="material-config-page desk-page">
     <PageHeader title="资料配置管理" />
-
-    <div class="material-config-grid">
+    <p v-if="loadError" role="alert">{{ loadError }} <button class="btn-secondary" @click="loadConfig">重新加载</button></p>
+    <p v-else-if="!ready" role="status">正在读取赛事阶段和资料配置…</p>
+    <StageEditor v-if="ready" class="config-section" :names="configured" :busy="saving" :readonly="!editable" :save="saveStages" />
+    <p v-if="ready && !editable" class="text-muted">当前账号可查看阶段和资料配置，修改通用设置需要设置编辑权限。</p>
+    <div v-if="ready" class="material-config-grid" :inert="saving || !editable">
       <!-- 左侧：选手资料配置 -->
       <div class="config-column">
         <!-- 选手资料类型 -->
@@ -35,10 +38,12 @@
         <!-- 阶段资料配置 -->
         <div class="config-section compact">
           <h3>阶段资料配置</h3>
+          <p class="stage-help">同名阶段共用资料要求。已停用的阶段会保留原有要求，便于核对历史资料。</p>
           <div class="stage-config-list">
             <div v-for="stage in stages" :key="stage" class="stage-config-item">
               <div class="stage-config-header">
                 <span class="stage-config-title">{{ stage }}</span>
+                <span v-if="!common.includes(stage)" class="text-muted">{{ projectStages.includes(stage) ? '项目专用' : '历史阶段' }}</span>
                 <span class="badge">{{ getStageMaterials(stage).length }} 项资料</span>
               </div>
               <div class="stage-materials-tags">
@@ -88,7 +93,7 @@
                   type="text"
                   class="inline-input"
                   @blur="saveConfig"
-                  @keyup.enter="saveConfig"
+                  @keyup.enter="$event.target.blur()"
                 />
               </div>
               <button class="icon-btn danger" @click="deleteProjectMaterialType(type.id)" title="删除">✕</button>
@@ -112,7 +117,7 @@
                   type="text"
                   class="inline-input"
                   @blur="saveConfig"
-                  @keyup.enter="saveConfig"
+                  @keyup.enter="$event.target.blur()"
                 />
               </div>
               <button class="icon-btn danger" @click="deleteOrgMaterialType(type.id)" title="删除">✕</button>
@@ -167,7 +172,7 @@
         </div>
         <div class="modal-footer">
           <button class="btn-secondary" @click="closeAddTypeModal">取消</button>
-          <button class="btn-primary" @click="saveMaterialType">保存</button>
+          <button class="btn-primary" :disabled="saving" @click="saveMaterialType">保存</button>
         </div>
       </div>
     </div>
@@ -176,7 +181,10 @@
 
 <script setup>
 import PageHeader from '../components/PageHeader.vue'
-import { ref, computed, watch, onMounted, onActivated } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import StageEditor from '../components/StageEditor.vue'
+import { stagesFor, withHistory } from '../utils/stages.js'
+import { useUserStore } from '../stores/user.js'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
 import { get, post } from '../services/http.js'
@@ -188,8 +196,16 @@ const { confirm } = useConfirmDialog()
 const materialTypes = ref([])
 const projectMaterialTypes = ref([])
 const orgMaterialTypes = ref([])
-const stages = ref(['初赛', '复赛', '半决赛', '决赛'])
+const user = useUserStore()
+const ready = ref(false)
+const loadError = ref('')
+const saving = ref(false)
+const editable = computed(() => user.can('settings', 'edit'))
+const configured = ref([])
+const common = computed(() => stagesFor(null, configured.value))
+const projectStages = ref([])
 const stageMaterialsConfig = ref({})
+const stages = computed(() => withHistory(common.value, [...projectStages.value, ...Object.keys(stageMaterialsConfig.value)]))
 const showAddModal = ref(false)
 const newMaterialType = ref({
   name: '',
@@ -232,7 +248,8 @@ const getCategoryLabel = (category) => {
 }
 
 const getStageMaterials = (stage) => {
-  return stageMaterialsConfig.value[stage] || []
+  const materials = stageMaterialsConfig.value[stage]
+  return Array.isArray(materials) ? materials : []
 }
 
 const getAvailableMaterials = (stage) => {
@@ -273,9 +290,7 @@ const saveMaterialType = async () => {
   }
 
   materialTypes.value.push(newType)
-  await saveConfig()
-  success('资料类型已添加')
-  closeAddTypeModal()
+  if (await saveConfig()) closeAddTypeModal()
 }
 
 const toggleRequired = async (id) => {
@@ -283,7 +298,6 @@ const toggleRequired = async (id) => {
   if (type) {
     type.required = !type.required
     await saveConfig()
-    success('已切换必填/选填状态')
   }
 }
 
@@ -299,8 +313,8 @@ const deleteMaterialType = async (id) => {
   if (!type) return
 
   // 从所有阶段配置中移除
-  stages.value.forEach(stage => {
-    const materials = stageMaterialsConfig.value[stage] || []
+  Object.keys(stageMaterialsConfig.value).forEach(stage => {
+    const materials = getStageMaterials(stage)
     const index = materials.indexOf(type.name)
     if (index > -1) {
       materials.splice(index, 1)
@@ -309,7 +323,6 @@ const deleteMaterialType = async (id) => {
 
   materialTypes.value = materialTypes.value.filter(t => t.id !== id)
   await saveConfig()
-  success('资料类型已删除')
 }
 
 const addMaterialToStage = async (stage, typeName) => {
@@ -321,9 +334,8 @@ const addMaterialToStage = async (stage, typeName) => {
     return
   }
 
-  materials.push(typeName)
+  stageMaterialsConfig.value[stage] = [...materials, typeName]
   await saveConfig()
-  success(`已为 ${stage} 添加 ${typeName}`)
 }
 
 const removeMaterialFromStage = async (stage, typeName) => {
@@ -332,7 +344,6 @@ const removeMaterialFromStage = async (stage, typeName) => {
   if (index > -1) {
     materials.splice(index, 1)
     await saveConfig()
-    success('已移除资料类型')
   }
 }
 
@@ -350,7 +361,6 @@ const addEntityMaterialType = async (entityType) => {
   }
 
   await saveConfig()
-  success('资料类型已添加，请点击名称编辑')
 }
 
 const deleteProjectMaterialType = async (id) => {
@@ -363,7 +373,6 @@ const deleteProjectMaterialType = async (id) => {
 
   projectMaterialTypes.value = projectMaterialTypes.value.filter(t => t.id !== id)
   await saveConfig()
-  success('项目资料类型已删除')
 }
 
 const deleteOrgMaterialType = async (id) => {
@@ -376,65 +385,88 @@ const deleteOrgMaterialType = async (id) => {
 
   orgMaterialTypes.value = orgMaterialTypes.value.filter(t => t.id !== id)
   await saveConfig()
-  success('机构资料类型已删除')
 }
 
-const saveConfig = async () => {
+let revisions = {}
+let snapshot = {}
+const copy = value => JSON.parse(JSON.stringify(value))
+function display(data) {
+  const { config = {}, materialTypes: types = [], archiveConfig = {} } = copy(data)
+  materialTypes.value = types
+  configured.value = config.stages || []
+  stageMaterialsConfig.value = config.stageMaterials || {}
+  projectMaterialTypes.value = archiveConfig.projects?.materialTypes || []
+  orgMaterialTypes.value = archiveConfig.organizations?.materialTypes || []
+}
+
+async function persist(changes) {
+  if (saving.value || !ready.value || !editable.value) return false
+  const keys = Object.keys(changes)
+  if (!keys.length) return true
+  saving.value = true
   try {
-    const result = await post('/api/save-stage-materials', {
-      stageMaterials: stageMaterialsConfig.value,
-      materialTypes: materialTypes.value,
-      archiveConfig: {
-        projects: { materialTypes: projectMaterialTypes.value },
-        organizations: { materialTypes: orgMaterialTypes.value }
-      }
+    const data = copy(changes)
+    const result = await post('/api/data/save', {
+      ...data, _snapshot: true, _revisions: Object.fromEntries(keys.map(key => [key, revisions[key]]))
     })
-    if (result.success) {
-      success('配置已保存')
-    } else {
-      error(`保存失败：${result.message}`)
-    }
+    if (!result.success) throw new Error(result.message || '未能保存配置')
+    Object.assign(revisions, result._revisions)
+    Object.assign(snapshot, data)
+    success('配置已保存')
+    return true
   } catch (e) {
-    console.error('保存失败:', e)
-    error(`保存失败：${e.message}`)
-  }
+    display(snapshot)
+    error('保存失败，' + e.message)
+    return false
+  } finally { saving.value = false }
 }
 
-const loadConfig = async () => {
+async function saveStages(names) {
+  if (!await persist({ config: { ...snapshot.config, stages: names } })) return false
+  configured.value = names
+  return true
+}
+
+function saveConfig() {
+  const changes = {}
+  const { config, archiveConfig } = snapshot
+  const changed = (next, before) => JSON.stringify(next) !== JSON.stringify(before)
+  if (changed(stageMaterialsConfig.value, config.stageMaterials || {})) {
+    changes.config = { ...config, stageMaterials: stageMaterialsConfig.value }
+  }
+  if (changed(materialTypes.value, snapshot.materialTypes)) changes.materialTypes = materialTypes.value
+  for (const [key, types] of [['projects', projectMaterialTypes.value], ['organizations', orgMaterialTypes.value]]) {
+    if (changed(types, archiveConfig[key]?.materialTypes || [])) {
+      changes.archiveConfig ??= { ...archiveConfig }
+      changes.archiveConfig[key] = { ...archiveConfig[key], materialTypes: types }
+    }
+  }
+  return persist(changes)
+}
+
+async function loadConfig() {
+  loadError.value = ''
+  ready.value = false
   try {
-    const result = await get('/api/data/load?sections=materialTypes,config,archiveConfig')
-
-    if (result.data) {
-      if (result.data.materialTypes) {
-        materialTypes.value = result.data.materialTypes
-      }
-      if (result.data.config && result.data.config.stageMaterials) {
-        stageMaterialsConfig.value = result.data.config.stageMaterials
-      }
-      if (result.data.archiveConfig) {
-        if (result.data.archiveConfig.projects && result.data.archiveConfig.projects.materialTypes) {
-          projectMaterialTypes.value = result.data.archiveConfig.projects.materialTypes
-        }
-        if (result.data.archiveConfig.organizations && result.data.archiveConfig.organizations.materialTypes) {
-          orgMaterialTypes.value = result.data.archiveConfig.organizations.materialTypes
-        }
-      }
-    }
-  } catch (e) {
-    console.error('加载配置失败:', e)
-  }
+    const [result] = await Promise.all([
+      get('/api/data/load?sections=materialTypes,config,archiveConfig,projects'), user.loadPermissions()
+    ])
+    const { config, materialTypes: types, archiveConfig = {}, projects = [], _revisions } = result.data
+    if (!config || !types || !_revisions) throw new Error('未能读取完整配置，请核对账号权限')
+    revisions = _revisions
+    snapshot = { config, materialTypes: types, archiveConfig }
+    projectStages.value = [...new Set(projects.flatMap(project => project.stageNames || []))]
+    display(snapshot)
+    ready.value = true
+  } catch (e) { loadError.value = '加载配置失败，' + e.message }
 }
 
-onMounted(() => {
-  loadConfig()
-})
-
-onActivated(() => {
-  loadConfig()
-})
+onMounted(loadConfig)
 </script>
 
 <style scoped>
+.stage-help { font-size: 13px; color: var(--text-secondary); line-height: 1.65; margin-block: 6px 14px; }
+.stage-config-title { min-width: 0; overflow-wrap: anywhere; }
 .material-config-grid {
   display: grid;
   grid-template-columns: repeat(2,minmax(0,1fr));

@@ -98,7 +98,8 @@ function choices(row) {
     const type = props.context.types.find(t => t.name === name)
     return !type?.orgId || type.orgId === p.orgId
   })
-  const required = props.context.stageMaterials[p.stage] || []
+  const required = props.context.stageMaterials[p.stage]
+  if (!Array.isArray(required) || !required.length) return allowed
   return allowed.sort((a, b) => Number(required.includes(b)) - Number(required.includes(a)))
 }
 function valid(row) { return people.value.has(row.label) && !!row.type && choices(row).includes(row.type) && row.file.size > 0 }

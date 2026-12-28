@@ -19,6 +19,7 @@ from typing import Any, Dict, List, Optional, Tuple
 # 数据库文件路径
 from server.config import BASE_DIR
 from server.database import extra_fields
+from server.database.stages import validate_stages
 from server.database.request_connections import RequestConnections
 from server.utils.validators import project_budget
 DATA_DIR = os.path.join(BASE_DIR, 'data')
@@ -504,11 +505,25 @@ class DataStore:
         self._migrate_certificates_to_session_pk()
         self._ensure_knowledge_columns()
         self._ensure_users_columns()
-        extra_fields.ensure_columns(self.db)
+        self._ensure_form_columns()
 
         from server.search.index import install_triggers
         with self.db.transaction() as conn:
             install_triggers(conn)
+
+    def _ensure_form_columns(self):
+        # The lists use JSON columns. User-supplied labels are never SQL identifiers.
+        columns = {
+            'projects': {'extra_fields': 'TEXT', 'budget': 'REAL', 'stage_names': 'TEXT'},
+            'organizations': {'extra_fields': 'TEXT'},
+            'players': {'extra_fields': 'TEXT'},
+        }
+        with self.db.transaction(immediate=True) as conn:
+            for table, additions in columns.items():
+                seen = {row[1] for row in conn.execute(f'PRAGMA table_info({table})')}
+                for key, sql_type in additions.items():
+                    if key not in seen:
+                        conn.execute(f'ALTER TABLE {table} ADD COLUMN {key} {sql_type}')
 
     def _ensure_certificates_table(self):
         """确保证书表存在（兼容已有数据库，避免重新建库）
@@ -770,6 +785,8 @@ class DataStore:
                 raise ValueError('知识库记录 ID 重复')
         if 'config' in data and set(data['config']) - CONFIG_KEYS:
             raise ValueError('config 包含不属于业务配置的数据键')
+        if 'stages' in data.get('config', {}):
+            validate_stages(data['config']['stages'])
         if 'templates' in data:
             for key in ('categories', 'items'):
                 if key in data['templates'] and not isinstance(data['templates'][key], list):
@@ -792,6 +809,12 @@ class DataStore:
             raise ValueError(f'{section} 必须是记录对象数组')
         seen = set()
         for row in rows:
+            if section == 'projects':
+                if 'stageNames' in row and 'stage_names' in row:
+                    raise ValueError('赛事阶段重复提交')
+                names = row.get('stageNames', row.get('stage_names'))
+                if names is not None:
+                    validate_stages(names)
             if section in extra_fields.BUILTINS:
                 if 'extraFields' in row and 'extra_fields' in row:
                     raise ValueError('自定义字段重复提交')

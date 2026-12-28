@@ -16,6 +16,17 @@ Press `Ctrl+K` or `Command+K` to search by project, participant name or certific
 
 New users start with nine shortcuts in 常用. Follow the four numbered steps for registration, event operations, certificates and delivery. Existing users who finished onboarding keep the full menu (全部). Switch views at the top of the sidebar.
 
+## Competition stages
+
+1. With settings edit permission, open **资料配置** and choose **配置阶段**. Add, rename, remove and reorder stages, then save. For example, use Portfolio review, Live performance and Showcase.
+2. For a different sequence, open the project form and choose **配置阶段**, then **应用到项目**. Save the project. Choose **沿用通用阶段** to follow the shared list again.
+3. New entrants and blank registration cells start at the first stage for their project. Explicit stage names in spreadsheets take priority. For a one-off stage, choose **自定义阶段** on the entrant form. Filter the roster by stage to review the results.
+4. Stages with identical names share document requirements. Promotion suggests the next stage and waits for confirmation. At the last stage there is no automatic suggestion.
+5. In **证书管理 → 从选手同步**, choose a project and a certificate stage. To issue certificates only to entrants currently in that stage, tick **仅同步当前阶段与证书阶段相同的选手** and check the count. The default includes the whole project. You can also enter a one-off stage for event awards or a single certificate.
+6. Stage names containing 国赛 or 全国展演 use the national numbering template. Other names use the provincial template. Check the rules before issuing certificates. When custom stages are present, the grouped Excel ledger includes **③ 赛事阶段统计** with counts by stage, organization and award.
+
+Each list supports up to 50 distinct, archive-compatible names of up to 50 characters. Changing a list preserves existing entrants, files, scores, schedules and certificates. After renaming a stage, configure the requirements for its new name separately.
+
 ## Custom fields
 
 On a project, organization or entrant form, choose **添加字段** (Add field). Enter a name and choose short text, multiline text, number, date, single choice or yes/no. Enter one choice per line. Add the field to the form and save the record. You can view the values on the detail page.
