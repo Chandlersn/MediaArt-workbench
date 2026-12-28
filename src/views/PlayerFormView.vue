@@ -81,7 +81,7 @@
 
       <div class="form-actions">
         <button class="btn-secondary" @click="$router.push('/players')">取消</button>
-        <button class="btn-primary" @click="handleSave" :disabled="!formReady || playerStore.loading || !formData.name">
+        <button class="btn-primary" @click="handleSave" :disabled="!formReady || saving || playerStore.loading || !formData.name">
           {{ isEdit ? '保存修改' : '添加选手' }}
         </button>
       </div>
@@ -93,6 +93,7 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores'
+import { loadPlayerView } from '../services/dataService.js'
 import { required, phone, idCard, validate } from '../utils/formValidator'
 import { useToast } from '../composables/useToast'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -106,6 +107,8 @@ const orgStore = useOrganizationStore()
 
 const isEdit = computed(() => !!route.params.id)
 const formReady = ref(false)
+const saving = ref(false)
+const choices = ref(null)
 
 const formData = ref({
   name: '',
@@ -120,17 +123,21 @@ const formData = ref({
   note: ''
 })
 
-const projects = computed(() => projectStore.projects)
-const organizations = computed(() => orgStore.organizations)
+const projects = computed(() => choices.value?.projects ?? projectStore.projects)
+const organizations = computed(() => choices.value?.organizations ?? orgStore.organizations)
 
 onMounted(async () => {
-  await Promise.all([
-    projectStore.loadProjects(),
-    orgStore.loadOrganizations(),
-    playerStore.loadPlayers()
-  ])
-  if (!projectStore.loaded || !orgStore.loaded || !playerStore.loaded) {
-    error('表单数据加载失败，请刷新后重试')
+  try {
+    if (!isEdit.value) choices.value = await loadPlayerView(true)
+    if (choices.value && !choices.value.canCreate) throw new Error('没有新增选手权限')
+    if (!choices.value) {
+      await Promise.all([projectStore.loadProjects(), orgStore.loadOrganizations(), playerStore.loadPlayers()])
+      if (!projectStore.loaded || !orgStore.loaded || !playerStore.loaded) {
+        throw new Error('表单数据加载失败，请刷新后重试')
+      }
+    }
+  } catch (e) {
+    error(e.message)
     return
   }
 
@@ -160,7 +167,7 @@ onMounted(async () => {
 })
 
 const handleSave = async () => {
-  if (!formReady.value || playerStore.loading) return
+  if (!formReady.value || saving.value || playerStore.loading) return
   const { valid, errors } = validate({
     name: [() => required(formData.value.name, '姓名')],
     gender: [() => required(formData.value.gender, '性别')],
@@ -175,13 +182,16 @@ const handleSave = async () => {
     return
   }
 
+  saving.value = true
   try {
     await playerStore.savePlayer(formData.value)
     success('保存成功')
-    router.push('/players')
+    await router.push({ path: '/players', query: { project: route.query.project } })
   } catch (e) {
     console.error('保存失败:', e)
-    error(`保存失败：${e.message}`)
+    error('保存失败：' + e.message)
+  } finally {
+    saving.value = false
   }
 }
 </script>

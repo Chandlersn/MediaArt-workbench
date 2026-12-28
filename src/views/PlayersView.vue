@@ -6,16 +6,17 @@
         <button class="btn-secondary" @click="$router.push({ path: '/intake', query: {
           project: route.query.project, org: route.query.org, stage: route.query.stage
         } })">合并报名表</button>
-        <button class="btn-secondary" @click="showImportModal = true">
+        <button class="btn-secondary" :disabled="loading || !!loadError" @click="showImportModal = true">
           <WorkspaceIcon name="upload" :size="16" />批量导入
         </button>
-        <button class="btn-primary" @click="$router.push('/players/new')">
+        <button class="btn-primary" @click="$router.push({ path: '/players/new', query: { project: projectFilter || undefined } })">
           <WorkspaceIcon name="plus" :size="16" />添加选手
         </button>
       </div>
     </div>
 
-    <div v-if="loading" role="status">{{ allPlayers.length ? '正在核对资料…' : '正在加载选手…' }}</div>
+    <div v-if="loadError" role="alert">{{ loadError }} <button class="btn-secondary" @click="loadPlayers">重新加载</button></div>
+    <div v-else-if="loading" role="status">{{ allPlayers.length ? '正在核对资料…' : '正在加载选手…' }}</div>
     <div id="playerMissingMaterialsAlert" class="missing-materials-alert" v-else-if="!projectFilter && missingMaterialsTotal > 0">
       <div class="alert-content">
         <span class="alert-icon">⚠️</span>
@@ -42,16 +43,15 @@
         <option value="戏剧">戏剧</option>
         <option value="其他">其他</option>
       </CustomSelect>
-      <button
-        class="btn-secondary"
-        @click="toggleSelectAll"
+      <button v-if="canDelete" class="btn-secondary"
+        @click="toggleSelectAll" :disabled="loading"
       >
         {{ isAllSelected ? '取消全选' : '全选' }}
       </button>
     </div>
 
     <div class="player-list">
-      <div v-if="!loading && filteredPlayers.length === 0" class="empty-state">
+      <div v-if="!loading && !loadError && filteredPlayers.length === 0" class="empty-state">
         {{ searchKeyword ? '没有找到匹配的选手' : '暂无选手' }}
       </div>
       <div
@@ -59,12 +59,12 @@
         :key="player.id"
         class="player-card"
         :class="{ 'missing-materials': !loading && player.missingMaterials, 'selected': selectedIds.has(player.id) }"
-        @click="$router.push(`/players/${player.id}`)"
+        @click="$router.push('/players/' + encodeURIComponent(player.id))"
       >
         <div class="player-card-header">
           <div class="player-header-left">
             <input
-              type="checkbox"
+              v-if="canDelete" type="checkbox" :disabled="loading"
               class="card-checkbox" :aria-label="'选择 ' + player.name"
               :checked="selectedIds.has(player.id)"
               @click.stop="toggleSelect(player.id)"
@@ -98,7 +98,8 @@
 
     <div v-if="selectedIds.size > 0" class="batch-actions">
       <span>已选择 {{ selectedIds.size }} 项</span>
-      <button @click="batchDelete" class="danger" :disabled="playerStore.loading">批量删除</button>
+      <span v-if="hiddenSelected">其中 {{ hiddenSelected }} 项在筛选范围外</span>
+      <button @click="batchDelete" class="danger" :disabled="loading || playerStore.loading || !canDelete || hiddenSelected > 0">批量删除</button>
       <button @click="clearSelection">取消选择</button>
     </div>
 
@@ -189,6 +190,9 @@ const projectNames = shallowRef(new Map())
 const orgNames = shallowRef(new Map())
 const missingMaterialsTotal = ref(0)
 const loading = ref(false)
+const loadError = ref('')
+const canDelete = ref(false)
+let compact = false
 const showImportModal = ref(false)
 const importStep = ref(1)
 const importing = ref(false)
@@ -209,13 +213,22 @@ const filteredAllPlayers = computed(() => {
   const category = filterCategory.value
   const project = projectFilter.value
   if (!project && !keyword && category === 'all') return allPlayers.value
+  const requireOrg = missingOrg.value
+  const requireStage = missingStage.value
   return allPlayers.value.filter(p =>
-    (!project || String(p.projectId) === project) && (!missingOrg.value || !p.orgId) && (!missingStage.value || !String(p.stage || '').trim()) &&
+    (!project || String(p.projectId) === project) && (!requireOrg || !p.orgId) && (!requireStage || !String(p.stage || '').trim()) &&
     (category === 'all' || p.category === category) && (!keyword || p.searchName.includes(keyword))
   )
 })
 
 const totalCount = computed(() => filteredAllPlayers.value.length)
+const hiddenSelected = computed(() => {
+  if (!selectedIds.value.size) return 0
+  const selected = toRaw(selectedIds.value)
+  let hidden = selected.size
+  for (const player of filteredAllPlayers.value) if (selected.has(player.id)) hidden--
+  return hidden
+})
 
 const filteredPlayers = computed(() => {
   const start = (currentPage.value - 1) * pageSize.value
@@ -232,19 +245,26 @@ const loadPlayers = async () => {
   const id = ++loadId
   const isCurrent = () => id === loadId
   loading.value = true
+  loadError.value = ''
+  canDelete.value = false
+  selectedIds.value.clear()
+  missingMaterialsTotal.value = 0
+  allPlayers.value = []
   try {
-    const loaded = await playerStore.loadPlayers()
+    const view = await dataService.loadPlayerView()
     if (!isCurrent()) return
-    if (!loaded) throw new Error(playerStore.error || '选手数据加载失败')
-    projectNames.value = nameIndex(dataService.getData('projects'))
-    orgNames.value = nameIndex(dataService.getData('organizations'))
-    // 使用同一份快照。列表的搜索字段与扫描结果只写入局部副本，不进入保存数据。
-    const list = toRaw(playerStore.players).map(player => ({
-      ...player, searchName: String(player.name || '').toLowerCase()
-    }))
+    if (!view && !await playerStore.loadPlayers()) throw new Error(playerStore.error || '选手数据加载失败')
+    if (!isCurrent()) return
+    compact = !!view
+    canDelete.value = view ? view.canDelete : true
+    projectNames.value = nameIndex(view?.projects ?? dataService.getData('projects'))
+    orgNames.value = nameIndex(view?.organizations ?? dataService.getData('organizations'))
+    // A compact response belongs only to this view. Never patch store snapshots with scan results.
+    const list = view?.players ?? toRaw(playerStore.players).map(player => ({ ...player }))
+    for (const player of list) player.searchName = String(player.name || '').toLowerCase()
     allPlayers.value = list
     currentPage.value = Math.min(currentPage.value, Math.ceil(totalCount.value / pageSize.value) || 1)
-    const total = await playerStore.refreshMissingMaterials(list, isCurrent)
+    const total = await playerStore.refreshMissingMaterials(list, isCurrent, view)
     if (!isCurrent()) return
     missingMaterialsTotal.value = total
     // 按缺件状态稳定分组一次，后续筛选沿用该顺序。
@@ -256,7 +276,10 @@ const loadPlayers = async () => {
       allPlayers.value = ordered
     }
   } catch (e) {
-    if (isCurrent()) error(`加载选手失败：${e.message}`)
+    if (isCurrent()) {
+      canDelete.value = false
+      loadError.value = '加载选手失败：' + e.message
+    }
   } finally {
     if (isCurrent()) loading.value = false
   }
@@ -420,19 +443,23 @@ const clearSelection = () => {
 }
 
 const batchDelete = async () => {
+  if (!canDelete.value || loading.value || hiddenSelected.value || playerStore.loading) return
+  const source = allPlayers.value
   const ids = [...selectedIds.value]
   const ok = await confirm({
     title: '删除确认',
     message: `确定要删除选中的 ${ids.length} 位选手吗？此操作不可撤销。`,
     type: 'danger'
   })
-  if (!ok) return
+  if (!ok || source !== allPlayers.value || hiddenSelected.value || !canDelete.value ||
+      ids.length !== selectedIds.value.size || ids.some(id => !selectedIds.value.has(id))) return
   try {
-    await playerStore.deletePlayers(ids)
+    await playerStore.deletePlayers(ids, compact ? source : null)
     ids.forEach(id => selectedIds.value.delete(id))
     await loadPlayers()
   } catch (e) {
-    error(`批量删除失败：${e.message}`)
+    error('批量删除失败：' + e.message)
+    await loadPlayers()
   }
 }
 </script>

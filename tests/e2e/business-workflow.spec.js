@@ -64,7 +64,9 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     await saveAndWait(page, page.getByRole('button', { name: '添加机构', exact: true }))
     await expect(page).toHaveURL(/#\/organizations$/)
 
+    const formChoices = page.waitForResponse('**/api/data/load?sections=organizations,projects&view=playerChoices')
     await page.goto('/#/players/new')
+    expect(Object.keys((await (await formChoices).json()).data).sort()).toEqual(['organizations', 'projects'])
     await page.getByPlaceholder('请输入姓名', { exact: true }).fill('验收选手')
     await choose(page, group(page, '艺术类别'), '美术')
     await choose(page, group(page, '所属项目'), '浏览器验收项目')

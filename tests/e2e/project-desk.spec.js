@@ -24,7 +24,7 @@ async function withSample({ page, request }, data, run) {
   page.on('pageerror', e => errors.push(e.message))
   try {
     await save(sample)
-    await run()
+    await run({ save })
     expect(errors).toEqual([])
   } finally {
     await save(Object.fromEntries(Object.keys(sample).map(k => [k, backup[k]])))
@@ -149,5 +149,39 @@ test('万人名单真实页面检索并记录冷加载与热查询延迟', async
     durations.sort((a, b) => a - b)
     console.log('10k Edge / Chromium (ms)', { cold, count: durations.length, median: (durations[14] + durations[15]) / 2,
       p95: durations[28], max: durations[29] })
+  })
+})
+
+test('精简名单避免误删隐藏选手，未展示的备注有变化时整组退出', async ({ page, request }) => {
+  const players = [{ id: 'p1', name: '李珊', note: '仅在详情显示' }, { id: 'p2', name: '周林' }]
+  await withSample({ page, request }, { projects: [], players }, async ({ save }) => {
+    const roster = page.waitForResponse(response => response.url().endsWith('&view=roster'))
+    await page.goto('/#/players')
+    const result = await (await roster).json()
+    expect(JSON.stringify(result)).not.toContain('仅在详情显示')
+    await page.getByRole('checkbox', { name: '选择 李珊' }).check()
+    const search = page.getByRole('textbox', { name: '搜索选手' })
+    await search.fill('周')
+    const remove = page.getByRole('button', { name: '批量删除', exact: true })
+    await expect(remove).toBeDisabled()
+    await expect(page.locator('.batch-actions')).toContainText('1 项在筛选范围外')
+    await search.clear()
+    await page.getByRole('checkbox', { name: '选择 周林' }).check()
+    await save({ players: [{ ...players[0], note: '更新备注' }, players[1]] })
+    const removeAndWait = async status => {
+      const saved = page.waitForResponse(response => response.url().endsWith('/api/data/save'))
+      await remove.click()
+      await page.locator('.confirm-dialog .btn-danger').click()
+      const response = await saved
+      expect(response.status()).toBe(status)
+      expect(Object.keys(response.request().postDataJSON())).toEqual(['_playerDelete'])
+    }
+    await removeAndWait(409)
+    await expect(remove).not.toBeVisible()
+    await expect(page.locator('.players-page .wb-count')).toHaveText('2')
+    await page.getByRole('checkbox', { name: '选择 周林' }).check()
+    await removeAndWait(200)
+    await expect(page.locator('.players-page .wb-count')).toHaveText('1')
+    await expect(page.locator('.player-name')).toHaveText('李珊')
   })
 })

@@ -69,6 +69,29 @@ export async function load(sections) {
   return full ? data : undefined
 }
 
+// Compact views never replace writable snapshots. An older server ignores
+// the view parameter and returns a full snapshot, handled by the legacy path.
+export function loadPlayerView(choicesOnly = false) {
+  const session = generation
+  const view = choicesOnly ? 'playerChoices' : 'roster'
+  const sections = choicesOnly ? 'organizations,projects' : 'config,materialTypes,organizations,players,projects'
+  return enqueue(async () => {
+    if (session !== generation) throw new Error('登录状态已改变，请重新加载')
+    const result = await get('/api/data/load?sections=' + sections + '&view=' + view)
+    if (session !== generation) throw new Error('登录状态已改变，请重新加载')
+    if (!result.view && result.data?._revisions) return null
+    const data = result.data
+    if (!result.success || result.view !== view || !Array.isArray(data?.projects) ||
+        !Array.isArray(data.organizations) || (!choicesOnly && (!Array.isArray(data.players) ||
+        !Array.isArray(data.materialTypes) || !data.stageMaterials))) {
+      throw new Error('选手视图加载失败，请刷新后重试')
+    }
+    _data ??= { _revisions: {} }
+    playerCreate = result.playerCreate === true
+    return { ...data, canDelete: result.playerDelete === true, canCreate: playerCreate }
+  })
+}
+
 export function clearData() {
   generation++
   playerEdit = playerCreate = certificateEdit = false
@@ -163,6 +186,12 @@ export function savePlayerEdit(before, changes) {
 
 export function createPlayer(fields) {
   return writeRow('players', '_playerCreate', fields, ({ player }) => player?.id && player)
+}
+
+export function deleteRosterPlayers(selection) {
+  return writeRow('players', '_playerDelete', selection, ({ deleted }, input) =>
+    Array.isArray(deleted) && deleted.length === input.length &&
+    deleted.every((id, index) => id === input[index].id) && deleted)
 }
 
 export function saveCertificateEdit(before, changes) {

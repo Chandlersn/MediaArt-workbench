@@ -20,6 +20,7 @@ function materialsWorkflow(playerOverrides = {}) {
     loadGate: null, requests: [], loadStarted: null }
   const get = async url => {
     if (url.split('?')[0] === '/api/data/load') {
+      if (url.includes('&view=')) return io.roster ?? { data: clone(state) }
       io.loads++
       io.loadStarted?.()
       if (io.loadGate) await io.loadGate
@@ -40,7 +41,7 @@ function materialsWorkflow(playerOverrides = {}) {
     return { success: true, results: names.map(() => ({ success: true, materials: clone(io.materials) })) }
   }
   const dataService = new Function('get', 'post', `${strip(read('src/services/dataService.js'))}
-    return {load,getData,getRevision,setData,save,isLoaded,supportsPlayerEdit,savePlayerEdit};`)(get, async () => { throw new Error('unexpected data write') })
+    return {load,loadPlayerView,getData,getRevision,setData,save,isLoaded,supportsPlayerEdit,savePlayerEdit};`)(get, async () => { throw new Error('unexpected data write') })
   const module = new Function('defineStore', 'ref', 'dataService', 'useAuditLogStore', 'get', 'post', 'console',
     `${strip(read('src/stores/player.js'))}\nreturn {usePlayerStore,resolvePlayerMaterialStatus};`)(
     defineStore, ref, dataService, () => ({ addLog: async () => {} }), get, post, quietConsole)
@@ -218,6 +219,22 @@ describe('Player material workflow', () => {
     view.searchKeyword.value = ''
     assert.deepEqual(ids(), ['d'])
     assert.deepEqual(clone(store.players), state.players)
+  })
+
+  it('scans the compact roster without loading a writable snapshot or copying fields into it', async () => {
+    const workflow = materialsWorkflow()
+    const { io, dataService } = workflow
+    io.roster = { success: true, view: 'roster', playerDelete: true, data: {
+      projects: [], organizations: [], stageMaterials: { Final: ['ID'] }, materialTypes: [],
+      players: [{ id: 'a', name: 'Alex', stage: 'Final', rowVersion: 'v1' }]
+    } }
+    const view = listView(workflow)
+    await view.mount()
+    assert.equal(io.loads, 0)
+    assert.equal(io.scanCalls, 1)
+    assert.equal(view.missingMaterialsTotal.value, 1)
+    assert.equal(dataService.isLoaded('players'), false)
+    assert.equal(dataService.getRevision('players'), undefined)
   })
 
   it('limits request size, reads rules once per pass and stops scanning after navigation', async () => {

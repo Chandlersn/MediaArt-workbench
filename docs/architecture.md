@@ -20,20 +20,26 @@
 3. [请求连接管理](../server/database/request_connections.py)按数据库实例保留至多 4 条空闲连接。活跃请求各自独占连接，嵌套调用沿用当前事务。异常退出、事务未结束或外键检查关闭时丢弃连接。服务关闭时释放空闲连接。[并发测试](../tests/python/test_request_connections.py)覆盖请求隔离和未提交写入。
 4. 向外部助手增加能力时，同步更新 [MCP 参数与提示](../scripts/mediaart_mcp.py)、[桌面通道](../electron/external.cjs)、[授权说明](../src/utils/externalTools.js)、[服务端业务入口](../server/resources/external_tools.py)和[输出字段白名单](../src/utils/externalToolResults.js)。复用现有统计函数。用[桥接测试](../tests/unit/external-bridge.test.js)与[授权流程](../tests/e2e/external-tools.spec.js)检查撤销和字段范围。
 
+## 选手列表与批印坊
+
+- [选手查询](../server/database/player_roster.py)为 `GET /api/data/load` 提供两种只读视图。`view=roster` 返回列表所需字段、资料规则和可见字典。`view=playerChoices` 只返回项目与机构的编号和名称。两种结果不进入可写快照。旧服务忽略视图参数时，前端走原有加载流程。
+- [批印坊适配器](../electron/printpress.cjs)负责确认、命令行调用与同源名单复核。[模板与任务核对](../electron/printpress-review.cjs)只解析数据，按任务编号去重，裁剪后再向页面提供汇总和最近五条。批次、行顺序和内容相同才复用。范围无法核实时提示人工核对，任务历史不回写工作台的签收或打印记录。
+
 ## 单条保存和批量保存
 
-`GET /api/data/load` 按数据段声明 `playerCreate`、`playerEdit` 和 `certificateEdit` 能力。前端仅在服务端明确支持时启用对应命令。`POST /api/data/save` 每次只接受一个单条命令，禁止与整段快照混用。
+`GET /api/data/load` 按数据段声明 `playerCreate`、`playerEdit` 和 `certificateEdit` 能力。前端仅在服务端明确支持时启用对应命令。`POST /api/data/save` 每次只接受一个操作命令，禁止与整段快照混用。
 
 | 操作 | 请求字段 | 并发约束 |
 | --- | --- | --- |
 | 新增选手 | `_playerCreate` 传可编辑字段 | 服务端生成编号与时间。网络中断后先查名单再决定是否重试，避免重复创建 |
 | 编辑选手 | `_playerEdit` 传 `before` 和 `changes` | 以选手编号查原行，事务内比较完整原值 |
 | 编辑证书 | `_certificateEdit` 传 `before` 和 `changes` | 以批次和证书号定位，旧批次别名必须唯一。作品缺失与退赛标记由服务端计算 |
-| 批量导入、删除与旧服务兼容 | `_snapshot`、`_revisions` 和业务段 | 校验段版本。单条写入后旧段版本失效，后续整段写入须重新读取并核对 |
+| 选手列表删除 | `_playerDelete` 传选中行的 `id` 和 `rowVersion` | 需要查看、编辑和删除权限。事务内逐一核对完整行，包含未展示字段。任何选中行已变更或不存在都中止整组删除 |
+| 批量导入、其他删除与旧服务兼容 | `_snapshot`、`_revisions` 和业务段 | 校验段版本。单条写入后旧段版本失效，后续整段写入须重新读取并核对 |
 
 原记录已变更、被删除或匹配不唯一时，服务端返回 HTTP 409。保留用户输入，重新核对后再提交。数据库写入和已就绪的[搜索索引](../server/search/index.py)在同一事务内更新。索引未就绪时留待下次搜索重建。升级后首次全文搜索有重建成本。
 
-当前仍有整段读取、批量保存和视图渲染成本。后续改造可单独测量打开报名表、批量导入与证书列表更新，按耗时决定是否进一步分页或拆分视图。复测保持相同数据量、预热方式和计时边界。
+选手列表仍需读取所有展示行，编辑和详情页仍使用完整记录。性能复测应单独衡量列表、导入和详情页的成本。复测保持相同数据量、预热方式和计时边界。
 
 ## Maintainer guide
 
@@ -41,6 +47,8 @@ The desktop and web clients share a local Python API and SQLite database. Electr
 
 - Register feature routes by method and path in [operations.py](../server/resources/operations.py). Import HTTP, authorization and file helpers directly. Each feature checks its own permissions.
 - Use a single row command per save when advertised. Compare the original record inside the transaction. On HTTP 409, keep the draft and review the current row. Identify certificates by both batch and number. Check the list before retrying a create after a lost response.
-- Bulk edits still use section revisions. Refresh invalidated sections before a bulk write. Keep ready search indexes consistent with the transaction. A request owns its connection exclusively. Up to four idle connections are kept per database.
+- Keep `roster` and `playerChoices` out of the snapshot cache. For roster deletions, pass the original row versions and check every selected record inside one transaction. A stale selection cancels the operation.
+- The PrintPress adapter checks the same list before reading jobs. Deduplicate by job ID before counting submissions. Do not add partial row counts to infer coverage or use job history as proof of output.
+- Other bulk edits still use section revisions. Refresh invalidated sections before a bulk write. Keep ready search indexes consistent with the transaction. A request owns its connection exclusively. Up to four idle connections are kept per database.
 - Reuse the same read-only query for Home and MCP. Update the tool schema, consent text, desktop dispatch and result allowlist together. See the [external tools guide](external-tools.en.md).
-- Run the [test suites](../tests/README.md) and [benchmarks](性能验证.md) separately. The reported speedups cover individual warm saves and the in-memory edit queue. Opening a page, rebuilding an index and importing an entire roster have separate costs.
+- Run the [test suites](../tests/README.md) and [benchmarks](性能验证.md) separately. Compare warm save times, in-memory edits and list reads independently. Opening a page, rebuilding an index and importing an entire roster have separate costs.

@@ -31,11 +31,11 @@
 | [证书交付](docs/workflows.md#证书交付) | 按收件机构扫码打包，登记快递或自取，手动确认签收 | 每次交付时的证书清单和作废历史 |
 | [项目复盘](docs/workflows.md#项目看板) | 比较各赛段、机构和批次的进度，按权限查看项目收支 | 可复制的简报和 Excel 项目报表 |
 
-**2.12 新增[报名与成绩预检](docs/workflows.md#报名与成绩预检)**
+**2.13 · [补打前核对批印坊历史](docs/workflows.md#交给批印坊)**
 
-开赛前查疑似重复报名，赛后按赛段补分、核对晋级。可在首页操作，也可以让 Codex 或 WorkBuddy 只读核对。1 万条模拟记录下，新增选手、补录证书作品名两项本机保存请求的中位耗时分别降至 4.01 和 4.57 毫秒。[查看测试范围与复现步骤](docs/性能验证.md)
+复用同一名单时，工作台自动统计整批和部分打印提交，分别列出试打、文件导出、失败与取消。多次提交可能重叠，补打前请先核对实际出纸。选手列表按需读取展示字段，新增表单只加载项目和机构选项。[查看性能实测](docs/性能验证.md)
 
-在**[项目待办](docs/workflows.md#项目待办)**中选一次项目，从首页直接进入对应赛段、证书批次或交付清单。点击「核对资料」可查看缺件人数和未能核实的情况。[查看桌面版](docs/images/desk.png) · [查看窄屏版](docs/images/desk-mobile.png)
+在**[项目待办](docs/workflows.md#项目待办)**中选一次项目，从首页直接进入对应赛段、证书批次或交付清单。点击「核对资料」可查看缺件人数和未能核实的情况。[报名与成绩预检](docs/workflows.md#报名与成绩预检)列出疑似重复报名、漏分和晋级异常。[查看桌面版](docs/images/desk.png) · [查看窄屏版](docs/images/desk-mobile.png)
 
 **Codex 和 WorkBuddy。** 在桌面版「使用说明」复制本机 MCP 配置，就能让常用助手盘点进度、核对证书缺项并打开指定批次。选手明细留在工作台。[接入指南与可复制指令](docs/external-tools.md)
 
@@ -47,7 +47,7 @@
 
 ### 使用 Windows 桌面版
 
-已有安装包时，运行 `MediaArt-Workbench-2.12.0-win-x64.exe`，从桌面快捷方式启动。安装包内置 Python 和 SQLite。升级前请完整退出旧版，备份工作目录和自定义归档目录。
+已有安装包时，运行 `MediaArt-Workbench-2.13.0-win-x64.exe`，从桌面快捷方式启动。安装包内置 Python 和 SQLite。升级前请完整退出旧版，备份工作目录和自定义归档目录。
 
 首次启动空库时，程序创建 `admin` 账号。初始密码保存在 `%APPDATA%\MediaArt-workbench\workbench\data\initial_password.txt`。登录后请修改密码并妥善处理该文件。
 
@@ -102,7 +102,7 @@ Vue 3、Pinia 和 Vite 构建前端。Python 服务在本机提供 API 和构建
 | `npm.cmd run test:e2e` | 构建前端并在隔离数据库运行浏览器流程，Windows 默认使用 Edge |
 | `npm.cmd run build:win` | 在 Windows x64 上打包，输出至 `dist-output-final/` |
 
-[架构与模块边界](docs/architecture.md) · [测试指南](tests/README.md) · [性能验证与复测](docs/性能验证.md) · [OpenAPI 接口定义](server/swagger/openapi.yaml) · [品牌资源](branding/README.md)
+[文档目录](docs/README.md) · [架构与模块边界](docs/architecture.md) · [测试指南](tests/README.md) · [性能验证与复测](docs/性能验证.md) · [OpenAPI 接口定义](server/swagger/openapi.yaml) · [品牌资源](branding/README.md)
 
 ## 参与贡献
 

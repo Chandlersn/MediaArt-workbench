@@ -4,13 +4,13 @@
 
 Python 测试在收集模块之前设置临时 `WORKBENCH_HOME`、测试密钥和独立数据目录。数据库备份保存在对应临时库旁。新增测试请使用临时夹具，避免直接使用仓库的业务路径。
 
-[执行记录](../docs/plans/2026-12-27-review-and-roadmap.md)汇总了回归范围。桌面首启、升级副本和异常中止见 `test_desktop_runtime.py`。Windows x64 上该套件会生成独立运行环境，在 PATH 仅包含 System32 且 Python 环境变量无效的条件下，通过随机端口验证状态接口和首次登录。浏览器的 `review-regressions.spec.js` 覆盖财务图例和分页、单行晋级请求、过期删除、会话切换、CSV 重试及同号证书的搜索跳转。
+[桌面首启与升级](python/test_desktop_runtime.py)覆盖首启、升级副本和异常中止。Windows x64 上该套件会生成独立运行环境，在 PATH 仅包含 System32 且 Python 环境变量无效的条件下，通过随机端口验证状态接口和首次登录。浏览器的 `review-regressions.spec.js` 覆盖财务图例和分页、单行晋级请求、过期删除、会话切换、CSV 重试及同号证书的搜索跳转。
 
 ```bash
 # 前端单元及回归测试
 npm test
 
-# 监听模式（开发时使用）
+# Node 监听已导入的模块，动态读取的 Vue 源文件改动后需手动重跑
 npm run test:watch
 
 # 后端、权限、持久化、启动器和业务 API 回归
@@ -24,11 +24,17 @@ npm run check
 npm run test:e2e
 ```
 
-Python 依赖见根目录 `requirements.txt`。浏览器验收需要 Python 3.9 或以上、Node.js 20 或以上；Windows 默认使用已安装的 Microsoft Edge，其他平台需先执行 `npx playwright install chromium`。
+Python 依赖见根目录 `requirements.txt`。浏览器验收使用 Python 3.12 和 Node.js 24。Windows 默认使用已安装的 Microsoft Edge，其他平台需先执行 `npx playwright install chromium`。
 
-## 2.12 模块边界与性能
+## 选手列表与批印坊
 
-- [路由依赖与权限](python/test_resource_contracts.py)、[连接隔离与回滚](python/test_request_connections.py)、[单条保存与搜索](python/test_row_commands.py)。
+- [选手视图](python/test_player_roster.py)验证字段裁剪、机构权限、资料回退、整组删除冲突和搜索一致性。[浏览器验收](e2e/project-desk.spec.js)覆盖隐藏勾选项和并发修改。
+- [批印坊任务](unit/printpress.test.js)使用本机命令模拟，检查名单改名、模板、失败、取消、部分提交、任务去重与重印风险。[名单界面](e2e/printpress.spec.js)核对窄屏和查询失败时的提示。
+- [文档检查](unit/documentation.test.js)验证本地链接、图片、章节锚点和当前版本号，随 `npm test` 执行。
+
+## 模块边界与性能
+
+- [路由依赖、权限与 OpenAPI 方法](python/test_resource_contracts.py)、[连接隔离与回滚](python/test_request_connections.py)、[单条保存与搜索](python/test_row_commands.py)。
 - [项目预检](python/test_project_risks.py)、[设置模块](unit/settings-modules.test.js)、[证书补录队列](unit/certificate-quick-edit.test.js)。
 - [保存请求与补录队列复测](../docs/性能验证.md)使用模拟数据。耗时随设备而变，回归测试单独断言数据正确性。
 
@@ -38,7 +44,7 @@ Python 依赖见根目录 `requirements.txt`。浏览器验收需要 Python 3.9 
 
 ## 浏览器验收
 
-[项目待办与万人检索](e2e/project-desk.spec.js)验证跨项目交付隔离、资料核对、迟到的响应、缺失项目和窄屏布局。第二个用例创建 10,000 条模拟报名，记录新页面从导航到报名人数可见的时间，以及 30 个精确姓名从输入事件到结果更新后下一帧的中位数、P95 和最大耗时。测试按结果正确性判定，耗时供同机比较。配套的[项目查询测试](python/test_project_tasks.py)与[交付测试](python/test_delivery.py)覆盖跨项目重名、权限、旧文件和混合交付单。
+[项目待办与万人检索](e2e/project-desk.spec.js)验证跨项目交付隔离、资料核对、迟到的响应、缺失项目和窄屏布局。检索用例创建 10,000 条模拟报名，记录新页面从导航到报名人数可见的时间，以及 30 个精确姓名从输入事件到结果更新后下一帧的中位数、P95 和最大耗时。测试按结果正确性判定，耗时供同机比较。配套的[项目查询测试](python/test_project_tasks.py)与[交付测试](python/test_delivery.py)覆盖跨项目重名、权限、旧文件和混合交付单。
 
 [外部工具验收](e2e/external-tools.spec.js)模拟桌面通信，使用临时后端检查拒绝授权、两个独立连接、名单修改、打开核对页、取消共享、配置展示与退出账号。
 
@@ -79,56 +85,4 @@ tests/
 
 ## 编写测试
 
-### 单元测试示例
-
-```javascript
-/**
- * 示例：模块单元测试
- */
-
-describe('ModuleName', () => {
-
-  beforeEach(() => {
-    // 每个测试前执行
-  });
-
-  afterEach(() => {
-    // 每个测试后执行
-  });
-
-  describe('methodName', () => {
-    it('应该正确处理输入', () => {
-      const result = methodName(input);
-      assertEqual(result, expected);
-    });
-
-    it('应该抛出错误当输入无效', () => {
-      assertThrows(() => {
-        methodName(invalidInput);
-      }, '应该抛出错误');
-    });
-  });
-
-});
-```
-
-### 断言函数
-
-| 函数 | 说明 |
-|-----|-----|
-| `assert(condition, message)` | 条件为真 |
-| `assertEqual(actual, expected)` | 值相等 |
-| `assertDeepEqual(actual, expected)` | 对象/数组相等 |
-| `assertThrows(fn)` | 函数抛出错误 |
-
-## 添加新测试
-
-1. 在 `tests/unit/` 目录下创建 `*.test.js` 文件
-2. 编写测试用例
-3. 运行 `npm test` 验证
-
-## 注意事项
-
-- 测试应该在 Node.js 环境中可运行
-- 涉及 DOM 的测试需要模拟 DOM 环境
-- 浏览器验收会自行启动和关闭隔离服务器，无需先运行工作台
+在 `tests/unit/` 创建 `*.test.js`，使用 `describe`、`it` 和 Node 的严格断言 `assert`。可用 `node tests/run.js tests/unit/printpress.test.js` 单独执行某个文件。后端用例使用临时数据库及 `workflow_api`，浏览器用例在 `finally` 中还原模拟数据。项目测试不会要求用户提供业务库或打印机。

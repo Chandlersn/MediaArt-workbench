@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import PrintPressProgress from './PrintPressProgress.vue'
 import PageStrip from './intake/PageStrip.vue'
 import { post } from '../services/http.js'
 
@@ -37,17 +38,17 @@ const notice = ref('')
 const result = ref(null)
 const history = ref(null)
 const canCheck = computed(() => props.ready && !!window.electronAPI?.printPressHistory)
-function describe(job) {
-  const mode = { pdf: 'PDF 导出', images: '图片导出', print: job.trial ? '试打' : '打印' }[job.mode]
-  const status = { failed: '失败', canceled: '已取消', ok: job.mode === 'print' ? '已提交' : '完成' }[job.status]
-  return mode + status + ' · ' + (job.partial ? '部分名单 · ' : '') + job.recordCount + ' 条'
-}
-const historyNote = {
-  absent: '未找到相同的交接名单。手动导入或名单变更后可能无法匹配。',
-  conflict: '同源名单不唯一、内容发生变化或记录冲突，请在批印坊核实。',
-  busy: '批印坊资料库正被占用，请关闭批印坊后重试。',
-  pending: '另一次核对或交接正在进行，请稍后重试。'
-}
+const templateNote = computed(() => {
+  const check = result.value?.templateCheck
+  if (!check) return ''
+  if (check.state === 'matched') {
+    return (check.bound ? '此名单已绑定的模板中，字段匹配「' : '字段匹配「') + check.name + '」。请在批印坊中核对版式和样张。'
+  }
+  if (check.state === 'columns') return '候选模板缺少可打印列，请检查「' + check.missing.join('、') + '」的列名和打印开关。'
+  if (check.state === 'noMatch') return '未找到字段匹配的候选模板，请在批印坊中选用或调整模板。'
+  if (check.state === 'limited') return '已检查优先级最高的 3 个候选模板，请在批印坊中核对其他模板。'
+  return '本次未能核实模板，请在批印坊中检查字段。'
+})
 const done = computed(() => ['imported', 'reused'].includes(result.value?.state))
 const blocked = computed(() => loading.value || !!working.value || !rows.value.length || !!missingName.value)
 const messages = {
@@ -126,6 +127,7 @@ async function proceed(action) {
     const response = await window.electronAPI.printPressHandoff(payload)
     if (id !== revision || response.state === 'cancelled') return
     result.value = response
+    if (response.history) history.value = response.history
     if (!done.value) notice.value = messages[response.state] || messages.check
   } catch (err) {
     if (id === revision) {
@@ -157,7 +159,8 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
     <div v-if="done" class="success" role="status">
       <h4>{{ result.state === 'reused' ? '已复用相同名单' : '已导入批印坊' }}</h4>
       <p>{{ result.name }}</p>
-      <p v-if="result.template">字段匹配「{{ result.template }}」，可在批印坊中选用此模板。</p>
+      <p v-if="templateNote">{{ templateNote }}</p>
+      <p v-else-if="result.template">字段匹配「{{ result.template }}」，可在批印坊中选用此模板。</p>
       <p>{{ result.opened ? '' : '请手动打开批印坊。' }}选择上面的名单和模板，预览样张后再打印。</p>
     </div>
     <template v-else>
@@ -201,15 +204,7 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
     </template>
     <section v-if="canCheck && preview" class="history">
       <button :disabled="blocked" @click="proceed('history')">{{ working === 'history' ? '正在查询…' : '核对批印坊进度' }}</button>
-      <div v-if="history" role="status">
-        <template v-if="history.state === 'history'">
-          <p>{{ history.total ? '同一名单有 ' + history.total + ' 条可识别记录，最多展示最近 5 条。' : '名单已匹配，暂无可识别的任务记录。' }}</p>
-          <p v-if="history.unknown">另有 {{ history.unknown }} 条记录范围或格式不明，请到批印坊核对。</p>
-          <p v-for="(job, i) in history.recent" :key="i">{{ new Date(job.createdAt).toLocaleString('zh-CN') }} · {{ describe(job) }}</p>
-          <p>记录反映当时的操作。试打、导出和提交打印均无法证明实际出纸，交付状态保持不变。</p>
-        </template>
-        <p v-else>{{ historyNote[history.state] || '未能核对进度，请确认本机批印坊和当前名单后重试。' }}</p>
-      </div>
+      <PrintPressProgress v-if="history" :history="history" />
     </section>
     <p class="footnote">不会自动打印，也不会生成工作台打印记录。</p>
   </dialog>
@@ -217,7 +212,6 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
 
 <style scoped>
 .history { margin:14px 0; padding-top:12px; border-top:1px solid var(--border); }
-.history div { margin-top:8px; }
 .press { margin: auto; width: min(880px, 95vw); max-height: 90dvh; padding: clamp(16px, 3vw, 28px); border-radius: 16px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 20px 64px #14233838; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .press::backdrop { background: rgb(13 22 38 / 46%); }
 header, footer, .scope, .counts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }

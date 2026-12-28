@@ -36,6 +36,7 @@ function mockPress({ failAt, message = 'CLI', templates = [] } = {}) {
       }
       case 'dataset get': return datasets.find(d => d.id === args[2])
       case 'dataset set-column-print': return {}
+      case 'job list': return []
       case 'template list': return templates
       case 'template match': return { ok: args[2] === 'tpl_good' }
       default: throw new Error(`Unexpected command ${action}`)
@@ -68,14 +69,18 @@ describe('批印坊本地交接', () => {
       { id: 'tpl_photo', fieldCount: 8, photoCount: 1, bundleFields: fields },
       { id: 'tpl_unknown', fieldCount: 9, bundleFields: [...fields, '电话'] },
       { id: 'tpl_good', name: '横版', fieldCount: 2, bundleFields: ['姓名', '奖项'] },
-      { id: 'tpl_other', fieldCount: 8, bundleFields: fields }
+      { id: 'tpl_other', name: '套打', fieldCount: 8, bundleFields: fields }
     ] })
     await transfer(batch, run)
     datasets[0].name = '已校对'
     calls.length = 0
-    assert.deepEqual(await transfer(batch, run), { state: 'reused', name: '已校对', template: '横版' })
+    const reused = await transfer(batch, run)
+    assert.equal(reused.state, 'reused')
+    assert.equal(reused.name, '已校对')
+    assert.equal(reused.template, '横版')
+    assert.equal(reused.history.total, 0)
     assert.deepEqual(calls, [
-      ['dataset', 'list'], ['dataset', 'get', 'ds_0'], ['template', 'list'],
+      ['dataset', 'list'], ['dataset', 'get', 'ds_0'], ['job', 'list'], ['template', 'list'],
       ['template', 'match', 'tpl_other', 'ds_0'], ['template', 'match', 'tpl_good', 'ds_0']
     ])
     assert.equal((await transfer({ ...batch, sessionId: 'spring' }, run)).state, 'imported')
@@ -101,7 +106,7 @@ describe('批印坊本地交接', () => {
     calls.length = 0
     assert.equal((await transfer(batch, run)).state, 'reused')
     assert.equal(imports.length, 1)
-    assert.deepEqual(calls, [['dataset', 'list'], ['dataset', 'get', 'ds_0'], ['template', 'list']])
+    assert.deepEqual(calls, [['dataset', 'list'], ['dataset', 'get', 'ds_0'], ['job', 'list'], ['template', 'list']])
   })
 
   it('资料库占用、读取异常和写入状态不明分开处理，导入异常也清理文件', async () => {
@@ -169,5 +174,86 @@ describe('批印坊历史核对', () => {
     assert.equal((await bridge.history({}, null)).state, 'invalid')
     assert.equal((await bridge.history(batch, mockPress({ failAt: 'dataset list', message: 'BUSY' }).run)).state, 'busy')
     assert.equal((await bridge.history(batch, async () => null)).state, 'failed')
+  })
+})
+
+describe('批印坊跨任务复核', () => {
+  const makeJob = (n, changes = {}) => ({
+    id: 'job_' + n, datasetId: 'ds_0', mode: 'print', status: 'ok', trial: false,
+    createdAt: new Date(2026, 0, n).toISOString(), recordCount: 2, totalRows: 2, partial: false,
+    ...changes
+  })
+
+  it('复用时自动汇总全部任务，较早的整批提交不被五条新记录盖住，取消与失败单列', async () => {
+    const { run, imports, datasets } = mockPress()
+    await transfer(batch, run)
+    datasets[0].name = '已改名'
+    const full = makeJob(1, { detail: '私密路径', templateName: '私密模板' })
+    const jobs = [full, full, makeJob(2), makeJob(3, { partial: true, recordCount: 1, selection: [1] }),
+      makeJob(4, { trial: true }), makeJob(5, { status: 'canceled', recordCount: 0 }),
+      makeJob(6, { status: 'failed' }), makeJob(7, { mode: 'images' }), makeJob(8, { mode: 'pdf' }),
+      makeJob(9, { datasetId: 'other' }), makeJob(10, { totalRows: 3 }), makeJob(10, { totalRows: 3 })]
+    const result = await transfer(batch, args => args[0] === 'job' ? jobs : run(args))
+    assert.equal(imports.length, 1)
+    assert.equal(result.name, '已改名')
+    assert.deepEqual(result.history.counts, { fullPrints: 2, partialPrints: 1, trials: 1, exports: 2, failed: 1, canceled: 1 })
+    assert.equal(result.history.unknown, 1)
+    assert.equal(result.history.total, 8)
+    assert.equal(result.history.recent.length, 5)
+    assert.equal(result.history.recent[0].mode, 'pdf')
+    assert.ok(!JSON.stringify(result).includes('私密'))
+  })
+
+  it('同号任务对应不同范围时停止，无法识别的范围不计入整批', async () => {
+    const { run } = mockPress()
+    await transfer(batch, run)
+    const read = jobs => bridge.history(batch, args => args[0] === 'job' ? jobs : run(args))
+    const part = makeJob(1, { partial: true, recordCount: 1, selection: [0] })
+    assert.equal((await read([part, { ...part, selection: [1] }])).state, 'conflict')
+    assert.equal((await read([part, { ...part, templateId: 'new' }])).state, 'conflict')
+    assert.equal((await read([part, { ...part, status: 'failed' }])).state, 'conflict')
+    const result = await read([makeJob(1, { selection: [0, 0] }), makeJob(2, { selection: [0, 2] }),
+      makeJob(3, { trial: true, mode: 'pdf' }), makeJob(4, { selectionIds: ['same', 'same'] }),
+      makeJob(5, { recordCount: 1 }), makeJob(6, { recordCount: 0 })])
+    assert.equal(result.unknown, 5)
+    assert.equal(result.counts.fullPrints, 0)
+    assert.equal(result.counts.partialPrints, 1)
+  })
+
+  it('模板优先使用本名单可用列，拒绝串批回执，仅报告已知缺列', async () => {
+    const { run, datasets } = mockPress({ templates: [
+      { id: 'tpl_other', name: '其他', fieldCount: 3, bundleFields: ['姓名', '奖项', '组别'] },
+      { id: 'tpl_bound', name: '本批', datasetId: 'ds_0', fieldCount: 2, bundleFields: ['姓名', '奖项'] }
+    ] })
+    await transfer(batch, run)
+    datasets[0].columns = ['姓名', '奖项'].map(key => ({ key, printOn: true }))
+    const checked = []
+    const match = callback => transfer(batch, args => {
+      if (args[1] !== 'match') return run(args)
+      checked.push(args[2])
+      return callback(args[2])
+    })
+    const result = await match(templateId => ({ ok: true, templateId, datasetId: 'ds_0' }))
+    assert.deepEqual(result.templateCheck, { state: 'matched', name: '本批', bound: true })
+    assert.deepEqual(checked, ['tpl_bound'])
+    const wrong = await match(() => ({ ok: true, datasetId: 'other' }))
+    assert.equal(wrong.templateCheck.state, 'unavailable')
+    assert.equal(wrong.template, '')
+    const missing = await match(() => ({ ok: false, missing: [{ key: '组别' }, { key: '私密列' }] }))
+    assert.deepEqual(missing.templateCheck, { state: 'columns', missing: ['组别'] })
+  })
+
+  it('名单编号不符时拒绝复用，查询历史中断不会触发再次导入', async () => {
+    const { run, imports } = mockPress()
+    await transfer(batch, run)
+    const wrong = async args => args[1] === 'get' ? { ...await run(args), id: 'other' } : run(args)
+    assert.equal((await transfer(batch, wrong)).state, 'conflict')
+    const result = await transfer(batch, args => {
+      if (args[0] === 'job') throw new Error('BUSY')
+      return run(args)
+    })
+    assert.equal(result.state, 'reused')
+    assert.equal(result.history.state, 'busy')
+    assert.equal(imports.length, 1)
   })
 })

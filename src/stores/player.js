@@ -140,18 +140,18 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   const savePlayer = playerData => mutate(async () => {
-    await ensureLoaded()
+    const isNew = !playerData.id
+    if (!isNew || !dataService.supportsPlayerCreate?.()) await ensureLoaded()
     loading.value = true
     error.value = null
     try {
-      const isNew = !playerData.id
       let saved
       if (isNew && dataService.supportsPlayerCreate?.()) {
         const fields = persistedPlayer(playerData)
         for (const key of ['id', 'createdAt', 'updatedAt']) delete fields[key]
         saved = await dataService.createPlayer(fields)
         revision = null
-        players.value.push(saved)
+        if (loaded.value) players.value.push(saved)
       } else if (!isNew && singleEdit) {
         const index = players.value.findIndex(p => p.id === playerData.id)
         if (index === -1) throw new Error('选手不存在，请刷新后重试')
@@ -211,30 +211,28 @@ export const usePlayerStore = defineStore('player', () => {
 
   const deletePlayer = id => deletePlayers([id])
 
-  const deletePlayers = ids => mutate(async () => {
-    await ensureLoaded()
+  const deletePlayers = (ids, rosterRows = null) => mutate(async () => {
+    if (!rosterRows) await ensureLoaded()
     loading.value = true
     error.value = null
     try {
       const selected = new Set(ids)
-      if (revision === null) {
-        const fingerprint = () => JSON.stringify(players.value.filter(row => selected.has(row.id)).map(persistedPlayer))
-        const expected = fingerprint()
-        if (!await readPlayers()) throw new Error(error.value || '重新加载名单失败')
-        loading.value = true
-        if (fingerprint() !== expected) throw new Error('选手已变更，请重新核对后删除')
+      let removed
+      if (rosterRows) {
+        removed = rosterRows.filter(player => selected.has(player.id))
+        if (removed.length !== ids.length || removed.some(player => !player.rowVersion)) {
+          throw new Error('选手已变更，请刷新后核对')
+        }
+        await dataService.deleteRosterPlayers(removed.map(({ id, rowVersion }) => ({ id, rowVersion })))
+        revision = null
+        loaded.value = false
+        players.value = []
+        currentPlayer.value = null
+      } else {
+        removed = await removeFromSnapshot(selected)
       }
-      const removed = []
-      const remaining = []
-      for (const player of players.value) {
-        if (selected.has(player.id)) removed.push(player)
-        else remaining.push(player)
-      }
-      if (!removed.length) return
-      await persist(remaining)
 
       invalidateMissingMaterialsCache()
-
       for (const player of removed) {
         try {
           await useAuditLogStore().addLog({
@@ -255,6 +253,24 @@ export const usePlayerStore = defineStore('player', () => {
       loading.value = false
     }
   })
+
+  const removeFromSnapshot = async selected => {
+    if (revision === null) {
+      const fingerprint = () => JSON.stringify(players.value.filter(row => selected.has(row.id)).map(persistedPlayer))
+      const expected = fingerprint()
+      if (!await readPlayers()) throw new Error(error.value || '重新加载名单失败')
+      loading.value = true
+      if (fingerprint() !== expected) throw new Error('选手已变更，请重新核对后删除')
+    }
+    const removed = []
+    const remaining = []
+    for (const player of players.value) {
+      if (selected.has(player.id)) removed.push(player)
+      else remaining.push(player)
+    }
+    if (removed.length) await persist(remaining)
+    return removed
+  }
 
   const getPlayersByOrg = (orgId) => {
     return players.value.filter(p => p.orgId === orgId)
@@ -295,10 +311,13 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   // 一次读取整份资料规则。姓名目录兼容旧档，新整理的文件按选手 ID 分开计算。
-  const refreshMissingMaterials = async (list, isCurrent = () => true) => {
-    if (!dataService.isLoaded('materialTypes')) await dataService.load(playerSections)
+  const refreshMissingMaterials = async (list, isCurrent = () => true, rules = null) => {
+    if (!rules && !dataService.isLoaded('materialTypes')) await dataService.load(playerSections)
+    // The compact view owns fresh rows and carries no stale scan flags.
+    if (rules && !Object.keys(rules.stageMaterials).length) return 0
     const required = materialRequirements(
-      dataService.getData('config')?.stageMaterials || {}, dataService.getData('materialTypes') || []
+      rules?.stageMaterials ?? dataService.getData('config')?.stageMaterials ?? {},
+      rules?.materialTypes ?? dataService.getData('materialTypes') ?? []
     )
     const byName = new Map()
     for (const player of list) {

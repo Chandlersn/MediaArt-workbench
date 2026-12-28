@@ -45,10 +45,14 @@ test('批印坊只取本批的有效证书，复核变化并支持占用时单�
       if (!sessionStorage.getItem('browserOnly')) {
         window.electronAPI = {
           printPressStatus: async () => ({ available: true }),
+          printPressHistory: async () => ({ state: 'busy' }),
           printPressHandoff: async data => {
             window.transfers.push(data)
             return window.transfers.length === 1 ? { state: 'busy' }
-              : { state: 'reused', name: '冬季展演', template: '省级模板', opened: true }
+              : { state: 'reused', name: '冬季展演', opened: true,
+                  templateCheck: { state: 'matched', name: '省级模板', bound: true },
+                  history: { state: 'history', total: 7, unknown: 1, recent: [],
+                    counts: { fullPrints: 2, partialPrints: 1, exports: 1, trials: 2, canceled: 1, failed: 0 } } }
           }
         }
       }
@@ -98,6 +102,15 @@ test('批印坊只取本批的有效证书，复核变化并支持占用时单�
     await button('交接并打开批印坊').click()
     await expect(dialog).toContainText('已复用相同名单')
     await expect(dialog).toContainText('省级模板')
+    await expect(dialog).toContainText('范围可能重叠')
+    await expect(dialog.getByLabel('全部可识别任务')).toContainText('整批提交2 次')
+    await expect(dialog).toContainText('另有 1 条')
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await button('核对批印坊进度').click()
+    await expect(dialog).toContainText('正被占用')
+    await expect(dialog).not.toContainText('范围可能重叠')
+    await page.setViewportSize({ width: 1440, height: 1000 })
     const payload = await page.evaluate(() => window.transfers[1])
     expect(payload.sessionId).toBe('winter')
     expect(payload.rows.map(row => row[0])).toEqual(['0002'])

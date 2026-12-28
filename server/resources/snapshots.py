@@ -3,6 +3,7 @@ import sqlite3
 from typing import Any, Dict
 
 from server.database.db import SnapshotConflictError
+from server.database.player_roster import player_view, delete_players
 from server.database.row_commands import create_player, edit_certificate, edit_player
 from server.resources.http import _json_body, _ok, _qp
 
@@ -47,6 +48,7 @@ def _record_ids(key, value):
 
 ROW_COMMANDS = {
     '_playerEdit': ('players', 'player', edit_player),
+    '_playerDelete': ('players', 'deleted', delete_players),
     '_playerCreate': ('players', 'player', create_player),
     '_certificateEdit': ('certificates', 'certificate', edit_certificate),
 }
@@ -62,11 +64,12 @@ class BusinessData:
 
     def _save_row(self, ctx, command, args):
         section, field, write = ROW_COMMANDS[command]
-        for action in ('view', 'edit'):
+        actions = ('view', 'edit', 'delete') if command == '_playerDelete' else ('view', 'edit')
+        for action in actions:
             if denied := self.deny(ctx, SECTION_MODULES[section], action):
                 return denied
         try:
-            if command == '_playerCreate':
+            if command in ('_playerCreate', '_playerDelete'):
                 saved = write(self.store, args)
             else:
                 if not isinstance(args, dict) or set(args) != {'before', 'changes'}:
@@ -112,6 +115,24 @@ class BusinessData:
         if sections - modules.keys():
             return _ok({'success': False, 'message': '未知的数据段'}, 400)
         role = request_context.get('user', {}).get('role', 'viewer')
+        view = _qp(request_context, 'view')
+        if view:
+            if view not in ('roster', 'playerChoices'):
+                return _ok({'success': False, 'message': '未知的选手视图'}, 400)
+            if denied := self.deny(request_context, 'players', 'view'):
+                return denied
+            choices = view == 'playerChoices'
+            expected = {'projects', 'organizations'}
+            if not choices:
+                expected |= {'players', 'config', 'materialTypes'}
+            if sections != expected:
+                return _ok({'success': False, 'message': '选手视图与数据段不匹配'}, 400)
+            visible = {key for key in ('projects', 'organizations') if self.allowed(role, key, 'view')}
+            edit = self.allowed(role, 'players', 'edit')
+            can_delete = not choices and edit and self.allowed(role, 'players', 'delete')
+            data = player_view(self.store, visible, choices, can_delete)
+            return _ok({'success': True, 'view': view, 'data': data, 'playerCreate': edit,
+                        'playerDelete': can_delete}, headers={'Cache-Control': 'no-store'})
         visible = {key for key in sections if self.allowed(role, modules[key], 'view')}
         shared = {key for key in sections - visible
                   if key == 'config' or any(self.allowed(role, business, 'view')

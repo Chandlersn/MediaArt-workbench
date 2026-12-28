@@ -156,9 +156,63 @@ def benchmark_packing(store, router, token, args):
                   f'{sorted(values)[ceil(0.95 * len(values)) - 1]:12.3f}', flush=True)
 
 
+def benchmark_preflight(store, token, args):
+    template = {'id': 'bench', 'name': '预检测试', 'docType': 'certificate', 'pageSize': 'A4_L',
+                'background': 'mock.png', 'fields': [{'column': 'playerName', 'x': 50, 'y': 50}]}
+    records = [{'certNumber': f'C{i:05d}', 'playerName': f'选手{i}', 'sessionId': 'winter'}
+               for i in range(args.rows)]
+    assert store.save_all_data({'certificates': records, 'printTemplates': [template]})
+    with local_http(token, store.db) as read:
+        for count in (1, 50):
+            body = json.dumps({'templateId': 'bench', 'sessionId': 'winter',
+                               'certNumbers': [r['certNumber'] for r in records[-count:]]}).encode()
+            samples = []
+            for i in range(args.runs + 1):
+                start = perf_counter()
+                result = json.loads(read('/api/print/validate', body))
+                elapsed = (perf_counter() - start) * 1000
+                assert result['success'] and result['itemCount'] == count and result['canGenerate']
+                if i:
+                    assert result['validationToken'] == checked
+                    samples.append(elapsed)
+                else:
+                    checked = result['validationToken']
+            print(f'{count} selected: {statistics.median(samples):.3f} ms', flush=True)
+
+
+def benchmark_roster(store, token, args):
+    players = [{'id': f'p{i}', 'name': f'选手{i}', 'stage': '初赛', 'projectId': 'show',
+                'note': '仅供详情显示', 'customFields': {'来源': '合成样例'}} for i in range(args.rows)]
+    assert store.save_all_data({'players': players, 'projects': [{'id': 'show', 'name': '演练'}]})
+    path = '/api/data/load?sections=config,materialTypes,organizations,players,projects'
+    with local_http(token, store.db) as read:
+        for mode, url in [('snapshot', path), ('roster', path + '&view=roster'),
+                          ('playerChoices', '/api/data/load?sections=organizations,projects&view=playerChoices')]:
+            samples = []
+            for i in range(args.runs + 1):
+                start = perf_counter()
+                raw = read(url)
+                result = json.loads(raw)
+                elapsed = (perf_counter() - start) * 1000
+                assert result['success'] and result.get('view', 'snapshot') == mode
+                data = result['data']
+                assert data['projects'][0]['name'] == '演练'
+                if mode == 'playerChoices':
+                    assert set(data) == {'projects', 'organizations'}
+                else:
+                    assert len(data['players']) == args.rows
+                    if mode == 'roster':
+                        assert all('note' not in p and 'customFields' not in p and p['rowVersion']
+                                   for p in data['players'])
+                if i:
+                    samples.append(elapsed)
+            print(f'{mode:16} {len(raw):10} bytes  {statistics.median(samples):9.3f} ms', flush=True)
+
+
 def benchmark(root, args):
     sys.path.insert(0, str(root))
     os.environ['WORKBENCH_HOME'] = str(root)
+    os.environ['WORKBENCH_DATA_DIR'] = str(root / 'data')
     os.environ['WORKBENCH_JWT_SECRET'] = 'synthetic-local-workbench-benchmark-only'
     from server.database.store import data_store as store
     from server.api.router import APIRouter
@@ -190,6 +244,10 @@ def benchmark(root, args):
         return result
 
     try:
+        if args.preflight:
+            return benchmark_preflight(store, token, args)
+        if args.roster:
+            return benchmark_roster(store, token, args)
         if args.packing:
             return benchmark_packing(store, router, token, args)
         if args.edits:
@@ -270,6 +328,8 @@ def benchmark(root, args):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--preflight', action='store_true', help='Read selected certificate batches over HTTP')
+    mode.add_argument('--roster', action='store_true', help='Compare list and form payloads over HTTP')
     mode.add_argument('--packing', action='store_true', help='Compare snapshot vs individual certificate packing')
     mode.add_argument('--edits', action='store_true', help='Compare snapshot vs single player edit')
     mode.add_argument('--http', action='store_true', help='Compare read requests over HTTP on 127.0.0.1')
@@ -278,10 +338,15 @@ if __name__ == '__main__':
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--scans', type=int, default=200)
     options = parser.parse_args()
-    if options.runs < 1 or options.rows < 50 or (not options.edits and not options.packing and not 1 <= options.scans <= min(options.rows, 500)):
+    uses_scans = not any((options.roster, options.preflight, options.edits, options.packing, options.http))
+    if options.runs < 1 or options.rows < 50 or (uses_scans and not 1 <= options.scans <= min(options.rows, 500)):
         parser.error('Use rows >= 50, runs >= 1, and 1 <= scans <= min(rows, 500)')
     scans = '' if options.http else f'{options.scans} scans, '
-    if options.packing:
+    if options.preflight:
+        print(f'{options.rows} certificates, median HTTP preflight over {options.runs} runs')
+    elif options.roster:
+        print(f'{options.rows} players, one project, median HTTP read + decode over {options.runs} runs')
+    elif options.packing:
         print(f'{options.rows} certificates, {options.runs} changes after one warm-up per mode')
     elif options.edits:
         print(f'{options.rows} players, {options.runs} edits after one warm-up per mode')

@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """打印体系路由（底图 + 勾选字段 → 批量生成 HTML → 打印 / 归档 / 留痕）。
 
-设计要点（与 docs/方案-打印体系.md v9 一致）：
+设计要点（操作说明见 docs/workflows.md）：
 
 - **底图承载版式**：用户在专业软件里设计好证书，导出成图片上传；工作台不排版。
-- **字段承载变化**：字段集合来自数据库表的列，用户**勾选**后拖到图上定位。
+- **字段承载变化**：字段集合来自证书记录，空库时按表结构回退，用户**勾选**后拖到图上定位。
 - **坐标存百分比**：底图换分辨率不会错位（重导底图不用重新定位）。
 - **生成用 HTML**：纯字符串替换 + 循环复制块，绕开 docx 的 run 分割坑，零新增依赖。
 - **不越权**：系统只提供能力（有哪些列、定位、生成、打印），勾哪些字段、怎么排布由用户决定。
 
 接口：
-    GET    /api/print/fields          字段目录（来自数据库表列 + 中文标签）
+    GET    /api/print/fields          字段目录（实际记录键 + 中文标签）
     POST   /api/print/background      上传底图 → 返回像素尺寸 + 建议纸张
     POST   /api/print/handoff         按批次复核批印坊名单（不生成打印件）
     POST   /api/print/validate        本次证书与模板的只读打印检查
@@ -953,12 +953,9 @@ class PrintRouter:
 
     @staticmethod
     def _load_certificates(cert_numbers: List[Any], session_id: str) -> List[Dict[str, Any]]:
-        rows = data_store.certificates.get_all()
-        index: Dict[Tuple[str, str], Dict[str, Any]] = {}
-        for r in rows:
-            index[(r.get('certNumber') or '', r.get('sessionId') or '')] = r
-
-        out: List[Dict[str, Any]] = []
+        # Keep input order (including copies), but only read each requested
+        # number once. The caller owns a single read transaction across chunks.
+        references = []
         for item in cert_numbers:
             if isinstance(item, dict):
                 num = item.get('certNumber')
@@ -968,14 +965,28 @@ class PrintRouter:
                 num, sid, explicit = item, session_id, bool(session_id)
             if not isinstance(num, str) or not num.strip() or not isinstance(sid, str):
                 raise PrintRequestError('证书引用必须包含有效的 certNumber 和字符串 sessionId')
+            references.append((num, sid, explicit))
+
+        numbers = list(dict.fromkeys(num for num, _, _ in references))
+        by_number = {}
+        for offset in range(0, len(numbers), 500):
+            chunk = numbers[offset:offset + 500]
+            placeholders = ','.join('?' for _ in chunk)
+            rows = data_store.certificates.find(
+                where=f'cert_number IN ({placeholders})', params=tuple(chunk))
+            for record in rows:
+                by_number.setdefault(record['certNumber'], {})[record.get('sessionId') or ''] = record
+
+        out = []
+        for num, sid, explicit in references:
+            sessions = by_number.get(num, {})
             if not explicit:
-                candidates = [value for (number, _), value in index.items() if number == num]
+                candidates = list(sessions.values())
             elif sid in ('', 'legacy-import'):
-                # The certificate UI labels old empty sessions as legacy-import.
-                # Accept that alias only when it identifies exactly one record.
-                candidates = [index[key] for key in ((num, ''), (num, 'legacy-import')) if key in index]
+                # A historical alias is valid only if it selects one record.
+                candidates = [sessions[key] for key in ('', 'legacy-import') if key in sessions]
             else:
-                candidates = [index[(num, sid)]] if (num, sid) in index else []
+                candidates = [sessions[sid]] if sid in sessions else []
             if len(candidates) > 1:
                 raise PrintRequestError(f'证书编号 {num} 对应多个批次，请明确选择唯一批次后重试')
             if not candidates:

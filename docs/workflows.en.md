@@ -74,6 +74,10 @@ If another window saves changes first, the app may reject your submission. Keep 
 
 If you already use Codex or WorkBuddy locally, ask your assistant to check a batch and open the review below. See [setup and prompts](external-tools.en.md).
 
+### Import an existing certificate ledger
+
+In 证书管理, click 导入台账 or drop an Excel workbook (.xlsx or .xls) onto the page. Check the preview for missing fields and duplicate numbers. When the same number appears twice in the import, the last row wins. Review missing participant or organization links before accepting blank associations. Confirm the active certificate batch before selecting a print range.
+
 ### PrintPress handoff
 
 ![Review the batch, withdrawn participants, missing work titles and eight fields before transfer](images/printpress.png)
@@ -82,8 +86,11 @@ If you already use Codex or WorkBuddy locally, ask your assistant to check a bat
 2. Review up to 10,000 certificates per transfer. Withdrawn participants are excluded. A missing name blocks the transfer. The only fields shared are certificate number, name, group, award, round, work title, instructor and submitting organization. The missing-title filter changes the preview only. The app checks the ledger again before transfer and asks you to review any changes.
 3. When the Windows desktop app detects PrintPress (批印坊), select 交接并打开批印坊 and confirm the local program path. Identical batches with the same content and row order reuse the existing list. Changed content creates a new list. If someone edited the original list in PrintPress, review it manually. Workbench enables populated columns on new lists only and suggests a compatible template when available.
 4. In PrintPress, choose the list and template, check a proof and confirm printing. The handoff leaves templates, Workbench print history and delivery status unchanged. Each app stores its own copy. Send a new list after changes.
+5. Reusing a list automatically checks its recorded jobs. For a separate check, select the same batch, filters and order, click 核对批印坊进度 and confirm the local application path. A renamed list still matches by source file and all eight columns. Manual imports, duplicate sources and content edits can prevent a match.
 
-5. Return to the same batch, filters and order. Click 核对批印坊进度 and confirm the program path. Workbench matches the source file and eight current columns, deduplicates job IDs and shows up to five recent recognized jobs. Check trial runs, partial lists, failures and cancellations separately. Past activity cannot confirm physical output. Manual imports, duplicate sources and edits may prevent a match. The lookup leaves packing, delivery and receipt status unchanged.
+**Before reprinting, check full and partial submissions.** Counts cover all recognized jobs, deduplicated by ID. Details show the latest five. Trials, exports, failures, cancellations and unrecognized records are reported separately. Jobs can overlap. Check the physical output by certificate number before deciding what to reprint. Looking up history leaves packing, delivery and receipt status unchanged.
+
+Workbench checks up to three template candidates, favoring active columns and the current binding. Review missing column names and print switches in PrintPress. Confirm a proof even if the fields match. Workbench leaves existing template bindings intact.
 
 If PrintPress has its database open, close it and retry or download the single-sheet Excel file for manual import. In a browser or when PrintPress is unavailable, use 证书管理 → 导出台账 → 批印坊名单. Keep downloaded files private.
 

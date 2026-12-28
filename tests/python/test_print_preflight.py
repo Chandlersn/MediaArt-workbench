@@ -1,6 +1,7 @@
 """Certificate preflight through real JWT/API/SQLite, plus pure rendering edges."""
 import importlib
 import re
+from unittest.mock import patch
 
 import bcrypt
 import pytest
@@ -96,10 +97,34 @@ def test_validation_token_covers_template_records_and_print_order(batch, change)
     assert 'html' not in response['body']
 
 
+def test_preflight_queries_only_selected_numbers_and_preserves_order(batch):
+    api, cert, _, payload = batch
+    records = [{**cert, 'certNumber': f'C{i:04d}', 'playerName': f'测试{i}'} for i in range(620)]
+    api.save(certificates=records)
+    routes = importlib.import_module('server.print.routes')
+    model = routes.data_store.certificates
+    numbers = [item['certNumber'] for item in records[526:20:-1]]
+    numbers.append(numbers[0])
+    with patch.object(model, 'get_all', side_effect=AssertionError('whole ledger read')), \
+            patch.object(model, 'find', wraps=model.find) as find:
+        assert api.json('/api/print/validate', 'POST', {**payload, 'certNumbers': [numbers[0]]})['itemCount'] == 1
+        assert find.call_args.kwargs['params'] == (numbers[0],)
+        find.reset_mock()
+        with routes.data_store.db.transaction():
+            loaded = routes.PrintRouter._load_certificates(numbers, '')
+        assert [r['certNumber'] for r in loaded] == numbers
+        assert [len(call.kwargs['params']) for call in find.call_args_list] == [500, 6]
+
+
 def test_unselected_certificate_changes_do_not_invalidate_selected_batch(batch):
     api, certificate, _, payload = batch
+    # A raw insert fixture omits updatedAt. Reinserting it after the clock
+    # ticks would also modify the selected row through SQLite's default.
+    api.save(certificates=[{**certificate, 'updatedAt': '2025-01-01 00:00:00'}])
+    original = api.snapshot()['certificates'][0]
     token = api.json('/api/print/validate', 'POST', payload)['validationToken']
-    api.save(certificates=[certificate, {**certificate, 'certNumber': 'UNSELECTED', 'award': ''}])
+    api.save(certificates=[original, {**certificate, 'certNumber': 'UNSELECTED', 'award': ''}])
+    assert api.snapshot()['certificates'][0] == original
     checked = api.json('/api/print/validate', 'POST', payload)
     assert checked['validationToken'] == token
     assert api.json('/api/print/generate', 'POST', {**payload, 'validationToken': token})['itemCount'] == 1

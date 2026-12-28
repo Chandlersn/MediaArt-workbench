@@ -1,0 +1,96 @@
+"""Read-only list projection and optimistic deletes for the registration list."""
+import base64
+import hashlib
+import json
+
+from server.database.db import SnapshotConflictError
+
+
+def _row_version(row):
+    # Both sides use SELECT * in schema order, including non-displayed fields.
+    digest = hashlib.sha256(repr(tuple(row)).encode('utf-8')).digest()
+    return base64.urlsafe_b64encode(digest).decode('ascii')
+
+
+def _fallback_types(row):
+    """Scans can fail. Keep only historical material types for this owner and stage."""
+    raw = row['stage_history']
+    if not raw or raw == '[]':
+        return []
+    try:
+        entries = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(entries, list):
+        return []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get('stage') != row['stage']:
+            continue
+        materials = entry.get('materials')
+        if not isinstance(materials, list):
+            return []
+        return [{'type': item.get('type') or item.get('materialType')} for item in materials
+                if isinstance(item, dict) and (not item.get('stage') or item['stage'] == row['stage'])
+                and (not item.get('playerId') or str(item['playerId']) == row['id'])
+                and isinstance(item.get('type') or item.get('materialType'), str)]
+    return []
+
+
+def _players(conn, can_delete, requirements):
+    for row in conn.execute('SELECT * FROM players ORDER BY created_at DESC'):
+        player = {'id': row['id'], 'name': row['name'], 'stage': row['stage']}
+        for key, field in (('gender', 'gender'), ('category', 'category'), ('level', 'level'),
+                           ('org_id', 'orgId'), ('project_id', 'projectId')):
+            if row[key]:
+                player[field] = row[key]
+        if can_delete:
+            player['rowVersion'] = _row_version(row)
+        if requirements.get(row['stage']) and (fallback := _fallback_types(row)):
+            player['materials'] = fallback
+        yield player
+
+
+def player_view(store, visible, choices_only, can_delete):
+    with store.db.transaction() as conn:
+        data = {table: [] for table in ('projects', 'organizations')}
+        for table in data:
+            if table in visible:
+                data[table] = [dict(row) for row in conn.execute(
+                    f'SELECT id, name FROM {table} ORDER BY created_at DESC')]
+        if not choices_only:
+            rules = store._load_config().get('stageMaterials')
+            data['stageMaterials'] = rules if isinstance(rules, dict) else {}
+            data['materialTypes'] = [
+                {'name': item['name'], 'orgId': item.get('orgId') or item.get('org_id')}
+                for item in store.material_types.get_all()]
+            data['players'] = list(_players(conn, can_delete, data['stageMaterials']))
+        return data
+
+
+def delete_players(store, selection):
+    """Recheck every selected row under the write lock. No partial deletion."""
+    if not isinstance(selection, list) or not 1 <= len(selection) <= 10000:
+        raise ValueError('每次请选中 1 至 10000 名选手')
+    expected = {}
+    for item in selection:
+        if not isinstance(item, dict) or set(item) != {'id', 'rowVersion'}:
+            raise ValueError('请提供选手编号和原始行版本')
+        key, version = item['id'], item['rowVersion']
+        if (not isinstance(key, str) or not key or key in expected or
+                not isinstance(version, str) or len(version) != 44):
+            raise ValueError('选手编号重复或版本无效，请刷新后重试')
+        expected[key] = version
+
+    with store.db.transaction(immediate=True) as conn:
+        ids = list(expected)
+        for offset in range(0, len(ids), 500):
+            chunk = ids[offset:offset + 500]
+            params = ','.join('?' for _ in chunk)
+            cursor = conn.execute(f'SELECT * FROM players WHERE id IN ({params})', chunk)
+            matched = sum(_row_version(row) == expected[row['id']] for row in cursor)
+            if matched != len(chunk):
+                raise SnapshotConflictError(['players'])
+        conn.executemany('DELETE FROM players WHERE id=?', ((key,) for key in ids))
+        store._update_version(store.get_version(), conn)
+    store._daily_backup()
+    return ids

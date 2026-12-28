@@ -26,7 +26,7 @@ Workbench asks before a new connection can access data. If you just requested th
 
 ## Prompts to copy
 
-Replace the names with your own. If your client supports MCP prompts, it can also list and retrieve the four built-in Chinese templates in 2.12. Reconnect after upgrading if a client cached an older tool list.
+Replace the names with your own. If your client supports MCP prompts, it can also list and retrieve the four built-in Chinese templates. Reconnect after upgrading if a client cached an older tool list.
 
 ### Registration and score checks
 
@@ -68,7 +68,7 @@ For the standard handoff, only `mediaart` is needed. Workbench uses the installe
 
 `registered` is the sum of five mutually exclusive participant counts. They are `ready`, `missingPeople`, `unconfigured`, `failed` and `ambiguous`. A single participant may be missing several required items, counted separately in `missingItems`.
 
-PrintPress history is checked manually on the desktop. External tools do not print or confirm physical output.
+The desktop app checks history when you confirm reuse of a list. You can also check it manually. Before reprinting, verify the actual output by certificate number. Full and partial jobs may overlap. External tools do not print or confirm physical output.
 
 | Tool | Input | Result |
 | --- | --- | --- |

@@ -70,7 +70,7 @@ test('列表按页读取、资料批量核对、运营页合并请求与跨模�
     await page.locator('.gs-input').fill('批量选手25')
     await expect(page.locator('.gs-item')).toContainText('批量选手25')
     expect(urls.filter(url => url.startsWith('/api/data/load'))).toEqual([
-      '/api/data/load?sections=config,materialTypes,organizations,players,projects',
+      '/api/data/load?sections=config,materialTypes,organizations,players,projects&view=roster',
       '/api/data/load?sections=finances,organizations,projects'
     ])
     expect(errors).toEqual([])

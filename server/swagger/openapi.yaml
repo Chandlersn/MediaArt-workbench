@@ -1,30 +1,11 @@
 openapi: 3.0.3
 info:
-  title: 媒体艺术展览工作台 API
+  title: 媒体艺术智能工作台 API
   description: |
-    媒体艺术展览工作台的后端 API 接口文档。
-
-    ## 认证说明
-    大部分接口需要 JWT Token 认证。请在请求头中添加：
-    ```
-    Authorization: Bearer <your_token>
-    ```
-
-    ## 权限说明
-    - **admin**: 管理员，拥有所有权限
-    - **editor**: 编辑者，可以创建、更新数据
-    - **viewer**: 查看者，只能查看数据
-
-    ## 错误码说明
-    - `MISSING_TOKEN`: 缺少认证信息
-    - `INVALID_TOKEN_FORMAT`: 认证格式错误
-    - `INVALID_OR_EXPIRED_TOKEN`: Token 无效或已过期
-    - `FORBIDDEN`: 权限不足
-
-  version: 1.0.0
-  contact:
-    name: API 支持
-    email: support@mediaart-workbench.com
+    工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
+    登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
+    角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
+  version: 2.13.0
 
 servers:
   - url: http://localhost:8080
@@ -48,56 +29,38 @@ paths:
   # ==================== 认证接口 ====================
   /api/auth/register:
     post:
-      tags:
-        - 认证
-      summary: 用户注册
-      description: 注册新用户账号
+      tags: [认证]
+      summary: 创建查看者账号
+      description: 需要 users:edit 权限，账号初始角色由服务端设为 viewer。
+      security:
+        - BearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required:
-                - username
-                - password
+              required: [username, password]
               properties:
                 username:
                   type: string
-                  description: 用户名
-                  example: admin
                 password:
                   type: string
-                  description: 密码（Base64 编码）
-                  example: YWRtaW4xMjM=
-                role:
+                  format: password
+                  writeOnly: true
+                real_name:
                   type: string
-                  description: 用户角色
-                  enum: [admin, editor, viewer]
-                  default: viewer
-                  example: editor
       responses:
-        '200':
-          description: 注册成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  message:
-                    type: string
-                    example: 注册成功
-                  user:
-                    $ref: '#/components/schemas/User'
+        '201':
+          description: 已创建
         '400':
-          description: 请求参数错误
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          description: 用户名或密码缺失
+        '401':
+          description: 未登录
+        '403':
+          description: 无权管理用户
+        '409':
+          description: 用户名重复
 
   /api/auth/login:
     post:
@@ -121,8 +84,8 @@ paths:
                   example: admin
                 password:
                   type: string
-                  description: 密码（Base64 编码）
-                  example: YWRtaW4xMjM=
+                  format: password
+                  writeOnly: true
       responses:
         '200':
           description: 登录成功
@@ -134,9 +97,6 @@ paths:
                   success:
                     type: boolean
                     example: true
-                  message:
-                    type: string
-                    example: 登录成功
                   user:
                     $ref: '#/components/schemas/User'
                   access_token:
@@ -156,17 +116,15 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
-  /api/auth/verify:
+  /api/auth/me:
     get:
-      tags:
-        - 认证
-      summary: 验证 Token
-      description: 验证 JWT Token 是否有效
+      tags: [认证]
+      summary: 读取当前登录用户
       security:
         - BearerAuth: []
       responses:
         '200':
-          description: Token 有效
+          description: 当前账号
           content:
             application/json:
               schema:
@@ -174,28 +132,20 @@ paths:
                 properties:
                   success:
                     type: boolean
-                    example: true
-                  message:
-                    type: string
-                    example: Token 有效
                   user:
-                    type: object
-                    properties:
-                      user_id:
-                        type: string
-                      username:
-                        type: string
-                      role:
-                        type: string
-                  expires_at:
-                    type: integer
-                    description: Token 过期时间戳
+                    $ref: '#/components/schemas/User'
         '401':
-          description: Token 无效或已过期
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          description: 凭据无效或用户不存在
+
+  /api/auth/logout:
+    post:
+      tags: [认证]
+      summary: 注销本次请求携带的访问令牌
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: 请求已处理
 
   /api/auth/refresh:
     post:
@@ -226,9 +176,6 @@ paths:
                   success:
                     type: boolean
                     example: true
-                  message:
-                    type: string
-                    example: Token 刷新成功
                   access_token:
                     type: string
                   refresh_token:
@@ -242,117 +189,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
 
-  /api/auth/permissions:
-    get:
-      tags:
-        - 认证
-      summary: 获取权限信息
-      description: 获取当前用户的权限信息
-      security:
-        - BearerAuth: []
-      responses:
-        '200':
-          description: 成功获取权限信息
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  role:
-                    type: string
-                    example: admin
-                  role_display_name:
-                    type: string
-                    example: 管理员
-                  permissions:
-                    type: array
-                    items:
-                      type: string
-                    example: ["create", "read", "update", "delete", "manage_config"]
-                  role_level:
-                    type: integer
-                    example: 3
-        '401':
-          description: 未授权
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-
-  /api/auth/migrate-password:
-    post:
-      tags:
-        - 认证
-      summary: 密码迁移
-      description: 迁移旧用户密码到 bcrypt 加密
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - userId
-                - newPassword
-              properties:
-                userId:
-                  type: string
-                  description: 用户ID
-                newPassword:
-                  type: string
-                  description: 新密码（Base64 编码）
-      responses:
-        '200':
-          description: 密码迁移成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  message:
-                    type: string
-                    example: 密码迁移成功
-
-  /api/auth/check-password:
-    post:
-      tags:
-        - 认证
-      summary: 检查密码状态
-      description: 检查用户密码是否已加密
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - userId
-              properties:
-                userId:
-                  type: string
-                  description: 用户ID
-      responses:
-        '200':
-          description: 成功获取密码状态
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  passwordHashed:
-                    type: boolean
-                    example: true
-
-  # ==================== 数据管理接口 ====================
   /api/data/event-awards:
     post:
       tags:
@@ -553,6 +389,16 @@ paths:
           schema:
             type: string
             example: projects,organizations,config
+        - name: view
+          in: query
+          description: |
+            可选只读视图，需要 players:view 权限。roster 搭配 sections=config,materialTypes,organizations,players,projects，
+            仅返回展示字段、资料规则、按权限可见的项目及机构名称。可删除时每行含 rowVersion。
+            playerChoices 搭配 sections=organizations,projects，只返回项目和机构的 id 与 name。
+            两种视图均不提供整段版本，不能作为快照提交。
+          schema:
+            type: string
+            enum: [roster, playerChoices]
       responses:
         '400':
           description: 包含未知数据段
@@ -572,6 +418,12 @@ paths:
                   exists:
                     type: boolean
                     description: 数据文件是否存在
+                  view:
+                    type: string
+                    enum: [roster, playerChoices]
+                  playerDelete:
+                    type: boolean
+                    description: 仅在 roster 视图且具备选手查看、编辑和删除权限时为真
                   playerCreate:
                     type: boolean
                     description: 支持通过 _playerCreate 新增单条选手
@@ -581,6 +433,78 @@ paths:
                   playerEdit:
                     type: boolean
                     description: 读取选手段时返回，指示支持单条编辑
+
+  /api/data/project-tasks:
+    get:
+      tags: [数据管理]
+      summary: 读取项目待办和可选项目
+      description: 未指定项目时优先选择进行中的项目。指定项目已失效时返回 unavailable，不自动切换。
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: projectId
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 项目列表、当前项目和权限范围内的报表数据
+        '403':
+          description: 无权查看项目
+
+  /api/data/material-check:
+    get:
+      tags: [数据管理]
+      summary: 按项目和可选赛段汇总资料核对结果
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: projectId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: stage
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 报名、齐全、缺件、未配置、扫描失败、同名歧义及分赛段数量
+        '403':
+          description: 无权查看项目、选手或机构
+
+  /api/print/handoff:
+    post:
+      tags: [数据管理]
+      summary: 从证书台账生成批印坊交接预览
+      description: 需要 projects:view 权限。按指定批次和证书号顺序重新读取，排除退赛记录，不导入或打印。
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, certNumbers]
+              properties:
+                sessionId:
+                  type: string
+                certNumbers:
+                  type: array
+                  uniqueItems: true
+                  minItems: 1
+                  maxItems: 10000
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: rows 是八列名单，withdrawn 是排除的退赛证书号
+        '400':
+          description: 批次或证书号无效
+        '409':
+          description: 原始名单已改变或存在歧义
 
   /api/data/project-risks:
     get:
@@ -626,8 +550,9 @@ paths:
       summary: 保存数据
       description: |
         整段保存需同时提交每个数据段加载时的 _revisions，删除记录还需删除权限。
-        每次只能提交一个单条命令，与整段保存互斥。根据 load 的能力标记选择写入方式。
+        每次只能提交一个操作命令，与整段保存互斥。根据 load 的能力标记选择写入方式。
         _playerCreate 与 _playerEdit 需要选手查看和编辑权限。_certificateEdit 需要项目查看和编辑权限。
+        _playerDelete 需要选手查看、编辑及删除权限，在一个事务中逐行比对原始版本，任一冲突均返回 409 并保留整组。
         单条写入不会返回整段版本，不能复用旧版本或静默重试。
         服务器在事务内比对原始行，修改指定字段并返回最新行。后续整段保存前须重新加载名单。
       security:
@@ -640,6 +565,21 @@ paths:
               type: object
               description: 选择整段或单行保存，二者互斥
               properties:
+                _playerDelete:
+                  type: array
+                  minItems: 1
+                  maxItems: 10000
+                  description: 选中的行。编号不得重复，成功返回同序的 deleted 编号数组。
+                  items:
+                    type: object
+                    required: [id, rowVersion]
+                    additionalProperties: false
+                    properties:
+                      id:
+                        type: string
+                      rowVersion:
+                        type: string
+                        description: 原样使用 roster 返回的行版本
                 _playerCreate:
                   type: object
                   required: [name]
@@ -703,6 +643,11 @@ paths:
                   success:
                     type: boolean
                     example: true
+                  deleted:
+                    type: array
+                    items:
+                      type: string
+                    description: _playerDelete 成功时返回已删除的选手编号
                   player:
                     type: object
                     description: 单条创建或编辑后的完整选手记录
@@ -748,16 +693,9 @@ paths:
       tags:
         - 数据管理
       summary: 创建备份
-      description: 创建数据备份（需要 editor 或更高权限）
+      description: 仅管理员可创建当前工作台的业务备份。
       security:
         - BearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              description: 要备份的数据
       responses:
         '200':
           description: 备份创建成功
@@ -949,7 +887,7 @@ paths:
       tags:
         - 文件管理
       summary: 上传文件
-      description: 上传资源文件到 resources 目录（需要 editor 或更高权限）
+      description: 上传资源文件到 resources 目录（需要 resources:edit 权限）
       security:
         - BearerAuth: []
       requestBody:
@@ -990,7 +928,7 @@ paths:
       tags:
         - 文件管理
       summary: 删除文件
-      description: 删除指定文件（需要 admin 权限）
+      description: 删除指定文件（需要 resources:delete 权限）
       security:
         - BearerAuth: []
       parameters:
@@ -1027,7 +965,7 @@ paths:
       tags:
         - 文件管理
       summary: 创建文件夹
-      description: 创建新文件夹（需要 editor 或更高权限）
+      description: 创建新文件夹（需要 resources:edit 权限）
       security:
         - BearerAuth: []
       requestBody:
@@ -1062,11 +1000,10 @@ paths:
                     example: "D:\\MediaArt_Archives\\02_选手档案\\张三\\证件照"
 
   /api/rename-folder:
-    post:
-      tags:
-        - 文件管理
-      summary: 重命名文件夹
-      description: 重命名文件夹（需要 editor 或更高权限）
+    put:
+      tags: [文件管理]
+      summary: 重命名归档目录
+      description: 需要 resources:edit 权限。newPath 是新目录名，不能包含路径分隔符。
       security:
         - BearerAuth: []
       requestBody:
@@ -1075,43 +1012,18 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - old_path
-                - new_name
+              required: [oldPath, newPath]
               properties:
-                old_path:
+                oldPath:
                   type: string
-                  description: 原文件夹路径
-                  example: "02_选手档案/张三"
-                new_name:
+                newPath:
                   type: string
-                  description: 新文件夹名称
-                  example: "李四"
       responses:
         '200':
-          description: 文件夹重命名成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  message:
-                    type: string
-                    example: "Renamed to: 李四"
-                  old_path:
-                    type: string
-                    example: "02_选手档案/张三"
-                  new_path:
-                    type: string
-                    example: "02_选手档案/李四"
-                  new_name:
-                    type: string
-                    example: "李四"
+          description: 目录已重命名
+        '400':
+          description: 名称无效
 
-  # ==================== 归档管理接口 ====================
   /api/list-archives:
     get:
       tags:
@@ -1154,40 +1066,9 @@ paths:
                       example: 1709727600
 
   /api/open-archive:
-    get:
-      tags:
-        - 归档管理
-      summary: 打开归档文件
-      description: 打开归档目录中的文件
-      parameters:
-        - name: path
-          in: query
-          description: 文件路径
-          required: true
-          schema:
-            type: string
-            example: "02_选手档案/张三/证件照/身份证.jpg"
-      responses:
-        '200':
-          description: 文件打开成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  message:
-                    type: string
-                    example: "Opened: 02_选手档案/张三/证件照/身份证.jpg"
-
-  /api/copy-to-archive:
     post:
-      tags:
-        - 归档管理
-      summary: 复制到归档
-      description: 将文件复制到归档目录（需要 editor 或更高权限）
+      tags: [文件管理]
+      summary: 使用本机默认程序打开归档文件
       security:
         - BearerAuth: []
       requestBody:
@@ -1196,45 +1077,22 @@ paths:
           application/json:
             schema:
               type: object
-              required:
-                - source
-                - destination
+              required: [path]
               properties:
-                source:
+                path:
                   type: string
-                  description: 源文件路径
-                  example: "images/sample.jpg"
-                destination:
-                  type: string
-                  description: 目标路径
-                  example: "02_选手档案/张三/证件照/sample.jpg"
       responses:
         '200':
-          description: 文件复制成功
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success:
-                    type: boolean
-                    example: true
-                  message:
-                    type: string
-                    example: "File copied to archive"
-                  source:
-                    type: string
-                    example: "images/sample.jpg"
-                  destination:
-                    type: string
-                    example: "02_选手档案/张三/证件照/sample.jpg"
+          description: 已请求打开文件
+        '404':
+          description: 文件不存在
 
   /api/delete-folder:
     delete:
       tags:
         - 归档管理
       summary: 删除文件夹
-      description: 删除归档目录中的文件夹（需要 admin 权限）
+      description: 删除归档目录中的文件夹（需要 resources:delete 权限）
       security:
         - BearerAuth: []
       parameters:
@@ -1620,9 +1478,12 @@ components:
           type: string
           enum: [admin, editor, viewer]
           example: "admin"
-        createdAt:
+        realName:
           type: string
-          example: "2026-03-06 17:20:00"
+          nullable: true
+        real_name:
+          type: string
+          nullable: true
 
     Project:
       type: object

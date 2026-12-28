@@ -4,7 +4,7 @@ import nodeAssert from 'node:assert/strict'
 function createService(get, post) {
   const source = fs.readFileSync(new URL('../../src/services/dataService.js', import.meta.url), 'utf8')
     .replace(/^import .*$/gm, '').replace(/export /g, '')
-  return new Function('get', 'post', `${source}; return {load, getData, getRevision, setData, save, isLoaded, clearData, supportsPlayerEdit, savePlayerEdit}`)(get, post)
+  return new Function('get', 'post', `${source}; return {load, getData, getRevision, setData, save, isLoaded, clearData, supportsPlayerEdit, savePlayerEdit, loadPlayerView, deleteRosterPlayers}`)(get, post)
 }
 
 const snapshot = () => ({ projects: [{ id: 'p1', name: 'Original' }],
@@ -12,6 +12,38 @@ const snapshot = () => ({ projects: [{ id: 'p1', name: 'Original' }],
   _revisions: { projects: 'p-v1', organizations: 'o-v1', users: 'u-v1' } })
 
 describe('数据保存与冲突保护', () => {
+  it('只读视图与可写快照隔离，旧版回退，删除回执不完整时拒绝确认', async () => {
+    const view = { success: true, view: 'roster', playerDelete: true,
+      data: { players: [{ id: 'p', rowVersion: 'r' }], projects: [], organizations: [], materialTypes: [], stageMaterials: {} } }
+    let response = { data: snapshot() }
+    const service = createService(async () => response, async (_, payload) => {
+      nodeAssert.deepEqual(payload, { _playerDelete: [{ id: 'p', rowVersion: 'r' }] })
+      return { success: true, deleted: ['wrong-id'] }
+    })
+    await service.load()
+    nodeAssert.equal(await service.loadPlayerView(), null)
+    response = view
+    const roster = await service.loadPlayerView()
+    nodeAssert.equal(roster.canDelete, true)
+    nodeAssert.deepEqual(service.getData(), snapshot())
+    await nodeAssert.rejects(service.deleteRosterPlayers(roster.players), /无法确认/)
+    response = { success: true, view: 'playerChoices', data: {} }
+    await nodeAssert.rejects(service.loadPlayerView(true), /加载失败/)
+  })
+
+  it('账号改变后拒收在途的名单和表单选项', async () => {
+    for (const choices of [true, false]) {
+      let done
+      const service = createService(() => new Promise(resolve => { done = resolve }))
+      const pending = service.loadPlayerView(choices)
+      await Promise.resolve()
+      service.clearData()
+      done({ data: snapshot() })
+      await nodeAssert.rejects(pending, /登录状态已改变/)
+      nodeAssert.equal(service.isLoaded(), false)
+    }
+  })
+
   it('尚未加载不能通过 setData 伪造已加载状态', async () => {
     let calls = 0
     const service = createService(async () => { throw new Error('offline') }, async () => { calls++ })

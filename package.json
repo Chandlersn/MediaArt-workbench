@@ -1,6 +1,6 @@
 {
   "name": "media-art-workbench",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "description": "媒体艺术智能工作台 - 项目全生命周期管理工具",
   "type": "module",
   "scripts": {
@@ -25,7 +25,7 @@
     "format:check": "prettier --check \"src/**/*.{js,vue,css}\"",
     "test": "node tests/run.js",
     "test:e2e": "npm run build && playwright test",
-    "test:watch": "node tests/run.js --watch"
+    "test:watch": "node --watch tests/run.js"
   },
   "author": "MediaArt Team",
   "license": "MIT",
@@ -65,6 +65,7 @@
       "electron/main.cjs",
       "electron/preload.js",
       "electron/printpress.cjs",
+      "electron/printpress-review.cjs",
       "electron/external.cjs",
       "!node_modules/**/*"
     ],
@@ -81,7 +82,6 @@
         "filter": [
           "**/*.py",
           "database/schema.sql",
-          "swagger/index.html",
           "swagger/openapi.yaml"
         ]
       },
