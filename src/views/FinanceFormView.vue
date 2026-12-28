@@ -1,21 +1,19 @@
 <template>
-  <div class="finance-form-page">
-    <div class="page-header">
-      <h2>{{ isEdit ? '编辑财务记录' : '添加财务记录' }}</h2>
-    </div>
+  <div class="finance-form-page desk-page">
+    <PageHeader :title="isEdit ? '编辑财务记录' : '添加财务记录'" />
 
     <form class="form-container" @submit.prevent="handleSave">
       <div class="form-row">
         <div class="form-group">
           <label class="form-label">类型 <span class="required">*</span></label>
-          <CustomSelect v-model="formData.type" style="width:100%">
+          <CustomSelect aria-label="类型" v-model="formData.type" style="width:100%">
             <option value="收入">收入</option>
             <option value="支出">支出</option>
           </CustomSelect>
         </div>
         <div class="form-group">
           <label class="form-label">分类 <span class="required">*</span></label>
-          <CustomSelect v-model="formData.category" style="width:100%">
+          <CustomSelect aria-label="类别" v-model="formData.category" style="width:100%">
             <option value="">请选择分类</option>
             <option value="培训费">培训费</option>
             <option value="场地费">场地费</option>
@@ -61,7 +59,7 @@
       <div class="form-row">
         <div class="form-group">
           <label class="form-label">关联机构</label>
-          <CustomSelect v-model="formData.orgId" style="width:100%">
+          <CustomSelect aria-label="所属机构" v-model="formData.orgId" style="width:100%">
             <option value="">请选择机构</option>
             <option v-for="org in organizations" :key="org.id" :value="org.id">
               {{ org.name }}
@@ -70,7 +68,7 @@
         </div>
         <div class="form-group">
           <label class="form-label">关联项目</label>
-          <CustomSelect v-model="formData.projectId" style="width:100%">
+          <CustomSelect aria-label="所属项目" v-model="formData.projectId" style="width:100%">
             <option value="">请选择项目</option>
             <option v-for="project in projects" :key="project.id" :value="project.id">
               {{ project.name }}
@@ -108,6 +106,7 @@
 </template>
 
 <script setup>
+import PageHeader from '../components/PageHeader.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useFinanceStore } from '../stores/finance'
@@ -201,20 +200,6 @@ const handleSave = async () => {
 </script>
 
 <style scoped>
-.finance-form-page {
-  padding: 0;
-}
-
-.page-header {
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .form-container {
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
@@ -242,23 +227,7 @@ const handleSave = async () => {
 }
 
 .required {
-  color: #ef4444;
-}
-
-.form-input {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  transition: all 0.2s;
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-light);
+  color: var(--danger);
 }
 
 .form-hint {
@@ -272,45 +241,6 @@ const handleSave = async () => {
   gap: 12px;
   justify-content: flex-end;
   margin-top: 24px;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 20px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  transition: all 0.2s;
-}
-
-.btn-primary {
-  background: var(--primary-color);
-  color: white;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-}
-
-.btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-light);
 }
 
 @media (max-width: 768px) {

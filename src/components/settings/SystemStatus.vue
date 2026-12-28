@@ -3,28 +3,28 @@
     <h3>系统状态</h3>
     <div class="system-status-grid" v-if="systemStatus">
       <div class="status-card">
-        <div class="status-icon uptime-icon">⏱</div>
+        <div class="status-icon uptime-icon"><WorkspaceIcon name="clock" :size="21" /></div>
         <div class="status-detail">
           <div class="status-value">{{ systemStatus.uptime }}</div>
           <div class="status-label">服务运行时间</div>
         </div>
       </div>
       <div class="status-card">
-        <div class="status-icon data-icon">📊</div>
+        <div class="status-icon data-icon"><WorkspaceIcon name="chart" :size="21" /></div>
         <div class="status-detail">
           <div class="status-value">{{ formatDataSize(systemStatus.data_size) }}</div>
           <div class="status-label">数据文件大小</div>
         </div>
       </div>
       <div class="status-card">
-        <div class="status-icon platform-icon">💻</div>
+        <div class="status-icon platform-icon"><WorkspaceIcon name="monitor" :size="21" /></div>
         <div class="status-detail">
           <div class="status-value">{{ systemStatus.system?.platform || '-' }}</div>
           <div class="status-label">运行平台</div>
         </div>
       </div>
       <div class="status-card">
-        <div class="status-icon python-icon">🐍</div>
+        <div class="status-icon python-icon"><WorkspaceIcon name="code" :size="21" /></div>
         <div class="status-detail">
           <div class="status-value">Python {{ systemStatus.system?.python_version || '-' }}</div>
           <div class="status-label">运行环境</div>
@@ -33,12 +33,13 @@
     </div>
     <div v-else class="status-loading">加载中...</div>
     <div class="settings-actions" style="margin-top: 12px;">
-      <button class="btn-secondary" @click="loadSystemStatus">刷新状态</button>
+      <button class="btn-secondary" @click="loadSystemStatus"><WorkspaceIcon name="refresh" :size="16" />刷新状态</button>
     </div>
   </div>
 </template>
 
 <script setup>
+import WorkspaceIcon from '../WorkspaceIcon.vue'
 import { ref } from 'vue'
 import { get } from '../../services/http.js'
 import { onSettingsOpen } from './onSettingsOpen.js'
@@ -72,7 +73,7 @@ onSettingsOpen(loadSystemStatus)
 <style scoped>
 .system-status-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(4,minmax(0,1fr));
   gap: 12px;
 }
 
@@ -87,6 +88,8 @@ onSettingsOpen(loadSystemStatus)
 }
 
 .status-icon {
+  display:grid; place-items:center; width:40px; height:40px; border-radius:12px;
+  background:var(--accent-light); color:var(--accent);
   font-size: 24px;
   flex-shrink: 0;
 }
@@ -109,4 +112,9 @@ onSettingsOpen(loadSystemStatus)
   color: var(--text-secondary);
   margin-top: 2px;
 }
+.data-icon { background:var(--teal-light); color:var(--teal); }
+.platform-icon { background:var(--violet-light); color:var(--violet); }
+.python-icon { background:var(--warning-light); color:var(--warning); }
+@media(max-width:1100px) { .system-status-grid { grid-template-columns: repeat(2,minmax(0,1fr)); } }
+@media(max-width:520px) { .system-status-grid { grid-template-columns: minmax(0,1fr); } }
 </style>

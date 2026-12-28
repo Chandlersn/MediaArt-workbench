@@ -1,4 +1,5 @@
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed, onMounted, onActivated } from 'vue'
 import { useAuditLogStore, useUserStore } from '../stores'
 import { useToast } from '../composables/useToast'
@@ -136,7 +137,7 @@ onActivated(() => {
 </script>
 
 <template>
-  <div class="audit-logs-view">
+  <div class="audit-logs-view desk-page">
     <PageHeader
       title="审计日志"
       description="查看系统操作记录和用户活动"
@@ -147,13 +148,13 @@ onActivated(() => {
           class="btn-clear"
           :disabled="logs.length === 0"
           @click="showClearModal = true"
-        >清除日志</button>
+        ><WorkspaceIcon name="trash" :size="16" />清除日志</button>
       </template>
     </PageHeader>
 
     <div class="filter-bar">
       <div class="filter-group">
-        <CustomSelect v-model="filterType">
+        <CustomSelect aria-label="筛选类型" v-model="filterType">
           <option v-for="t in actionTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
         </CustomSelect>
       </div>
@@ -197,7 +198,7 @@ onActivated(() => {
           <tr v-if="paginatedLogs.length === 0">
             <td colspan="6" class="empty-cell">
               <div class="empty-state">
-                <span class="empty-icon">📋</span>
+                <span class="empty-icon"><WorkspaceIcon name="clock" :size="26" /></span>
                 <span>暂无日志记录</span>
               </div>
             </td>
@@ -256,25 +257,6 @@ onActivated(() => {
 </template>
 
 <style scoped>
-.audit-logs-view {
-  padding: 24px;
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-.filter-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 16px;
-  padding: 16px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  flex-wrap: wrap;
-}
-
 .filter-group {
   display: flex;
   gap: 12px;
@@ -288,18 +270,6 @@ onActivated(() => {
   color: var(--text-primary);
   font-size: 14px;
   min-width: 140px;
-}
-
-.search-input {
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 14px;
-  flex: 1;
-  min-width: 160px;
-  width: auto;
 }
 
 .logs-stats {
@@ -394,7 +364,7 @@ onActivated(() => {
 
 .action-update {
   background: rgba(59, 130, 246, 0.1);
-  color: #3b82f6;
+  color: var(--accent);
 }
 
 .action-delete {
@@ -486,7 +456,7 @@ onActivated(() => {
   cursor: pointer;
   transition: all 0.2s;
 }
-.btn-clear:hover:not(:disabled) { background: var(--danger-color); color: #fff; }
+.btn-clear:hover:not(:disabled) { background: var(--danger-color); color: var(--text-inverse); }
 .btn-clear:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .btn-modal-secondary {
@@ -503,7 +473,7 @@ onActivated(() => {
   border: none;
   border-radius: 6px;
   background: var(--danger-color);
-  color: #fff;
+  color: var(--text-inverse);
   font-size: 14px;
   cursor: pointer;
 }

@@ -20,7 +20,7 @@
 
       <div class="cleanup-config">
         <label>自动清理周期：</label>
-        <CustomSelect v-model="cleanupPeriod" style="width: auto;" @change="saveCleanupConfig">
+        <CustomSelect aria-label="清理周期" v-model="cleanupPeriod" style="width: auto;" @change="saveCleanupConfig">
           <option value="never">不自动清理</option>
           <option value="30">1个月</option>
           <option value="90">3个月</option>
@@ -30,7 +30,7 @@
 
       <div class="cleanup-config" style="margin-top: 12px;">
         <label>清理范围：</label>
-        <CustomSelect v-model="cleanupDays" style="width: auto;">
+        <CustomSelect aria-label="保留天数" v-model="cleanupDays" style="width: auto;">
           <option :value="7">7天前的文件</option>
           <option :value="14">14天前的文件</option>
           <option :value="30">30天前的文件</option>

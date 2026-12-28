@@ -1,12 +1,12 @@
 <template>
-  <div class="delivery">
-    <header class="dl-line">
-      <h2>证书交付</h2>
-      <RouterLink :to="{ path: '/certificates', query: { sessionId: batch?.count ? batch.id : undefined, projectId: projectId || undefined } }">返回证书管理</RouterLink>
-      <span class="dl-spacer"></span>
-      <button class="btn-secondary" :disabled="locked" @click="refresh"><WorkspaceIcon name="refresh" :size="16" />刷新</button>
-      <button class="btn-secondary" :disabled="!batch || locked || !!error" @click="download"><WorkspaceIcon name="download" :size="16" />{{ projectId ? '导出本项目清单' : '导出本批清单' }}</button>
-    </header>
+  <div class="delivery desk-page">
+    <PageHeader title="证书交付">
+      <template #actions>
+        <RouterLink class="btn-secondary" :to="{ path: '/certificates', query: { sessionId: batch?.count ? batch.id : undefined, projectId: projectId || undefined } }"><WorkspaceIcon name="back" :size="16" />返回证书管理</RouterLink>
+        <button class="btn-secondary" :disabled="locked" @click="refresh"><WorkspaceIcon name="refresh" :size="16" />刷新</button>
+        <button class="btn-secondary" :disabled="!batch || locked || !!error" @click="download"><WorkspaceIcon name="download" :size="16" />{{ projectId ? '导出本项目清单' : '导出本批清单' }}</button>
+      </template>
+    </PageHeader>
     <p v-if="projectId" class="dl-line dl-scope">
       <strong>仅当前项目 · {{ report?.projectName || projectId }}</strong>
       <span v-if="report?.mixedOrders" class="dl-warning">{{ report.mixedOrders }} 单跨项目或涉及已移除证书，请到完整批次核对和签收。</span>
@@ -61,6 +61,7 @@
 </template>
 
 <script setup>
+import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'

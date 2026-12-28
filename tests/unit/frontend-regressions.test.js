@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
-import { ref, shallowRef, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch, reactive } from 'vue'
+import { blankField, fieldError, fieldScopes } from '../../src/utils/extraFields.js'
 import { createPinia, defineStore, setActivePinia } from 'pinia'
 
 // Execute the production script bodies with real Vue/Pinia and isolated I/O.
@@ -18,6 +19,9 @@ function fixture(initial = {}) {
     knowledge: { guide: [{ id: 'k1', title: 'Original knowledge', type: 'guide' }] },
     certificates: [{ certNumber: 'C1', sessionId: 's1' }],
     certSettings: {},
+    projectFieldDefaults: { fields: [] },
+    organizationFieldDefaults: { fields: [] },
+    playerFieldDefaults: { fields: [] },
     ...initial
   }
   const revisions = Object.fromEntries(Object.keys(state).map(key => [key, 1]))
@@ -276,7 +280,7 @@ function loadForm(file, stores, params = {}) {
   const messages = []
   const toast = { success() {}, warning() {}, error: message => messages.push(message) }
   const env = {
-    ref, computed, watch,
+    ref, computed, watch, useExtraFields: stores.useExtraFields,
     onMounted: fn => { mounted = fn },
     useRouter: () => ({ push() {} }),
     useRoute: () => ({ params, query: {} }),
@@ -295,7 +299,11 @@ function loadForm(file, stores, params = {}) {
 }
 
 function formStores(service) {
-  return Object.fromEntries(storeCases.slice(0, 4).map(([file, name]) => [file, loadStore(file, name, service)]))
+  const stores = Object.fromEntries(storeCases.slice(0, 4).map(([file, name]) => [file, loadStore(file, name, service)]))
+  const factory = new Function('reactive', 'dataService', 'blankField', 'fieldError', 'fieldScopes',
+    stripImports(read('src/composables/useExtraFields.js')) + '\nreturn useExtraFields')
+  stores.useExtraFields = factory(reactive, service, blankField, fieldError, fieldScopes)
+  return stores
 }
 
 describe('Production form regressions', () => {

@@ -1,11 +1,10 @@
 <template>
-  <div class="player-detail-page">
-    <div class="page-header">
-      <h2>{{ player?.name || '选手详情' }}</h2>
-      <button class="btn-secondary" @click="$router.push('/players')">
-        返回列表
-      </button>
-    </div>
+  <div class="player-detail-page desk-page">
+    <PageHeader :title="player?.name || '选手详情'">
+      <template #actions>
+        <button class="btn-secondary" @click="$router.push('/players')"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+      </template>
+    </PageHeader>
 
     <div v-if="detailLoading && !player" class="empty-state">加载中…</div>
     <div v-else-if="!player" class="empty-state">
@@ -62,6 +61,7 @@
         </div>
       </div>
 
+      <ExtraFieldsDetail :fields="player.extraFields" />
       <div class="detail-section">
         <h3>
           参赛资料
@@ -74,7 +74,7 @@
         <!-- 缺失资料提示 -->
         <div v-if="missingMaterials && missingMaterials.length > 0" class="missing-materials-alert">
           <div class="alert-header">
-            <span class="alert-icon">⚠️</span>
+            <span class="alert-icon"><WorkspaceIcon name="warning" :size="26" /></span>
             <span class="alert-title">待完善资料</span>
           </div>
           <div class="missing-materials-list">
@@ -86,12 +86,12 @@
         <div class="material-upload-section">
           <div class="upload-header">
             <span>资料上传</span>
-            <CustomSelect
+            <CustomSelect aria-label="资料类型"
               v-model="materialType"
               placeholder="选择资料类型"
               :options="materialTypes.map(mt => ({ value: mt.name, label: mt.name }))"
             />
-            <CustomSelect
+            <CustomSelect aria-label="上传阶段"
               v-model="uploadStage"
               placeholder="选择阶段"
               :options="stageOptions.map(s => ({ value: s, label: s }))"
@@ -213,7 +213,7 @@
         <div class="modal-body">
           <div class="form-group">
             <label>阶段名称 <span class="required">*</span></label>
-            <CustomSelect v-model="advanceForm.stage" style="width:100%">
+            <CustomSelect aria-label="阶段" v-model="advanceForm.stage" style="width:100%">
               <option value="">请选择阶段</option>
               <option value="初赛">初赛</option>
               <option value="市赛">市赛</option>
@@ -225,7 +225,7 @@
           </div>
           <div class="form-group">
             <label>比赛结果</label>
-            <CustomSelect v-model="advanceForm.result" style="width:100%">
+            <CustomSelect aria-label="结果" v-model="advanceForm.result" style="width:100%">
               <option value="">请选择结果</option>
               <option value="晋级">晋级</option>
               <option value="获奖">获奖</option>
@@ -249,6 +249,9 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
+import ExtraFieldsDetail from '../components/ExtraFieldsDetail.vue'
 import { computed, onMounted, ref, reactive, onActivated, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores'
@@ -585,53 +588,15 @@ const deleteMaterial = async (material) => {
   flex: 1 1 170px;
   min-width: 120px;
   padding: 6px 10px;
-  border: 1px solid var(--line, #d8cfc0);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--paper, #fbf8f1);
-  color: var(--ink, #2b2b2b);
+  background: var(--surface);
+  color: var(--text-primary);
   font-size: 13px;
 }
 .title-input:focus {
   outline: none;
-  border-color: var(--cinnabar, #b03a2e);
-}
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.detail-content {
-  max-width: 900px;
-  width: 100%;
-  margin: 0;
-  background: var(--bg-primary);
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.detail-section { margin-bottom: 32px; }
-
-.detail-section:last-child { margin-bottom: 0; }
-
-.detail-section h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 16px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-light);
+  border-color: var(--accent);
 }
 
 .section-header-with-action {
@@ -647,12 +612,6 @@ const deleteMaterial = async (material) => {
   border-bottom: none;
 }
 
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
-}
-
 .detail-item { display: flex; flex-direction: column; gap: 4px; }
 
 .full-width { grid-column: 1 / -1; }
@@ -664,10 +623,6 @@ const deleteMaterial = async (material) => {
 }
 
 .detail-value { font-size: 14px; color: var(--text-primary); }
-
-.player-detail-page {
-  padding: 24px;
-}
 
 .clickable {
   color: var(--accent);
@@ -819,8 +774,8 @@ const deleteMaterial = async (material) => {
   border-radius: 12px;
   font-size: 12px;
   font-weight: 500;
-  background: #e6f7ff;
-  color: #1890ff;
+  background: var(--accent-light);
+  color: var(--accent);
 }
 
 .material-status-badge {
@@ -833,18 +788,18 @@ const deleteMaterial = async (material) => {
 }
 
 .material-status-badge.warning {
-  background: #fffbe6;
-  color: #faad14;
+  background: var(--warning-light);
+  color: var(--warning);
 }
 
 .material-status-badge.success {
-  background: #f6ffed;
-  color: #52c41a;
+  background: var(--success-light);
+  color: var(--success);
 }
 
 .missing-materials-alert {
-  background: #fffbe6;
-  border: 1px solid #ffe58f;
+  background: var(--warning-light);
+  border: 1px solid var(--warning-light);
   border-radius: 8px;
   padding: 12px 16px;
   margin-bottom: 16px;
@@ -863,7 +818,7 @@ const deleteMaterial = async (material) => {
 
 .alert-title {
   font-weight: 500;
-  color: #faad14;
+  color: var(--warning);
 }
 
 .missing-materials-list {
@@ -874,11 +829,11 @@ const deleteMaterial = async (material) => {
 
 .missing-material-tag {
   background: #fff;
-  border: 1px solid #ffe58f;
+  border: 1px solid var(--warning-light);
   padding: 4px 12px;
   border-radius: 4px;
   font-size: 13px;
-  color: #666;
+  color: var(--text-secondary);
 }
 
 .custom-fields-display {
@@ -979,8 +934,6 @@ const deleteMaterial = async (material) => {
   border-top: 1px dashed var(--border-light);
 }
 
-.detail-actions { display: flex; gap: 12px; flex-wrap: wrap; }
-
 .empty-state {
   padding: 20px;
   text-align: center;
@@ -1049,24 +1002,7 @@ const deleteMaterial = async (material) => {
 }
 
 .required {
-  color: #ef4444;
-}
-
-.form-input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border-light);
-  border-radius: 8px;
-  font-size: 14px;
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  box-sizing: border-box;
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-light);
+  color: var(--danger);
 }
 
 .form-actions {
@@ -1075,66 +1011,5 @@ const deleteMaterial = async (material) => {
   justify-content: flex-end;
   margin-top: 20px;
 }
-
-.btn-primary {
-  padding: 10px 20px;
-  background: var(--accent);
-  color: white;
-  border: none;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-secondary {
-  padding: 10px 20px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-light);
-  border-radius: 8px;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-light);
-}
-
-.btn-danger {
-  padding: 10px 20px;
-  background: #ef4444;
-  color: white;
-  border: none;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-
-.btn-danger:hover {
-  background: #dc2626;
-}
-
-.btn-sm {
-  padding: 6px 12px;
-  font-size: 13px;
-}
-
-[data-theme="dark"] .stage-badge { background: rgba(96, 165, 250, 0.15); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.3); }
-[data-theme="dark"] .material-status-badge.warning { background: rgba(251, 191, 36, 0.15); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.3); }
-[data-theme="dark"] .material-status-badge.success { background: rgba(52, 211, 153, 0.15); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.3); }
-[data-theme="dark"] .missing-materials-alert { background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.3); }
-[data-theme="dark"] .alert-title { color: var(--warning); }
-[data-theme="dark"] .missing-material-tag { background: var(--bg-tertiary); border-color: rgba(251, 191, 36, 0.3); color: var(--text-secondary); }
 [data-theme="dark"] .required { color: var(--danger); }
-[data-theme="dark"] .btn-danger { background: var(--danger); }
-[data-theme="dark"] .btn-danger:hover { background: #b91c1c; }
-
 </style>

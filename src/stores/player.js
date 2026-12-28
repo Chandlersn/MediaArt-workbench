@@ -118,9 +118,9 @@ export const usePlayerStore = defineStore('player', () => {
     if (!loaded.value) throw new Error(error.value || '数据加载失败，无法保存，请重试')
   }
 
-  const persist = async candidate => {
+  const persist = async (candidate, defaults) => {
     dataService.setData('players', candidate, revision)
-    const result = await dataService.save()
+    const result = await dataService.save(defaults)
     revision = result._revisions?.players ?? revision
     // 整段保存返回版本号，重新加载后才有包含数据库默认字段的原始行。
     singleEdit = false
@@ -139,7 +139,7 @@ export const usePlayerStore = defineStore('player', () => {
     currentPlayer.value = player
   }
 
-  const savePlayer = playerData => mutate(async () => {
+  const savePlayer = (playerData, defaults) => mutate(async () => {
     const isNew = !playerData.id
     if (!isNew || !dataService.supportsPlayerCreate?.()) await ensureLoaded()
     loading.value = true
@@ -149,7 +149,7 @@ export const usePlayerStore = defineStore('player', () => {
       if (isNew && dataService.supportsPlayerCreate?.()) {
         const fields = persistedPlayer(playerData)
         for (const key of ['id', 'createdAt', 'updatedAt']) delete fields[key]
-        saved = await dataService.createPlayer(fields)
+        saved = await dataService.createPlayer(fields, defaults)
         revision = null
         if (loaded.value) players.value.push(saved)
       } else if (!isNew && singleEdit) {
@@ -158,7 +158,7 @@ export const usePlayerStore = defineStore('player', () => {
         const before = persistedPlayer(players.value[index])
         const changes = persistedPlayer(playerData)
         for (const key of ['id', 'createdAt', 'updatedAt']) delete changes[key]
-        saved = await dataService.savePlayerEdit(before, changes)
+        saved = await dataService.savePlayerEdit(before, changes, defaults)
         revision = null
         players.value[index] = saved
         if (currentPlayer.value?.id === saved.id) currentPlayer.value = saved
@@ -177,7 +177,7 @@ export const usePlayerStore = defineStore('player', () => {
           if (index === -1) throw new Error('选手不存在，请刷新后重试')
           candidate[index] = { ...players.value[index], ...record }
         }
-        await persist(candidate)
+        await persist(candidate, defaults)
         saved = getPlayerById(record.id)
       }
 

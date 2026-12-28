@@ -1,3 +1,4 @@
+import { shallowRef } from 'vue'
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { isAuthenticated } from '../services/auth'
 
@@ -243,17 +244,51 @@ export const setLoginCallback = (callback) => {
   globalShowLogin = callback
 }
 
-router.beforeEach((to, from, next) => {
-  document.title = `${to.meta.title || '媒体艺术智能工作台'}`
+// Keep the current page usable until a lazy route has loaded. A late failure
+// from an abandoned navigation must not replace a newer page's feedback.
+export const navigationNotice = shallowRef(null)
+let pendingRoute
+let loadingTimer
 
+function clearPending() {
+  clearTimeout(loadingTimer)
+  pendingRoute = null
+  navigationNotice.value = null
+}
+
+router.beforeEach(to => {
+  clearPending()
   if (to.meta.requiresAuth && !isAuthenticated()) {
-    if (globalShowLogin) {
-      globalShowLogin()
-    }
-    next('/')
-  } else {
-    next()
+    globalShowLogin?.()
+    return '/'
   }
+  pendingRoute = to
+  loadingTimer = setTimeout(() => {
+    navigationNotice.value = { title: to.meta.title || '页面' }
+  }, 180)
 })
+
+router.afterEach((to, from, failure) => {
+  if (pendingRoute === to) clearPending()
+  if (!failure) document.title = to.meta.title || '媒体艺术智能工作台'
+})
+
+router.onError((error, to) => {
+  console.error('页面加载失败', error)
+  if (pendingRoute !== to) return
+  clearPending()
+  navigationNotice.value = { title: to.meta.title || '页面', target: to.fullPath }
+})
+
+export function reloadDestination() {
+  const target = navigationNotice.value?.target
+  if (!target) return
+  // A failed import can stay failed in the current document's module map.
+  // Reload only after an explicit click so unsaved work remains accessible.
+  const url = new URL(window.location.href)
+  url.searchParams.set('retry', String(Date.now()))
+  url.hash = target
+  window.location.replace(url.href)
+}
 
 export default router

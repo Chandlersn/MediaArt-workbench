@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
 .consent p { margin: 14px 0; line-height: 1.7; font-size: 14px; color: var(--text-secondary); }
 .consent div { display: flex; justify-content: flex-end; gap: 12px; }
 button { border: 1px solid var(--border); background: var(--bg-primary); color: var(--text-primary); font-size: 14px; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
-.allow { color: white; background: var(--cinnabar, #b0392b); }
+.allow { color: var(--text-inverse); background: var(--accent); }
 .sharing { position: fixed; z-index: 500; bottom: 12px; right: 20px; border-radius: 18px; box-shadow: 0 2px 18px #14233824; font-size: 12px; }
 .sharing:hover { border-color: currentColor; }
 </style>

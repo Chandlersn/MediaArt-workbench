@@ -1,7 +1,9 @@
+import { extraHeader, extraPrefix, fieldKey } from '../../utils/extraFields.js'
+
 // 字段中文名映射（未收录的字段回退显示原始键名，保证新字段不会被静默漏掉）
 const PROJECT_FIELD_LABELS = {
   name: '项目名称', type: '项目类型', status: '项目状态', manager: '负责人',
-  startDate: '开始日期', endDate: '结束日期', description: '描述', orgIds: '关联机构',
+  startDate: '开始日期', endDate: '结束日期', budget: '预算', description: '描述', orgIds: '关联机构',
   id: 'ID'
 }
 const ORG_FIELD_LABELS = {
@@ -11,7 +13,7 @@ const ORG_FIELD_LABELS = {
 const PLAYER_FIELD_LABELS = {
   name: '姓名', gender: '性别', category: '艺术类别', level: '专业等级',
   phone: '联系电话', idCard: '身份证号', orgId: '所属机构', projectId: '所属项目',
-  stage: '赛段', stageHistory: '赛段历史', note: '备注', customFields: '自定义字段',
+  stage: '赛段', stageHistory: '赛段历史', note: '备注', customFields: '报名信息（作品与指导老师等）',
   id: 'ID'
 }
 
@@ -28,18 +30,25 @@ export const configurable = sections.filter(section => section.labels)
 // Use a union so fields present only in later records remain selectable.
 export function buildFields(records, labels) {
   const keys = new Set()
+  const extra = new Map()
   for (const record of records || []) {
     if (record && typeof record === 'object') {
       for (const key of Object.keys(record)) keys.add(key)
+      for (const field of record.extraFields || []) {
+        const key = fieldKey(field.name)
+        if (!extra.has(key)) extra.set(key, extraHeader(field))
+      }
     }
   }
   keys.delete('createdAt')
   keys.delete('updatedAt')
+  keys.delete('extraFields')
   const fields = []
   for (const [key, label] of Object.entries(labels)) {
     if (keys.delete(key)) fields.push({ key, label })
   }
   for (const key of [...keys].sort()) fields.push({ key, label: key })
+  for (const label of extra.values()) fields.push({ key: label, label })
   return fields
 }
 
@@ -68,7 +77,16 @@ export async function exportCSV(dataService, selected, fields = {}) {
     if (selected.finances && (key === 'projects' || key === 'organizations')) names[key] = nameMap(rows)
     const columns = Array.from(fields[key])
     output.push('=== ' + title + '数据 ===', line(columns.map(k => Object.hasOwn(labels, k) ? labels[k] : k)))
-    for (const row of rows) output.push(line(columns.map(k => Object.hasOwn(row, k) ? row[k] : '')))
+    const custom = columns.map(k => k.startsWith(extraPrefix) ? fieldKey(k.slice(extraPrefix.length)) : null)
+    for (const row of rows) {
+      const values = new Map((row.extraFields || []).map(field => [fieldKey(field.name), field.value]))
+      output.push(line(columns.map((k, index) => {
+        if (!custom[index]) return Object.hasOwn(row, k) ? row[k] : ''
+        const value = values.get(custom[index]) ?? ''
+        // Spreadsheets must not evaluate user-supplied text as formulas.
+        return /^\s*[=+@-]/.test(value) && !/^[+-]?\d+(\.\d+)?$/.test(value) ? "'" + value : value
+      })))
+    }
     output.push('')
   }
 

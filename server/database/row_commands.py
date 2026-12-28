@@ -3,23 +3,26 @@ from datetime import datetime, timezone
 import json
 
 from server.database.db import SnapshotConflictError
+from server.database.extra_fields import load_defaults, save_defaults, validate_fields
 from server.search import index
 from server.utils.validators import validate_person_fields
 
 
 def _player_changes(changes):
     allowed = {'name', 'gender', 'category', 'level', 'orgId', 'projectId', 'phone',
-               'note', 'stage', 'stageHistory', 'idCard', 'customFields'}
+               'note', 'stage', 'stageHistory', 'idCard', 'customFields', 'extraFields'}
     if not isinstance(changes, dict) or not changes or changes.keys() - allowed:
         raise ValueError('选手修改字段无效')
     changes = dict(changes)
     json.dumps(changes, allow_nan=False)
     for key, value in changes.items():
-        expected = {'stageHistory': list, 'customFields': dict}.get(key, str)
+        expected = {'stageHistory': list, 'customFields': dict, 'extraFields': list}.get(key, str)
         if value is not None and not isinstance(value, expected):
             raise ValueError(f'选手字段类型不正确：{key}')
         if key == 'stageHistory' and any(not isinstance(r, dict) for r in (value or [])):
             raise ValueError('晋级记录格式不正确')
+        if key == 'extraFields' and value is not None:
+            validate_fields('players', value)
         if key in ('projectId', 'orgId') and value == '':
             changes[key] = None
     if 'name' in changes and not (changes['name'] or '').strip():
@@ -29,11 +32,25 @@ def _player_changes(changes):
     return changes
 
 
-def create_player(store, fields):
+def _save_player_defaults(store, conn, defaults):
+    # Keep the fast row command atomic with an optional change to the blank form.
+    if defaults is None:
+        return
+    key = 'playerFieldDefaults'
+    if not isinstance(defaults, dict) or set(defaults) != {'revision', 'value'}:
+        raise ValueError('选手常用字段配置无效')
+    current = store._snapshot_revisions({key: load_defaults(store.db, key)})
+    if defaults['revision'] != current[key]:
+        raise SnapshotConflictError([key])
+    save_defaults(conn, key, defaults['value'])
+
+
+def create_player(store, fields, *, defaults=None):
     fields = _player_changes(fields)
     if 'name' not in fields:
         raise ValueError('姓名不能为空')
     with store.db.transaction(immediate=True) as conn:
+        _save_player_defaults(store, conn, defaults)
         incremental = index.player_index_ready(conn)
         player_id = store.players.create(fields)
         if incremental:
@@ -44,7 +61,7 @@ def create_player(store, fields):
     return saved
 
 
-def edit_player(store, before, changes):
+def edit_player(store, before, changes, *, defaults=None):
     if not isinstance(before, dict) or not isinstance(before.get('id'), str) or not before['id']:
         raise ValueError('缺少原始选手记录')
     changes = _player_changes(changes)
@@ -53,6 +70,7 @@ def edit_player(store, before, changes):
         current = store.players.get_by_id(player_id)
         if not current or current != before:
             raise SnapshotConflictError(['players'])
+        _save_player_defaults(store, conn, defaults)
         incremental = index.player_index_ready(conn)
         store.players.update(player_id, changes)
         if incremental:

@@ -1,11 +1,10 @@
 <template>
-  <div class="organization-detail-page">
-    <div class="page-header">
-      <h2>{{ org?.name || '机构详情' }}</h2>
-      <button class="btn-secondary" @click="$router.push('/organizations')">
-        返回列表
-      </button>
-    </div>
+  <div class="organization-detail-page desk-page">
+    <PageHeader :title="org?.name || '机构详情'">
+      <template #actions>
+        <button class="btn-secondary" @click="$router.push('/organizations')"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+      </template>
+    </PageHeader>
 
     <div v-if="loadingDetail" class="empty-state">加载中...</div>
     <div v-else-if="!orgStore.loaded" class="empty-state" role="alert">机构数据加载失败，请刷新重试</div>
@@ -54,12 +53,13 @@
         </div>
       </div>
 
+      <ExtraFieldsDetail :fields="org.extraFields" />
       <div class="detail-section">
         <h3>机构资料</h3>
         <div class="material-upload-section">
           <div class="upload-header">
             <span>资料上传</span>
-            <CustomSelect
+            <CustomSelect aria-label="资料类型"
               v-model="materialType"
               placeholder="选择资料类型"
               :options="materialOptions"
@@ -202,6 +202,9 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
+import ExtraFieldsDetail from '../components/ExtraFieldsDetail.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useOrganizationStore, usePlayerStore, useProjectStore } from '../stores'
@@ -395,57 +398,15 @@ const sedimentKnowledge = () => {
   flex: 1 1 170px;
   min-width: 120px;
   padding: 6px 10px;
-  border: 1px solid var(--line, #d8cfc0);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--paper, #fbf8f1);
-  color: var(--ink, #2b2b2b);
+  background: var(--surface);
+  color: var(--text-primary);
   font-size: 13px;
 }
 .title-input:focus {
   outline: none;
-  border-color: var(--cinnabar, #b03a2e);
-}
-.organization-detail-page {
-  padding: 24px;
-}
-
-.detail-content {
-  max-width: 900px;
-  width: 100%;
-  margin: 0;
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-primary, #333);
-}
-
-.detail-section { margin-bottom: 32px; }
-
-.detail-section:last-child { margin-bottom: 0; }
-
-.detail-section h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 16px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-light);
+  border-color: var(--accent);
 }
 
 .section-header-with-action {
@@ -459,12 +420,6 @@ const sedimentKnowledge = () => {
   margin: 0;
   padding-bottom: 0;
   border-bottom: none;
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
 }
 
 .detail-item { display: flex; flex-direction: column; gap: 4px; }
@@ -508,8 +463,6 @@ const sedimentKnowledge = () => {
 }
 
 .linked-item-meta { font-size: 12px; color: var(--text-secondary, #999); }
-
-.detail-actions { display: flex; gap: 12px; }
 
 .empty-state {
   padding: 40px 20px;
@@ -599,19 +552,14 @@ const sedimentKnowledge = () => {
   white-space: nowrap;
 }
 
-.status-筹备中 { background: #e6f7ff; color: #1890ff; }
-.status-进行中 { background: #e6fffb; color: #13c2c2; }
-.status-已结束 { background: #f5f5f5; color: #999; }
-.status-已归档 { background: #f6ffed; color: #52c41a; }
-
-[data-theme="dark"] .status-筹备中 { background: rgba(96, 165, 250, 0.15); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.3); }
-[data-theme="dark"] .status-进行中 { background: rgba(45, 212, 191, 0.15); color: #2dd4bf; border: 1px solid rgba(45, 212, 191, 0.3); }
-[data-theme="dark"] .status-已结束 { background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); }
-[data-theme="dark"] .status-已归档 { background: rgba(52, 211, 153, 0.15); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.3); }
+.status-筹备中 { background: var(--accent-light); color: var(--accent); }
+.status-进行中 { background: var(--teal-light); color: var(--teal); }
+.status-已结束 { background: var(--bg-secondary); color: var(--text-tertiary); }
+.status-已归档 { background: var(--success-light); color: var(--success); }
 
 .btn-preview {
   background: var(--accent, #3b82f6);
-  color: white;
+  color: var(--text-inverse);
 }
 
 .btn-preview:hover {
@@ -621,6 +569,6 @@ const sedimentKnowledge = () => {
 .cert-metrics { display: flex; flex-wrap: wrap; gap: 16px; }
 .cert-metric { display: flex; flex-direction: column; align-items: center; min-width: 88px; padding: 12px 16px; background: var(--bg-secondary); border: 1px solid transparent; border-radius: 8px; font: inherit; color: inherit; cursor: pointer; transition: all 0.15s; }
 .cert-metric:hover { border-color: var(--accent); background: var(--bg-hover); }
-.cert-metric .num { font-size: 22px; font-weight: 700; color: var(--cinnabar, #b0392b); }
+.cert-metric .num { font-size: 22px; font-weight: 700; color: var(--accent); }
 .cert-metric .lbl { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
 </style>

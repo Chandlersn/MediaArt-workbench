@@ -1,15 +1,15 @@
 <template>
   <Teleport to="body">
-    <div class="toast-container" v-if="toasts.length > 0">
+    <div class="toast-container" role="status" v-if="toasts.length > 0">
       <TransitionGroup name="toast">
         <div
           v-for="toast in toasts"
           :key="toast.id"
           :class="['toast', `toast-${toast.type}`]"
         >
-          <span class="toast-icon">{{ getIcon(toast.type) }}</span>
+          <WorkspaceIcon class="toast-icon" :name="icons[toast.type] || 'help'" :size="19" />
           <span class="toast-message">{{ toast.message }}</span>
-          <button class="toast-close" @click="removeToast(toast.id)">&times;</button>
+          <button class="toast-close" aria-label="关闭消息" @click="removeToast(toast.id)">&times;</button>
         </div>
       </TransitionGroup>
     </div>
@@ -17,19 +17,12 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import { useToast } from '../composables/useToast'
 
 const { toasts, removeToast } = useToast()
 
-const getIcon = (type) => {
-  const icons = {
-    success: '✅',
-    error: '❌',
-    warning: '⚠️',
-    info: 'ℹ️'
-  }
-  return icons[type] || icons.info
-}
+const icons = { success: 'done', warning: 'warning', error: 'warning', info: 'help' }
 </script>
 
 <style scoped>
@@ -41,7 +34,7 @@ const getIcon = (type) => {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-width: 400px;
+  max-width: min(400px, calc(100vw - 40px));
 }
 
 .toast {
@@ -57,18 +50,22 @@ const getIcon = (type) => {
 }
 
 .toast-success {
+  color:var(--success);
   border-left-color: var(--success, #22c55e);
 }
 
 .toast-error {
+  color:var(--danger);
   border-left-color: var(--danger, #ef4444);
 }
 
 .toast-warning {
+  color:var(--warning);
   border-left-color: var(--warning, #f59e0b);
 }
 
 .toast-info {
+  color:var(--accent);
   border-left-color: var(--accent, #3b82f6);
 }
 
@@ -78,6 +75,7 @@ const getIcon = (type) => {
 }
 
 .toast-message {
+  overflow-wrap:anywhere;
   flex: 1;
   font-size: 14px;
   color: var(--text-primary);

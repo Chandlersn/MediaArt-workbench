@@ -1,8 +1,8 @@
 <template>
   <Teleport to="body">
     <TransitionGroup name="message">
-      <div v-for="msg in messages" :key="msg.id" :class="['message-box', `message-${msg.type}`]">
-        <span class="message-icon">{{ getIcon(msg.type) }}</span>
+      <div role="status" v-for="msg in messages" :key="msg.id" :class="['message-box', `message-${msg.type}`]">
+        <WorkspaceIcon class="message-icon" :name="icons[msg.type] || 'help'" :size="19" />
         <span class="message-text">{{ msg.message }}</span>
       </div>
     </TransitionGroup>
@@ -10,23 +10,18 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import { useMessage } from '../composables/useMessage'
 
 const { messages } = useMessage()
 
-const getIcon = (type) => {
-  const icons = {
-    success: '✅',
-    error: '❌',
-    warning: '⚠️',
-    info: 'ℹ️'
-  }
-  return icons[type] || icons.info
-}
+const icons = { success: 'done', warning: 'warning', error: 'warning', info: 'help' }
 </script>
 
 <style scoped>
 .message-box {
+  max-width:calc(100vw - 32px);
+  overflow-wrap:anywhere;
   position: fixed;
   top: 50%;
   left: 50%;
@@ -43,18 +38,22 @@ const getIcon = (type) => {
 }
 
 .message-success {
+  color:var(--success);
   border-color: var(--success, #22c55e);
 }
 
 .message-error {
+  color:var(--danger);
   border-color: var(--danger, #ef4444);
 }
 
 .message-warning {
+  color:var(--warning);
   border-color: var(--warning, #f59e0b);
 }
 
 .message-info {
+  color:var(--accent);
   border-color: var(--accent, #3b82f6);
 }
 

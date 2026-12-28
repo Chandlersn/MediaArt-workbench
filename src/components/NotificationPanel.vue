@@ -312,7 +312,7 @@ defineExpose({
 
 .filter-btn.active {
   background: var(--primary-color);
-  color: white;
+  color: var(--text-inverse);
   border-color: var(--primary-color);
 }
 
@@ -363,19 +363,19 @@ defineExpose({
 }
 
 .notification-info {
-  background: #eff6ff;
+  background: var(--accent-light);
 }
 
 .notification-warning {
-  background: #fffbeb;
+  background: var(--warning-light);
 }
 
 .notification-success {
-  background: #f0fdf4;
+  background: var(--success-light);
 }
 
 .notification-error {
-  background: #fef2f2;
+  background: var(--danger-light);
 }
 
 .notification-content {

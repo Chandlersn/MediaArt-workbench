@@ -6,7 +6,6 @@ import sys
 import tempfile
 import secrets
 import threading
-from http.server import ThreadingHTTPServer
 
 
 def main():
@@ -85,7 +84,7 @@ def main():
                     return
                 super().do_POST()
 
-        class FixtureServer(ThreadingHTTPServer):
+        class FixtureServer(application.ThreadingWorkbenchServer):
             # Production workers are daemon threads. Acceptance cleanup must
             # wait for in-flight requests before deleting their database files.
             daemon_threads = False

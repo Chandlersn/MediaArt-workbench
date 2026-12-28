@@ -120,12 +120,18 @@ export function setData(key, value, revision = getRevision(key)) {
   _pending.set(key, entry)
 }
 
-export async function save() {
+export async function save(fieldDefaults) {
   if (!_data) throw new Error('数据尚未成功加载，已中止保存')
   // 在调用时冻结这次修改，避免排队过程中被其他页面的修改或加载替换。
   const batch = new Map(_pending)
   for (const [key, entry] of batch) {
     if (_pending.get(key) === entry) _pending.delete(key)
+  }
+  // Keep the optional form definition in this exact save, never in a future pending batch.
+  if (fieldDefaults) {
+    const { key, value, revision } = fieldDefaults
+    if (!revision || !_data._revisions[key]) throw new Error('常用字段尚未加载，请刷新后再试')
+    batch.set(key, { value: clone(value), revision })
   }
   if (!batch.size) return { success: true, _revisions: { ..._data._revisions } }
   _loading = null
@@ -173,19 +179,29 @@ function writeRow(section, command, args, verify) {
     // 单条回执不能为另一窗口的其他行背书，下次批量操作必须重新核对整段版本。
     delete _data[section]
     delete _data._revisions[section]
+    if (section === 'players' && input._fieldDefaults) {
+      delete _data.playerFieldDefaults
+      delete _data._revisions.playerFieldDefaults
+    }
     const saved = verify(result, input)
     if (!saved) throw new Error('无法确认保存结果，请刷新后核对')
     return saved
   })
 }
 
-export function savePlayerEdit(before, changes) {
-  return writeRow('players', '_playerEdit', { before, changes }, ({ player }, input) =>
+function playerCommand(args, defaults) {
+  if (!defaults) return args
+  const { value, revision } = defaults
+  return { ...args, _fieldDefaults: { value, revision } }
+}
+
+export function savePlayerEdit(before, changes, defaults) {
+  return writeRow('players', '_playerEdit', playerCommand({ before, changes }, defaults), ({ player }, input) =>
     player?.id === input.before.id && player)
 }
 
-export function createPlayer(fields) {
-  return writeRow('players', '_playerCreate', fields, ({ player }) => player?.id && player)
+export function createPlayer(fields, defaults) {
+  return writeRow('players', '_playerCreate', playerCommand(fields, defaults), ({ player }) => player?.id && player)
 }
 
 export function deleteRosterPlayers(selection) {

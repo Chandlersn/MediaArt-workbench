@@ -3,18 +3,23 @@
     <div
       class="custom-select-trigger"
       :class="{ 'is-active': isOpen, 'is-disabled': disabled }"
+      ref="trigger"
+      role="combobox"
+      :aria-label="ariaLabel || placeholder"
+      :aria-expanded="isOpen"
+      :aria-disabled="disabled"
+      :aria-controls="isOpen ? listId : undefined"
+      :aria-activedescendant="isOpen && activeIndex >= 0 ? optionId(activeIndex) : undefined"
+      :tabindex="disabled ? -1 : 0"
       @click="toggle"
+      @keydown="handleKey"
+      @blur="isOpen = false"
     >
       <span class="custom-select-value" :class="{ 'is-placeholder': !modelValue }">
         {{ displayValue || placeholder }}
       </span>
       <span class="custom-select-arrow">
-        <svg v-if="!isOpen" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="6 9 12 15 18 9"></polyline>
-        </svg>
-        <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="18 9 12 3 6 9"></polyline>
-        </svg>
+        <WorkspaceIcon name="expand" :size="15" />
       </span>
     </div>
     <Teleport to="body">
@@ -23,17 +28,25 @@
           v-if="isOpen"
           class="custom-select-dropdown"
           :style="dropdownStyle"
+          :id="listId"
+          role="listbox"
+          :aria-label="ariaLabel || placeholder"
+          :aria-multiselectable="multiple || undefined"
+          @mousedown.prevent
           ref="dropdownRef"
         >
           <template v-for="row in renderRows" :key="row.key">
             <div v-if="row.header" class="custom-select-group">{{ row.header }}</div>
             <div
               v-else
+              :id="optionId(row.index)"
               class="custom-select-option"
-              :class="{ 'is-selected': isOptionSelected(row.value) }"
+              role="option"
+              :aria-selected="isOptionSelected(row.value)"
+              :class="{ 'is-selected': isOptionSelected(row.value), 'is-current': row.index === activeIndex }"
               @click.stop="selectOption(row)"
             >
-              <span class="option-check" v-if="isOptionSelected(row.value)">✓</span>
+              <WorkspaceIcon v-if="isOptionSelected(row.value)" name="done" :size="15" />
               <span class="option-label">{{ row.label }}</span>
             </div>
           </template>
@@ -47,10 +60,12 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick, useSlots } from 'vue'
+import WorkspaceIcon from './WorkspaceIcon.vue'
+import { ref, computed, watch, nextTick, useId, useSlots } from 'vue'
 
 const props = defineProps({
   modelValue: { type: [String, Number, Array], default: '' },
+  ariaLabel: String,
   placeholder: { type: String, default: '请选择' },
   options: { type: Array, default: () => [] },
   disabled: { type: Boolean, default: false },
@@ -124,17 +139,21 @@ const effectiveOptions = computed(() =>
 const renderRows = computed(() => {
   const rows = []
   let lastGroup = null
-  for (const o of effectiveOptions.value) {
+  for (const [index, o] of effectiveOptions.value.entries()) {
     const g = o.group || ''
     if (g !== lastGroup) {
       if (g) rows.push({ header: g, key: 'h:' + g })
       lastGroup = g
     }
-    rows.push({ ...o, key: 'o:' + o.value })
+    rows.push({ ...o, index, key: 'o:' + o.value })
   }
   return rows
 })
 
+const listId = 'select-' + useId()
+const optionId = index => listId + '-' + index
+const trigger = ref(null)
+const activeIndex = ref(-1)
 const isOpen = ref(false)
 const selectRef = ref(null)
 const dropdownRef = ref(null)
@@ -158,39 +177,75 @@ const displayValue = computed(() => {
   return selected ? selected.label : ''
 })
 
-const updateDropdownPosition = () => {
-  if (!selectRef.value) return
+function positionMenu(event) {
+  if (!selectRef.value || (event?.target instanceof window.Node && dropdownRef.value?.contains(event.target))) return
   const rect = selectRef.value.getBoundingClientRect()
-  const viewportHeight = window.innerHeight
-  const spaceBelow = viewportHeight - rect.bottom
-  const spaceAbove = rect.top
-  const estimatedHeight = Math.min(effectiveOptions.value.length * 36 + 8, 240)
-
-  let top
-  if (spaceBelow >= estimatedHeight + 4 || spaceBelow >= spaceAbove) {
-    top = rect.bottom + 4
-  } else {
-    top = rect.top - estimatedHeight - 4
-  }
-
+  const below = window.innerHeight - rect.bottom - 12
+  const above = rect.top - 12
+  const up = below < Math.min(260, renderRows.value.length * 38 + 10) && above > below
+  const width = Math.min(window.innerWidth - 16, Math.max(rect.width, 164))
+  const left = Math.min(Math.max(rect.left, 8), window.innerWidth - width - 8)
   dropdownStyle.value = {
-    position: 'fixed',
-    top: `${top}px`,
-    left: `${rect.left}px`,
-    minWidth: `${rect.width}px`
+    [up ? 'bottom' : 'top']: (up ? window.innerHeight - rect.top + 4 : rect.bottom + 4) + 'px',
+    left: left + 'px',
+    maxHeight: Math.min(260, Math.max(0, up ? above : below)) + 'px',
+    minWidth: width + 'px',
+    maxWidth: (window.innerWidth - left - 8) + 'px'
   }
 }
 
-const toggle = async () => {
+function moveTo(index) {
+  activeIndex.value = Math.min(Math.max(index, 0), effectiveOptions.value.length - 1)
+  nextTick(() => {
+    const el = document.getElementById(optionId(activeIndex.value))
+    const list = dropdownRef.value
+    if (!list || !el) return
+    if (el.offsetTop < list.scrollTop) list.scrollTop = el.offsetTop
+    else if (el.offsetTop + el.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = el.offsetTop + el.offsetHeight - list.clientHeight
+    }
+  })
+}
+
+function toggle() {
   if (props.disabled) return
+  trigger.value?.focus({ preventScroll: true })
   isOpen.value = !isOpen.value
   if (isOpen.value) {
-    await nextTick()
-    updateDropdownPosition()
+    positionMenu()
+    moveTo(effectiveOptions.value.findIndex(option => isOptionSelected(option.value)))
+  }
+}
+
+function handleKey(event) {
+  if (props.disabled || event.isComposing) return
+  const key = event.key
+  if (key === 'Tab') {
+    isOpen.value = false
+    return
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Enter', ' ', 'Escape', 'Home', 'End'].includes(key)) return
+  if (!isOpen.value && key === 'Escape') return
+  event.preventDefault()
+  event.stopPropagation()
+  if (key === 'Escape') {
+    isOpen.value = false
+  } else if (key === 'Home' || key === 'End') {
+    if (!isOpen.value) toggle()
+    moveTo(key === 'Home' ? 0 : effectiveOptions.value.length - 1)
+  } else if (!isOpen.value) {
+    toggle()
+  } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+    moveTo(activeIndex.value + (key === 'ArrowDown' ? 1 : -1))
+  } else {
+    const option = effectiveOptions.value[activeIndex.value]
+    if (option) selectOption(option)
   }
 }
 
 const selectOption = (option) => {
+  if (props.disabled) return
+  if (option.index != null) activeIndex.value = option.index
   if (props.multiple) {
     const next = [...selectedValues.value]
     const idx = next.indexOf(option.value)
@@ -206,244 +261,52 @@ const selectOption = (option) => {
   isOpen.value = false
 }
 
-const handleClickOutside = (e) => {
-  if (isOpen.value) {
-    const clickedSelect = selectRef.value && selectRef.value.contains(e.target)
-    const clickedDropdown = dropdownRef.value && dropdownRef.value.contains(e.target)
-    if (!clickedSelect && !clickedDropdown) {
-      isOpen.value = false
-    }
+watch(() => props.disabled, disabled => { if (disabled) isOpen.value = false })
+watch(isOpen, (open, _, onCleanup) => {
+  if (!open) return
+  function outside(event) {
+    if (!selectRef.value?.contains(event.target) && !dropdownRef.value?.contains(event.target)) isOpen.value = false
   }
-}
-
-const handleScroll = () => {
-  if (isOpen.value) {
-    updateDropdownPosition()
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('click', handleClickOutside, true)
-  window.addEventListener('scroll', handleScroll, true)
-  window.addEventListener('resize', handleScroll)
-})
-onUnmounted(() => {
-  document.removeEventListener('click', handleClickOutside, true)
-  window.removeEventListener('scroll', handleScroll, true)
-  window.removeEventListener('resize', handleScroll)
+  document.addEventListener('pointerdown', outside, true)
+  window.addEventListener('scroll', positionMenu, true)
+  window.addEventListener('resize', positionMenu)
+  onCleanup(() => {
+    document.removeEventListener('pointerdown', outside, true)
+    window.removeEventListener('scroll', positionMenu, true)
+    window.removeEventListener('resize', positionMenu)
+  })
 })
 </script>
 
 <style scoped>
-.custom-select {
-  position: relative;
-  display: inline-block;
-  min-width: 120px;
-}
-
+.custom-select { position: relative; display: inline-block; min-width: min(120px, 100%); max-width: 100%; }
 .custom-select-trigger {
-  display: flex;
-  align-items: center;
-  padding: 8px 36px 8px 14px;
-  border: 1px solid var(--border, #e2e8f0);
-  border-radius: 10px;
-  background: var(--surface, #fff);
-  color: var(--text-primary, #0f172a);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  user-select: none;
-  height: 36px;
-  box-sizing: border-box;
-  position: relative;
-  font-family: inherit;
+  display:flex; align-items:center; position:relative; user-select:none; cursor:pointer;
+  padding-right:33px; height:var(--control-height);
 }
-
-.custom-select-trigger:hover {
-  border-color: var(--accent, #3b82f6);
-  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.08);
-}
-
-.custom-select-trigger.is-active {
-  border-color: var(--accent, #3b82f6);
-  box-shadow: 0 0 0 3px var(--accent-light, rgba(59, 130, 246, 0.15));
-}
-
-.custom-select-trigger.is-disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.custom-select-value {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 1.2;
-}
-
-.custom-select-value.is-placeholder {
-  color: var(--text-tertiary, #94a3b8);
-}
-
+.custom-select-trigger:hover:not(.is-disabled) { border-color:var(--accent); }
+.custom-select-trigger.is-disabled { opacity:.54; cursor:not-allowed; }
+.custom-select-value { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.custom-select-value.is-placeholder { color:var(--text-secondary); }
 .custom-select-arrow {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-tertiary, #94a3b8);
-  pointer-events: none;
-  transition: color 0.2s;
+  position:absolute; right:11px; display:grid; color:var(--text-secondary);
+  transition:transform var(--transition-fast), color var(--transition-fast);
 }
-
-.custom-select-trigger:hover .custom-select-arrow,
-.custom-select-trigger.is-active .custom-select-arrow {
-  color: var(--accent, #3b82f6);
-}
-
-.custom-select-arrow svg {
-  width: 14px;
-  height: 14px;
-  display: block;
-}
-
+.is-active .custom-select-arrow { transform:rotate(180deg); color:var(--accent); }
 .custom-select-dropdown {
-  background: var(--surface, #fff);
-  border: 1px solid var(--border, #e2e8f0);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 8px rgba(0, 0, 0, 0.06);
-  z-index: 9999;
-  max-height: 240px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 4px;
+  position:fixed; z-index:9999; overflow:auto; overscroll-behavior:contain; padding:4px;
+  scrollbar-width:thin; background:var(--surface); color:var(--text-primary); border:1px solid var(--border);
+  border-radius:12px; box-shadow:var(--shadow-lg);
 }
-
-.custom-select-dropdown::-webkit-scrollbar {
-  width: 6px;
-}
-
-.custom-select-dropdown::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.custom-select-dropdown::-webkit-scrollbar-thumb {
-  background: var(--border, #e2e8f0);
-  border-radius: 3px;
-}
-
-.custom-select-dropdown::-webkit-scrollbar-thumb:hover {
-  background: var(--text-tertiary, #94a3b8);
-}
-
 .custom-select-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 13px;
-  color: var(--text-primary, #0f172a);
-  transition: all 0.15s ease;
-  white-space: nowrap;
+  display:flex; align-items:center; gap:8px; min-height:36px; padding:7px 11px;
+  border-radius:7px; font-size:14px; cursor:pointer; overflow-wrap:anywhere;
 }
-
-.custom-select-option:hover {
-  background: var(--bg-tertiary, #e2e8f0);
-}
-
-.custom-select-option.is-selected {
-  background: var(--accent-light, rgba(59, 130, 246, 0.1));
-  color: var(--accent, #3b82f6);
-  font-weight: 500;
-}
-
-.option-check {
-  font-size: 12px;
-  color: var(--accent, #3b82f6);
-  font-weight: 600;
-}
-
-.option-label {
-  flex: 1;
-}
-
-.custom-select-group {
-  padding: 7px 12px 3px;
-  font-size: 11px;
-  color: var(--text-tertiary, #94a3b8);
-  user-select: none;
-  border-top: 1px solid var(--border, #e2e8f0);
-  margin-top: 3px;
-}
-
-.custom-select-group:first-child {
-  border-top: none;
-  margin-top: 0;
-}
-
-.custom-select-empty {
-  padding: 16px;
-  text-align: center;
-  color: var(--text-tertiary, #94a3b8);
-  font-size: 13px;
-}
-
-.select-fade-enter-active,
-.select-fade-leave-active {
-  transition: opacity 0.15s ease, transform 0.15s ease;
-}
-
-.select-fade-enter-from,
-.select-fade-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
-[data-theme="dark"] .custom-select-trigger {
-  background: var(--surface, #1e293b);
-  border-color: var(--border, #334155);
-  color: var(--text-primary, #f8fafc);
-}
-
-[data-theme="dark"] .custom-select-trigger:hover {
-  box-shadow: 0 2px 8px rgba(96, 165, 250, 0.1);
-}
-
-[data-theme="dark"] .custom-select-dropdown {
-  background: var(--surface, #1e293b);
-  border-color: var(--border, #334155);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.2);
-}
-
-[data-theme="dark"] .custom-select-option:hover {
-  background: var(--bg-tertiary, #334155);
-}
-
-[data-theme="dark"] .custom-select-option.is-selected {
-  background: var(--accent-light, rgba(96, 165, 250, 0.2));
-  color: var(--accent, #60a5fa);
-}
-
-[data-theme="dark"] .option-check {
-  color: var(--accent, #60a5fa);
-}
-
-[data-theme="dark"] .custom-select-arrow {
-  color: var(--text-tertiary, #64748b);
-}
-
-[data-theme="dark"] .custom-select-trigger:hover .custom-select-arrow,
-[data-theme="dark"] .custom-select-trigger.is-active .custom-select-arrow {
-  color: var(--accent, #60a5fa);
-}
-
-[data-theme="dark"] .custom-select-dropdown::-webkit-scrollbar-thumb {
-  background: var(--border, #334155);
-}
-
-[data-theme="dark"] .custom-select-dropdown::-webkit-scrollbar-thumb:hover {
-  background: var(--text-tertiary, #64748b);
-}
+.custom-select-option:hover, .custom-select-option.is-current { background:var(--bg-secondary); }
+.custom-select-option.is-current { box-shadow:inset 0 0 0 1px var(--accent); }
+.custom-select-option.is-selected { background:var(--accent-light); color:var(--accent); font-weight:500; }
+.custom-select-group, .custom-select-empty { padding:7px 12px; font-size:12px; color:var(--text-secondary); }
+.select-fade-enter-active, .select-fade-leave-active { transition:opacity .12s, transform .12s; }
+.select-fade-enter-from, .select-fade-leave-to { opacity:0; transform:translateY(-3px); }
+.select-fade-leave-active { pointer-events:none; }
 </style>

@@ -94,6 +94,18 @@ describe('Desktop readiness', () => {
     assert.equal(app.context.getWindowIcon(), path.join(app.context.process.resourcesPath, 'dist/images/mediaart.png'))
   })
 
+  it('opens a distinct entry after upgrading without switching origins or clearing stored sessions', () => {
+    const { context } = loadMain('win32', true)
+    const before = new URL(context.desktopEntryURL('2.13.0'))
+    const after = new URL(context.desktopEntryURL('2.14.1'))
+    assert.equal(before.origin, after.origin)
+    assert.equal(after.origin, 'http://127.0.0.1:8080')
+    assert.equal(after.pathname, '/')
+    assert.notEqual(before.href, after.href)
+    assert.equal(after.searchParams.get('build'), '2.14.1')
+    assert.equal(new URL(context.desktopEntryURL('2.14.1+local #1')).hash, '')
+  })
+
   it('always uses the isolated packaged interpreter for Windows shortcuts', () => {
     const { context } = loadMain('win32', true)
     const base = path.resolve('安装 目录', 'resources')

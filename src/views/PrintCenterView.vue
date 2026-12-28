@@ -1,17 +1,16 @@
 <template>
-  <div class="print-center">
-    <div class="page-header">
-      <h2>打印中心</h2>
-      <div class="header-actions">
-        <CustomSelect v-model="logType" style="width: 140px" @change="loadLogs">
+  <div class="print-center desk-page">
+    <PageHeader title="打印中心">
+      <template #actions>
+        <CustomSelect aria-label="打印类型" v-model="logType" style="width: 140px" @change="loadLogs">
           <option value="">全部类型</option>
           <option value="certificate">证书</option>
           <option value="roster">名单</option>
           <option value="report">报表</option>
         </CustomSelect>
-        <button class="btn-secondary btn-sm" @click="loadLogs">刷新</button>
-      </div>
-    </div>
+        <button class="btn-secondary btn-sm" @click="loadLogs"><WorkspaceIcon name="refresh" :size="16" />刷新</button>
+      </template>
+    </PageHeader>
 
     <div class="panel-desc intro">
       这里是打印留痕：每次批量打印的时间、份数、操作人与归档件。
@@ -76,6 +75,8 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ref, onMounted } from 'vue'
 import CustomSelect from '../components/CustomSelect.vue'
 import { useToast } from '../composables/useToast'
@@ -183,10 +184,6 @@ onMounted(loadLogs)
 </script>
 
 <style scoped>
-.print-center { padding: 24px; }
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
-.page-header h2 { margin: 0; font-size: 20px; color: var(--text-primary); }
-.header-actions { display: flex; gap: 10px; align-items: center; }
 .intro { margin-bottom: 16px; }
 .panel-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.7; }
 .muted { color: var(--text-secondary); font-size: 13px; }
@@ -201,9 +198,7 @@ onMounted(loadLogs)
 .row-ops .btn-text { margin-right: 12px; }
 .ref-row { background: var(--bg-primary); }
 .ref-row .pill { display: inline-block; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 2px 10px; margin: 2px 6px 2px 0; }
-
-.btn-secondary { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; cursor: pointer; font-size: 13px; }
-.btn-text { background: none; border: none; color: var(--cinnabar, #b0392b); cursor: pointer; font-size: 13px; padding: 0; }
+.btn-text { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 13px; padding: 0; }
 .btn-text:disabled { opacity: 0.5; cursor: default; }
 .btn-text.danger { color: var(--danger, #d9534f); }
 </style>

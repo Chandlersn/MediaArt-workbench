@@ -1,8 +1,6 @@
 <template>
-  <div class="settings-page">
-    <div class="page-header">
-      <h2>设置</h2>
-    </div>
+  <div class="settings-page desk-page">
+    <PageHeader title="设置" />
 
     <div class="settings-content">
       <div class="settings-container">
@@ -65,6 +63,7 @@
 </template>
 
 <script setup>
+import PageHeader from '../components/PageHeader.vue'
 import SystemStatus from '../components/settings/SystemStatus.vue'
 import DataManagement from '../components/settings/DataManagement.vue'
 import DataSync from '../components/settings/DataSync.vue'
@@ -76,33 +75,20 @@ const appVersion = __APP_VERSION__
 </script>
 
 <style scoped>
-.settings-page {
-  padding: 24px;
-}
-
 .settings-content {
-  max-width: 800px;
   width: 100%;
   margin: 0;
 }
 
-.page-header {
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .settings-container {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
+  display: grid;
+  min-width:0;
+  grid-template-columns:minmax(0, 1fr);
+  gap:var(--desk-gap);
 }
 
 .template-downloads {
+  flex-wrap:wrap;
   display: flex;
   gap: 12px;
 }
@@ -170,19 +156,7 @@ const appVersion = __APP_VERSION__
   color: var(--text-secondary);
 }
 
-.settings-page :deep(.settings-section) {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 20px;
-}
-
-.settings-page :deep(.settings-section h3) {
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 16px;
-  color: var(--text-primary);
-}
+.settings-page :deep(.settings-section) { margin:0; }
 
 .settings-page :deep(.section-desc) {
   font-size: 13px;
@@ -227,89 +201,10 @@ const appVersion = __APP_VERSION__
   font-size: 13px;
 }
 
-.settings-page :deep(.btn-primary) {
-  background: var(--accent);
-  color: white;
-  padding: 8px 16px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  transition: all 0.2s;
-}
-
-.settings-page :deep(.btn-primary:hover) {
-  background: var(--accent-hover);
-}
-
-.settings-page :deep(.btn-primary:disabled) {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.settings-page :deep(.btn-secondary) {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-  padding: 8px 16px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.settings-page :deep(.btn-secondary:hover) {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-light);
-}
-
-.settings-page :deep(.btn-secondary:disabled) {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.settings-page :deep(.btn-danger) {
-  background: #ef4444;
-  color: white;
-}
-
-.settings-page :deep(.btn-danger:hover) {
-  background: #dc2626;
-}
-
-.settings-page :deep(.btn-sm) {
-  padding: 6px 12px;
-  font-size: 13px;
-}
-
-.settings-page :deep(.btn-icon-text) {
-  padding: 4px 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  border: none;
-  cursor: pointer;
-  font-size: 13px;
-  border-radius: 4px;
-  transition: all 0.15s;
-}
-
-.settings-page :deep(.btn-icon-text:hover) {
-  color: var(--text-primary);
-  background: var(--bg-secondary);
-}
-
-.settings-page :deep(.btn-icon-danger:hover) {
-  color: #ef4444;
-  background: #fef2f2;
-}
-
 [data-theme="dark"] .settings-page :deep(.btn-icon-danger:hover) {
   background: rgba(239, 68, 68, 0.15);
 }
 
 [data-theme="dark"] .settings-page :deep(.btn-danger) { background: var(--danger); }
-[data-theme="dark"] .settings-page :deep(.btn-danger:hover) { background: #b91c1c; }
+[data-theme="dark"] .settings-page :deep(.btn-danger:hover) { background: var(--danger-hover); }
 </style>

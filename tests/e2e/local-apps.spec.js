@@ -158,3 +158,116 @@ test('关闭预览中断文件请求，隐藏工作台暂停后台通知，返�
   await hide(false)
   await expect.poll(reads).toEqual([true, true, false])
 })
+
+async function withLedger(page, request, certificates, run) {
+  const headers = await signIn(page, request)
+  const { data } = await (await request.get('/api/data/export', { headers })).json()
+  const restore = async certificates => {
+    const res = await request.post('/api/data/import', { headers, data: { data: { certificates } } })
+    expect(res.ok()).toBe(true)
+  }
+  try {
+    await restore(certificates)
+    await run()
+  } finally { await restore(data.certificates || []) }
+}
+
+test('证书管理与交付在动画帧暂停时仍切换正文，空台账不下载统计图', async ({ page, request }) => {
+  await withLedger(page, request, [], async () => {
+    const charts = []
+    page.on('request', req => { if (/\/js\/chart-[^/]+\.js/.test(req.url())) charts.push(req.url()) })
+    await page.goto('/?build=upgrade-test#/')
+    await expect(page.locator('main h2')).toHaveText('工作概览')
+    await page.evaluate(() => { window.requestAnimationFrame = () => 0 })
+    for (const name of ['证书管理', '证书交付', '证书管理']) {
+      await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name, exact: true }).evaluate(link => link.click())
+      await expect(page.locator('main h2')).toHaveText(name)
+      await expect(page.locator('.wb-nav-link.active')).toHaveAttribute('title', name)
+      expect(new URL(page.url()).searchParams.get('build')).toBe('upgrade-test')
+    }
+    await expect(page.locator('main')).toContainText('暂无证书')
+    expect(charts).toEqual([])
+  })
+})
+
+test('证书页面文件丢失时保留当前页并提示，重载后直达证书管理', async ({ page, request }) => {
+  await signIn(page, request)
+  await page.goto('/?build=upgrade-test#/')
+  await expect(page.locator('main h2')).toHaveText('工作概览')
+  await page.route('**/js/CertificatesView-*.js', route => route.fulfill({ status: 404, body: 'missing' }), { times: 1 })
+  await page.getByRole('link', { name: '证书管理', exact: true }).click()
+  const notice = page.locator('.wb-route-notice[role="alert"]')
+  await expect(notice).toContainText('未能打开「证书管理」')
+  await expect(page.locator('main h2')).toHaveText('工作概览')
+  await expect(page).toHaveTitle('首页')
+  await notice.getByRole('button', { name: '重新加载并打开' }).click()
+  await expect(page.locator('main h2')).toHaveText('证书管理')
+  await expect(page).toHaveTitle('证书管理')
+  await expect(notice).toHaveCount(0)
+  expect(new URL(page.url()).hash).toBe('#/certificates')
+})
+
+test('路由等待有反馈，改点其他入口后迟到的失败不会覆盖新页面', async ({ page, request }) => {
+  await signIn(page, request)
+  await page.goto('/#/')
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  await page.route('**/js/CertificatesView-*.js', async route => {
+    await gate
+    await route.abort()
+  })
+  try {
+    await page.getByRole('link', { name: '证书管理', exact: true }).click()
+    await expect(page.locator('.wb-route-pending')).toContainText('正在打开「证书管理」')
+    await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '证书交付', exact: true }).click()
+    await expect(page.locator('main h2')).toHaveText('证书交付')
+    const failure = page.waitForEvent('requestfailed', req => req.url().includes('/js/CertificatesView-'))
+    release()
+    await failure
+    await expect(page.locator('.wb-route-notice')).toHaveCount(0)
+    await expect(page.locator('main h2')).toHaveText('证书交付')
+  } finally { release() }
+})
+
+test('统计图单独加载失败时，可继续打开有数据的证书明细', async ({ page, request }) => {
+  const record = { certNumber: 'test-001', playerName: '测试姓名', award: '金奖', sessionId: 'demo' }
+  await withLedger(page, request, [record], async () => {
+    await page.route('**/js/chart-*.js', route => route.abort())
+    await page.goto('/#/certificates')
+    await expect(page.getByText('统计图加载失败', { exact: false })).toBeVisible()
+    await expect(page.locator('.certificates-page tbody')).toContainText('测试姓名')
+    await expect(page.locator('.wb-route-notice')).toHaveCount(0)
+  })
+})
+
+test('证书页切换主题后图表重绘，折叠统计和重置筛选不修改台账', async ({ page, request }) => {
+  const certificates = [
+    { sessionId: 'sample', playerName: '甲选手', certNumber: 'STYLE-1', award: '金奖', workName: '春日' },
+    { sessionId: 'sample', playerName: '乙选手', certNumber: 'STYLE-2', award: '银奖', missingWorkName: 1 }
+  ]
+  await withLedger(page, request, certificates, async () => {
+    await page.goto('/#/certificates')
+    const chart = page.locator('.charts canvas').first()
+    await expect(chart).toBeVisible()
+    const painted = () => chart.evaluate(canvas => {
+      const color = getComputedStyle(canvas).getPropertyValue('--accent').trim()
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height)
+      const [red, green, blue] = color.match(/[a-f0-9]{2}/gi).map(v => parseInt(v, 16))
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] === red && data[i + 1] === green && data[i + 2] === blue && data[i + 3] === 255) return true
+      }
+      return false
+    })
+    await expect.poll(painted).toBe(true)
+    await page.locator('.wb-theme').click()
+    await expect.poll(painted).toBe(true)
+    await page.getByRole('button', { name: '收起统计图' }).click()
+    await expect(chart).not.toBeVisible()
+    await page.getByRole('button', { name: '仅缺作品名' }).click()
+    await expect(page.locator('.cert-table tbody tr')).toHaveCount(1)
+    await page.getByRole('button', { name: '重置筛选' }).click()
+    await expect(page.locator('.cert-table tbody tr')).toHaveCount(2)
+    await page.getByRole('button', { name: '展开统计图' }).click()
+    await expect.poll(painted).toBe(true)
+  })
+})

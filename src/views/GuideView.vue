@@ -1,9 +1,6 @@
 <template>
-  <div class="guide-page">
-    <div class="page-header">
-      <h2>使用说明</h2>
-      <p class="page-desc">快速了解工作台各模块的功能和操作方式</p>
-    </div>
+  <div class="guide-page desk-page">
+    <PageHeader title="使用说明" description="快速了解工作台各模块的功能和操作方式" />
 
     <div class="guide-nav">
       <button
@@ -11,9 +8,10 @@
         :key="tab.id"
         class="guide-nav-btn"
         :class="{ active: activeTab === tab.id }"
+        :aria-pressed="activeTab === tab.id"
         @click="activeTab = tab.id"
       >
-        <span class="guide-nav-icon">{{ tab.icon }}</span>
+        <WorkspaceIcon :name="tab.icon" :size="16" />
         <span class="guide-nav-label">{{ tab.label }}</span>
       </button>
     </div>
@@ -21,7 +19,7 @@
     <div class="guide-body">
       <template v-if="activeTab === 'overview'">
         <div class="overview-hero">
-          <div class="overview-hero-icon">📋</div>
+          <div class="overview-hero-icon"><WorkspaceIcon name="check" :size="18" /></div>
           <div class="overview-hero-text">
             <h3>媒体艺术智能工作台</h3>
             <p>专为艺术展演组织者打造的全流程管理平台，覆盖从策划到归档的完整工作链路。</p>
@@ -29,14 +27,14 @@
         </div>
 
         <div class="module-grid">
-          <div v-for="m in modules" :key="m.name" class="module-card" @click="activeTab = m.tab">
-            <div class="module-icon" :style="{ background: m.color }">{{ m.icon }}</div>
+          <button type="button" v-for="m in modules" :key="m.name" class="module-card" @click="activeTab = m.tab">
+            <div class="module-icon"><WorkspaceIcon :name="m.icon" :size="22" /></div>
             <div class="module-info">
               <div class="module-name">{{ m.name }}</div>
               <div class="module-desc">{{ m.desc }}</div>
             </div>
             <span class="module-arrow">→</span>
-          </div>
+          </button>
         </div>
 
         <details v-if="hasConnector" class="quick-start connector">
@@ -57,7 +55,7 @@
           <p>核对证书时可说「检查冬季展演初赛金奖证书，列出缺项数量并打开批印坊名单核对页」。核对页中的选手明细只在工作台显示，交接和打印由你确认。</p>
         </details>
         <div class="quick-start">
-          <h3>🚀 快速上手</h3>
+          <h3><WorkspaceIcon name="arrow" :size="18" /> 快速上手</h3>
           <div class="steps-row">
             <div class="step-item">
               <div class="step-num">1</div>
@@ -93,40 +91,48 @@
 
       <template v-if="activeTab === 'project'">
         <div class="section-header">
-          <span class="section-icon" style="background: #3b82f6;">📁</span>
+          <span class="section-icon"><WorkspaceIcon name="folder" :size="18" /></span>
           <h3>项目管理</h3>
         </div>
 
         <div class="feature-cards">
           <div class="feature-card">
-            <div class="feature-title">📋 项目列表</div>
+            <div class="feature-title"><WorkspaceIcon name="check" :size="18" /> 项目列表</div>
             <div class="feature-desc">查看所有项目，支持按状态筛选和关键词搜索</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>点击项目卡片进入详情页</span>
             </div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📊 项目看板</div>
+            <div class="feature-title"><WorkspaceIcon name="chart" :size="18" /> 项目看板</div>
             <div class="feature-desc">从项目卡片进入看板，按赛段、机构或制证批次核对进度。点击待处理事项可直接前往对应页面。</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>复制简报和导出 Excel 均省略个人明细与项目收支。整批交付可能涉及多个项目，请核对清单。</span>
             </div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">➕ 新建项目</div>
+            <div class="feature-title"><WorkspaceIcon name="plus" :size="18" /> 新建项目</div>
             <div class="feature-desc">填写项目名称、类型、状态、负责人、日期等信息</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>项目状态可在详情页随时更新</span>
             </div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📎 资料管理</div>
+            <div class="feature-title"><WorkspaceIcon name="edit" :size="18" /> 自定义字段</div>
+            <div class="feature-desc">项目、机构和选手表单都可以「添加字段」。例如给选手加服装尺码，选择下拉单选，每行填写一个选项。添加后记得保存整张表单。</div>
+            <div class="feature-tip">
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
+              <span>勾选「设为常用字段」后，同类新表单和导入模板自动带上空白字段。批量导入时也可以自行增加「自定义·学校」这样的列。</span>
+            </div>
+          </div>
+          <div class="feature-card">
+            <div class="feature-title"><WorkspaceIcon name="copy" :size="18" /> 资料管理</div>
             <div class="feature-desc">在项目详情页上传、预览、打开和删除资料文件</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>上传的资料会自动归档到对应目录</span>
             </div>
           </div>
@@ -169,32 +175,32 @@
 
       <template v-if="activeTab === 'player'">
         <div class="section-header">
-          <span class="section-icon" style="background: #10b981;">👤</span>
+          <span class="section-icon"><WorkspaceIcon name="team" :size="18" /></span>
           <h3>选手管理</h3>
         </div>
 
         <div class="feature-cards">
           <div class="feature-card">
-            <div class="feature-title">🔍 资料完整性检测</div>
+            <div class="feature-title"><WorkspaceIcon name="search" :size="18" /> 资料完整性检测</div>
             <div class="feature-desc">系统自动检测每位选手的资料是否齐全，缺资料的选手自动排在列表最前面</div>
             <div class="feature-tip highlight">
-              <span class="tip-icon">⚠️</span>
+              <span class="tip-icon"><WorkspaceIcon name="warning" :size="18" /></span>
               <span>红色标记 = 缺少必填资料，需尽快补充</span>
             </div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📊 阶段资料管理</div>
+            <div class="feature-title"><WorkspaceIcon name="chart" :size="18" /> 阶段资料管理</div>
             <div class="feature-desc">按赛事阶段（初赛、市赛、省赛等）分别上传和管理资料</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>选手晋级后，新阶段会自动出现</span>
             </div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📥 批量导入</div>
+            <div class="feature-title"><WorkspaceIcon name="upload" :size="18" /> 批量导入</div>
             <div class="feature-desc">下载模板 → 填写数据 → 上传导入，快速录入大量选手</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>导入前请确保模板字段完整，避免导入失败</span>
             </div>
           </div>
@@ -237,20 +243,20 @@
 
       <template v-if="activeTab === 'organization'">
         <div class="section-header">
-          <span class="section-icon" style="background: #8b5cf6;">🏢</span>
+          <span class="section-icon"><WorkspaceIcon name="building" :size="18" /></span>
           <h3>机构管理</h3>
         </div>
 
         <div class="feature-cards">
           <div class="feature-card">
-            <div class="feature-title">🏢 机构信息</div>
+            <div class="feature-title"><WorkspaceIcon name="building" :size="18" /> 机构信息</div>
             <div class="feature-desc">管理合作机构名称、类型、级别、联系人、联系方式等</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">🔗 关联项目</div>
+            <div class="feature-title"><WorkspaceIcon name="arrow" :size="18" /> 关联项目</div>
             <div class="feature-desc">机构详情页直接展示关联项目，点击项目名即可跳转</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>也可以在项目详情页反向关联机构</span>
             </div>
           </div>
@@ -263,25 +269,25 @@
 
       <template v-if="activeTab === 'finance'">
         <div class="section-header">
-          <span class="section-icon" style="background: #f59e0b;">💰</span>
+          <span class="section-icon"><WorkspaceIcon name="finance" :size="18" /></span>
           <h3>财务管理</h3>
         </div>
 
         <div class="feature-cards">
           <div class="feature-card">
-            <div class="feature-title">📝 收支记录</div>
+            <div class="feature-title"><WorkspaceIcon name="edit" :size="18" /> 收支记录</div>
             <div class="feature-desc">记录每笔收入和支出，支持分类、备注、关联项目和机构</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📈 统计图表</div>
+            <div class="feature-title"><WorkspaceIcon name="chart" :size="18" /> 统计图表</div>
             <div class="feature-desc">收支趋势图、分类占比图，直观展示财务状况</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">🔍 筛选查询</div>
+            <div class="feature-title"><WorkspaceIcon name="search" :size="18" /> 筛选查询</div>
             <div class="feature-desc">按类型、机构、项目、月份筛选，快速定位特定记录</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📤 导出报表</div>
+            <div class="feature-title"><WorkspaceIcon name="download" :size="18" /> 导出报表</div>
             <div class="feature-desc">导出财务数据为 Excel 格式，方便汇报和存档</div>
           </div>
         </div>
@@ -289,25 +295,25 @@
 
       <template v-if="activeTab === 'archive'">
         <div class="section-header">
-          <span class="section-icon" style="background: #06b6d4;">🗄️</span>
+          <span class="section-icon"><WorkspaceIcon name="archive" :size="18" /></span>
           <h3>归档管理</h3>
         </div>
 
         <div class="feature-cards">
           <div class="feature-card">
-            <div class="feature-title">📂 分类浏览</div>
+            <div class="feature-title"><WorkspaceIcon name="folder" :size="18" /> 分类浏览</div>
             <div class="feature-desc">按项目资料、选手档案、合作机构、财务管理等分类浏览归档文件</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">🖥️ 本地图标</div>
+            <div class="feature-title"><WorkspaceIcon name="monitor" :size="18" /> 本地图标</div>
             <div class="feature-desc">文件图标使用你电脑本地的真实图标，和打开文件夹体验一致</div>
             <div class="feature-tip highlight">
-              <span class="tip-icon">✨</span>
+              <span class="tip-icon"><WorkspaceIcon name="award" :size="18" /></span>
               <span>Word显示Word图标，PDF显示PDF图标</span>
             </div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📤 上传与新建</div>
+            <div class="feature-title"><WorkspaceIcon name="download" :size="18" /> 上传与新建</div>
             <div class="feature-desc">支持上传文件到指定目录、新建文件夹</div>
           </div>
         </div>
@@ -342,36 +348,36 @@
 
       <template v-if="activeTab === 'other'">
         <div class="section-header">
-          <span class="section-icon" style="background: #ec4899;">📦</span>
+          <span class="section-icon"><WorkspaceIcon name="parcel" :size="18" /></span>
           <h3>更多模块</h3>
         </div>
 
         <div class="feature-cards">
           <div class="feature-card">
-            <div class="feature-title">📚 知识库</div>
+            <div class="feature-title"><WorkspaceIcon name="book" :size="18" /> 知识库</div>
             <div class="feature-desc">管理解决方案、最佳实践、培训资料，团队经验不再只存在于某人的脑子里</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">🖼️ 素材库</div>
+            <div class="feature-title"><WorkspaceIcon name="images" :size="18" /> 素材库</div>
             <div class="feature-desc">上传和管理图片、视频、文档等各类素材文件，图片自动显示缩略图</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">📝 模板管理</div>
+            <div class="feature-title"><WorkspaceIcon name="edit" :size="18" /> 模板管理</div>
             <div class="feature-desc">维护合同、表单等常用模板，快速复用</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">⚙️ 资料配置</div>
+            <div class="feature-title"><WorkspaceIcon name="settings" :size="18" /> 资料配置</div>
             <div class="feature-desc">定义资料类型和各阶段所需资料，设置必填项，上传时自动归档</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">✅ 检查清单</div>
+            <div class="feature-title"><WorkspaceIcon name="done" :size="18" /> 检查清单</div>
             <div class="feature-desc">项目启动/执行/收尾阶段的检查事项，含易漏事项提醒，可自定义添加</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title">👥 用户权限</div>
+            <div class="feature-title"><WorkspaceIcon name="team" :size="18" /> 用户权限</div>
             <div class="feature-desc">管理员/编辑者/查看者三种角色，各司其职</div>
             <div class="feature-tip">
-              <span class="tip-icon">💡</span>
+              <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>仅管理员可管理用户账号</span>
             </div>
           </div>
@@ -382,6 +388,8 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ref } from 'vue'
 
 const activeTab = ref('overview')
@@ -406,81 +414,26 @@ async function copyConfig() {
 }
 
 const tabs = [
-  { id: 'overview', icon: '🏠', label: '总览' },
-  { id: 'project', icon: '📁', label: '项目' },
-  { id: 'player', icon: '👤', label: '选手' },
-  { id: 'organization', icon: '🏢', label: '机构' },
-  { id: 'finance', icon: '💰', label: '财务' },
-  { id: 'archive', icon: '🗄️', label: '归档' },
-  { id: 'other', icon: '📦', label: '更多' }
+  { id: 'overview', icon: 'home', label: '总览' },
+  { id: 'project', icon: 'folder', label: '项目' },
+  { id: 'player', icon: 'team', label: '选手' },
+  { id: 'organization', icon: 'building', label: '机构' },
+  { id: 'finance', icon: 'finance', label: '财务' },
+  { id: 'archive', icon: 'archive', label: '归档' },
+  { id: 'other', icon: 'parcel', label: '更多' }
 ]
 
 const modules = [
-  { name: '项目管理', icon: '📁', color: '#3b82f6', desc: '创建和跟踪项目，管理项目资料', tab: 'project' },
-  { name: '选手管理', icon: '👤', color: '#10b981', desc: '选手信息、资料检测、批量导入', tab: 'player' },
-  { name: '机构管理', icon: '🏢', color: '#8b5cf6', desc: '合作机构信息与项目关联', tab: 'organization' },
-  { name: '财务管理', icon: '💰', color: '#f59e0b', desc: '收支记录、统计图表、导出报表', tab: 'finance' },
-  { name: '归档管理', icon: '🗄️', color: '#06b6d4', desc: '文件归档、分类浏览、本地图标', tab: 'archive' },
-  { name: '更多模块', icon: '📦', color: '#ec4899', desc: '知识库、素材库、模板、检查清单等', tab: 'other' }
+  { name: '项目管理', icon: 'folder', desc: '创建和跟踪项目，管理项目资料', tab: 'project' },
+  { name: '选手管理', icon: 'team', desc: '选手信息、资料检测、批量导入', tab: 'player' },
+  { name: '机构管理', icon: 'building', desc: '合作机构信息与项目关联', tab: 'organization' },
+  { name: '财务管理', icon: 'finance', desc: '收支记录、统计图表、导出报表', tab: 'finance' },
+  { name: '归档管理', icon: 'archive', desc: '文件归档、分类浏览、本地图标', tab: 'archive' },
+  { name: '更多模块', icon: 'parcel', desc: '知识库、素材库、模板、检查清单等', tab: 'other' }
 ]
 </script>
 
 <style scoped>
-.guide-page {
-  padding: 0;
-}
-
-.page-header {
-  margin-bottom: 20px;
-}
-
-.page-header h2 {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.page-desc {
-  font-size: 14px;
-  color: var(--text-secondary);
-  margin-top: 6px;
-}
-
-.guide-nav {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 24px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-
-.guide-nav-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.15s;
-}
-
-.guide-nav-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.guide-nav-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: white;
-}
-
 .guide-nav-icon {
   font-size: 15px;
 }
@@ -530,6 +483,7 @@ const modules = [
 }
 
 .module-card {
+  text-align:left; font:inherit; color:inherit;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -547,6 +501,7 @@ const modules = [
   transform: translateY(-1px);
 }
 
+.module-icon, .section-icon { background:var(--accent-light); color:var(--accent); }
 .module-icon {
   width: 42px;
   height: 42px;
@@ -632,7 +587,7 @@ const modules = [
   height: 36px;
   border-radius: 50%;
   background: var(--accent);
-  color: white;
+  color: var(--text-inverse);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -661,7 +616,7 @@ const modules = [
 .section-header {
   display: flex;
   align-items: center;
-  /* ⚠️ 必须显式声明：全局 style.css 的 .section-header 是 space-between，
+  /* 必须显式声明：全局 style.css 的 .section-header 是 space-between，
      本组件 scoped 规则若不覆盖，图标与标题会被拉到两端。这里要让标题紧贴图标靠左。 */
   justify-content: flex-start;
   gap: 12px;

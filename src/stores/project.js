@@ -43,9 +43,9 @@ export const useProjectStore = defineStore('project', () => {
     if (!loaded.value) throw new Error(error.value || '数据加载失败，无法保存，请重试')
   }
 
-  const persist = async candidate => {
+  const persist = async (candidate, defaults) => {
     dataService.setData('projects', candidate, revision)
-    const result = await dataService.save()
+    const result = await dataService.save(defaults)
     revision = result._revisions?.projects ?? revision
     projects.value = candidate
     if (currentProject.value) {
@@ -62,7 +62,7 @@ export const useProjectStore = defineStore('project', () => {
     currentProject.value = project
   }
 
-  const saveProject = projectData => mutate(async () => {
+  const saveProject = (projectData, defaults) => mutate(async () => {
     await ensureLoaded()
     loading.value = true
     error.value = null
@@ -81,7 +81,7 @@ export const useProjectStore = defineStore('project', () => {
         candidate[index] = { ...projects.value[index], ...record }
       }
 
-      await persist(candidate)
+      await persist(candidate, defaults)
 
       try {
         const auditStore = useAuditLogStore()

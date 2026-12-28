@@ -110,10 +110,23 @@ test('编排出场、重名签到、批量记分、并列晋级、撤销和首�
     expect(advanced[0].stageHistory[0].note).toContain('98.25')
     await page.locator('.ev-batches summary').click()
     await button('撤销本批晋级').click()
-    await agree()
-    await expect(page.locator('.ev-batches')).toHaveCount(0)
-    await expect.poll(async () => (await roster()).filter(p => p.stage === '决赛').length).toBe(0)
-    await page.goto('/#/')
+    // The write is complete but the follow-up GET has not yet returned.
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const detail = /\/api\/data\/events\?projectId=/
+    const refreshing = page.waitForRequest(detail)
+    await page.route(detail, async route => {
+      await gate
+      await route.continue()
+    }, { times: 1 })
+    try {
+      await agree()
+      await refreshing
+      await expect(page.locator('.ev-batches')).toHaveCount(0)
+      await expect.poll(async () => (await roster()).filter(p => p.stage === '决赛').length).toBe(0)
+      await page.goto('/#/')
+      await expect(page.locator('.daily')).toBeVisible()
+    } finally { release() }
     await page.locator('.daily').getByText('冬季展演 · 初赛 · 音乐厅').click()
     await expect(page.locator('.ev-metrics div').nth(1).locator('b')).toHaveText('3')
     await page.locator('.ev-table tbody tr').first().getByRole('link').click()

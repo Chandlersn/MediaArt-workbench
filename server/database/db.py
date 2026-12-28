@@ -18,7 +18,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 # 数据库文件路径
 from server.config import BASE_DIR
+from server.database import extra_fields
 from server.database.request_connections import RequestConnections
+from server.utils.validators import project_budget
 DATA_DIR = os.path.join(BASE_DIR, 'data')
 DB_FILE = os.path.join(DATA_DIR, 'workbench.db')
 SCHEMA_FILE = os.path.join(os.path.dirname(__file__), 'schema.sql')
@@ -29,6 +31,7 @@ _local = threading.local()
 # HTTP routes and backup restoration share this definition. Authentication and
 # permissions remain the responsibility of the caller.
 WRITABLE_SECTIONS = frozenset({
+    *extra_fields.DEFAULT_SECTIONS,
     'eventRuns', 'eventEntries', 'workItems', 'deliveries', 'projects', 'organizations', 'players', 'finances', 'users', 'config',
     'materialTypes', 'knowledge', 'notifications', 'templates', 'auditLogs',
     'checklistState', 'checklists', 'certificates', 'certSettings',
@@ -501,6 +504,7 @@ class DataStore:
         self._migrate_certificates_to_session_pk()
         self._ensure_knowledge_columns()
         self._ensure_users_columns()
+        extra_fields.ensure_columns(self.db)
 
         from server.search.index import install_triggers
         with self.db.transaction() as conn:
@@ -705,6 +709,8 @@ class DataStore:
             'notifications': lambda: self.notifications.get_all(order_by='created_at DESC'),
             'currentUser': self._get_current_user,
         }
+        for section in extra_fields.DEFAULT_SECTIONS:
+            loaders[section] = lambda key=section: extra_fields.load_defaults(self.db, key)
         selected = set(loaders) if sections is None else set(sections)
         if selected - set(loaders):
             raise ValueError('读取包含未知数据段')
@@ -747,6 +753,8 @@ class DataStore:
             payload = data[key]
             if key in list_sections:
                 cls._validate_records(key, payload)
+            elif key in extra_fields.DEFAULT_SECTIONS:
+                extra_fields.validate_defaults(key, payload)
             elif not isinstance(payload, dict):
                 raise ValueError(f'{key} 必须是对象')
         if ('eventRuns' in data) != ('eventEntries' in data):
@@ -784,6 +792,12 @@ class DataStore:
             raise ValueError(f'{section} 必须是记录对象数组')
         seen = set()
         for row in rows:
+            if section in extra_fields.BUILTINS:
+                if 'extraFields' in row and 'extra_fields' in row:
+                    raise ValueError('自定义字段重复提交')
+                fields = row.get('extraFields', row.get('extra_fields'))
+                if fields is not None:
+                    extra_fields.validate_fields(section, fields)
             identity = row.get('certNumber', row.get('cert_number')) if section == 'certificates' else row.get('id')
             identity = DataStore._record_identity(identity)
             session = row.get('sessionId', row.get('session_id', ''))
@@ -888,6 +902,8 @@ class DataStore:
                         conn.execute(f"DELETE FROM {clear_table}")
                     if save_fn(payload, conn) is False:
                         raise ValueError(f'{label} 数据未通过校验')
+                for section in extra_fields.DEFAULT_SECTIONS.keys() & touched_sections:
+                    extra_fields.save_defaults(conn, section, data[section])
                 if check_links and self._foreign_key_violations(conn) - old_violations:
                     raise ValueError('关联校验失败：引用记录不存在，或删除的项目/机构仍被使用')
                 self._update_version(data.get('_version', '2.3'), conn)
@@ -926,6 +942,8 @@ class DataStore:
             for key in identities:
                 if filtered.get(key) is not None:
                     filtered[key] = str(filtered[key])
+            if table == 'projects' and 'budget' in filtered:
+                filtered['budget'] = project_budget(filtered['budget'])
             if table in ('players', 'finances'):
                 for key in ('org_id', 'project_id'):
                     if filtered.get(key) == '':

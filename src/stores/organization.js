@@ -43,9 +43,9 @@ export const useOrganizationStore = defineStore('organization', () => {
     if (!loaded.value) throw new Error(error.value || '数据加载失败，无法保存，请重试')
   }
 
-  const persist = async candidate => {
+  const persist = async (candidate, defaults) => {
     dataService.setData('organizations', candidate, revision)
-    const result = await dataService.save()
+    const result = await dataService.save(defaults)
     revision = result._revisions?.organizations ?? revision
     organizations.value = candidate
     if (currentOrganization.value) {
@@ -62,13 +62,13 @@ export const useOrganizationStore = defineStore('organization', () => {
     currentOrganization.value = org
   }
 
-  const addOrganization = orgData => mutate(async () => {
+  const addOrganization = (orgData, defaults) => mutate(async () => {
     await ensureLoaded()
     loading.value = true
     error.value = null
     try {
       const record = { ...orgData, id: `o${Date.now()}`, createdAt: new Date().toISOString() }
-      await persist([...organizations.value, record])
+      await persist([...organizations.value, record], defaults)
 
       try {
         const auditStore = useAuditLogStore()
@@ -92,7 +92,7 @@ export const useOrganizationStore = defineStore('organization', () => {
     }
   })
 
-  const updateOrganization = (id, orgData) => mutate(async () => {
+  const updateOrganization = (id, orgData, defaults) => mutate(async () => {
     await ensureLoaded()
     loading.value = true
     error.value = null
@@ -106,7 +106,7 @@ export const useOrganizationStore = defineStore('organization', () => {
         updatedAt: new Date().toISOString()
       }
 
-      await persist(candidate)
+      await persist(candidate, defaults)
 
       try {
         const auditStore = useAuditLogStore()

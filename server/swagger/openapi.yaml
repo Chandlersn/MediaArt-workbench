@@ -5,7 +5,7 @@ info:
     工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
     登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
     角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
-  version: 2.14.0
+  version: 2.16.0
 
 servers:
   - url: http://localhost:8080
@@ -555,6 +555,8 @@ paths:
         _playerDelete 需要选手查看、编辑及删除权限，在一个事务中逐行比对原始版本，任一冲突均返回 409 并保留整组。
         单条写入不会返回整段版本，不能复用旧版本或静默重试。
         服务器在事务内比对原始行，修改指定字段并返回最新行。后续整段保存前须重新加载名单。
+        项目、选手、机构以 extraFields 保存自定义字段。修改常用定义时可随整段提交对应的 FieldDefaults 数据段及其版本。
+        选手单条写入时 _fieldDefaults 与选手原子保存。选手 customFields 保留给作品、指导老师及报名范围。
       security:
         - BearerAuth: []
       requestBody:
@@ -584,6 +586,12 @@ paths:
                   type: object
                   required: [name]
                   description: 提交选手字段，编号与创建时间由服务端生成。拒绝客户端提供的 id。
+                  properties:
+                    name: {type: string}
+                    extraFields:
+                      $ref: '#/components/schemas/ExtraFields'
+                    _fieldDefaults:
+                      $ref: '#/components/schemas/PlayerFieldUpdate'
                   example: {name: 示例选手, projectId: project-a, stage: 初赛}
                 _certificateEdit:
                   type: object
@@ -604,18 +612,29 @@ paths:
                   required: [before, changes]
                   additionalProperties: false
                   properties:
+                    _fieldDefaults:
+                      $ref: '#/components/schemas/PlayerFieldUpdate'
                     before:
                       type: object
                       description: 从加载响应取得的完整原始选手行，包含 id、时间戳与空值
                     changes:
                       type: object
                       description: 要修改的字段，不能修改 id 和时间戳
+                      properties:
+                        extraFields:
+                          $ref: '#/components/schemas/ExtraFields'
                       example: {note: 已核对}
                 _revisions:
                   type: object
                   additionalProperties: {type: string}
                 _snapshot:
                   type: boolean
+                projectFieldDefaults:
+                  $ref: '#/components/schemas/FieldDefaults'
+                organizationFieldDefaults:
+                  $ref: '#/components/schemas/FieldDefaults'
+                playerFieldDefaults:
+                  $ref: '#/components/schemas/FieldDefaults'
                 projects:
                   type: array
                   items:
@@ -1575,9 +1594,58 @@ components:
           type: string
           nullable: true
 
+    FieldDefinition:
+      type: object
+      required: [name, type]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 60}
+        type: {type: string, enum: [text, longText, number, date, select, boolean]}
+        options:
+          description: 仅 select 需要此项，选项不得重复。
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: {type: string, minLength: 1, maxLength: 80}
+    ExtraFields:
+      type: array
+      nullable: true
+      maxItems: 100
+      items:
+        allOf:
+          - $ref: '#/components/schemas/FieldDefinition'
+          - type: object
+            required: [value]
+            properties:
+              value:
+                type: string
+                maxLength: 4000
+                description: 空字符串代表未填写。除 longText 外限 500 字。日期使用 YYYY-MM-DD，是非使用「是」或「否」。
+      example: [{name: 服装尺码, type: select, options: [S, M, L], value: M}]
+    FieldDefaults:
+      type: object
+      additionalProperties: false
+      required: [fields]
+      properties:
+        fields:
+          type: array
+          maxItems: 100
+          description: 仅包含常用字段定义，不得包含 value。
+          items:
+            $ref: '#/components/schemas/FieldDefinition'
+    PlayerFieldUpdate:
+      type: object
+      required: [revision, value]
+      additionalProperties: false
+      properties:
+        revision: {type: string, description: 加载时的 _revisions.playerFieldDefaults}
+        value:
+          $ref: '#/components/schemas/FieldDefaults'
     Project:
       type: object
       properties:
+        budget: {type: number, nullable: true}
+        extraFields:
+          $ref: '#/components/schemas/ExtraFields'
         id:
           type: string
         name:
@@ -1592,6 +1660,8 @@ components:
     Player:
       type: object
       properties:
+        extraFields:
+          $ref: '#/components/schemas/ExtraFields'
         id:
           type: string
         name:
@@ -1604,6 +1674,8 @@ components:
     Organization:
       type: object
       properties:
+        extraFields:
+          $ref: '#/components/schemas/ExtraFields'
         id:
           type: string
         name:

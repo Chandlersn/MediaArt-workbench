@@ -1,6 +1,6 @@
 <template>
   <div
-    class="certificates-page"
+    class="certificates-page desk-page"
     :class="{ 'is-dragging': isFileDragOver }"
     @dragenter.prevent="onPageDragEnter"
     @dragover.prevent="onPageDragOver"
@@ -8,9 +8,8 @@
     @drop.prevent="onPageDrop"
   >
     <div v-if="isFileDragOver" class="page-drop-mask">松开鼠标即可导入台账（支持 .xlsx / .xls）</div>
-    <div class="page-header">
-      <h2>证书管理</h2>
-      <div class="header-actions">
+    <PageHeader title="证书管理">
+      <template #actions>
         <button class="btn-secondary" :disabled="!!quickDraft || saving"
           @click="router.push({ path: '/delivery', query: { sessionId: activeSessionId || undefined, projectId: activeSessionId && ctxProjectId || undefined } })"><WorkspaceIcon name="parcel" :size="16" />证书交付</button>
         <CertificateActions :selected="selectedCount" :filtered="filtered.length" :total="visibleCertificates.length"
@@ -21,8 +20,8 @@
           @bulk-edit="openBulkEdit" @bulk-delete="bulkDelete"
           @export-filtered="exportLedger(filtered, '导出当前筛选结果')" @export-batch="exportLedger(visibleCertificates, '导出当前整个批次')" />
         <input ref="fileInput" type="file" accept=".xlsx,.xls" style="display: none" @change="onFileChange" />
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <PrintPressHandoff v-if="handoff" :key="activeSessionId" :session-id="activeSessionId"
       :title="sessions.find(s => s.id === activeSessionId)?.name || '证书'"
@@ -53,14 +52,14 @@
       <div class="panel-actions">
         <label class="field">
           赛事项目
-          <CustomSelect v-model="syncProjectId" style="width: 260px">
+          <CustomSelect aria-label="同步项目" v-model="syncProjectId" style="width: 260px">
             <option value="">（不限项目，按全部选手）</option>
             <option v-for="p in projectOptions" :key="p.id" :value="p.id">{{ p.name }}</option>
           </CustomSelect>
         </label>
         <label class="field">
           赛事阶段
-          <CustomSelect v-model="syncRound" style="width: 160px">
+          <CustomSelect aria-label="同步阶段" v-model="syncRound" style="width: 160px">
             <option v-for="r in ROUND_ORDER" :key="r" :value="r">{{ r }}</option>
           </CustomSelect>
         </label>
@@ -142,7 +141,7 @@
       <div class="panel-actions">
         <label class="field">
           归属项目
-          <CustomSelect v-model="importProjectId" :disabled="importing" style="width: 260px">
+          <CustomSelect aria-label="归属项目" v-model="importProjectId" :disabled="importing" style="width: 260px">
             <option value="">（未选择，仅作独立证书）</option>
             <option v-for="p in projectOptions" :key="p.id" :value="p.id">{{ p.name }}</option>
           </CustomSelect>
@@ -155,33 +154,30 @@
     </div>
 
     <!-- 统计卡片 -->
-    <div v-if="stats.total > 0" class="stat-cards">
-      <div class="stat-card"><span class="num">{{ stats.total }}</span><span class="lbl">证书总数</span></div>
-      <div class="stat-card"><span class="num">{{ stats.packed }}</span><span class="lbl">已打包</span></div>
-      <div class="stat-card"><span class="num">{{ stats.unpacked }}</span><span class="lbl">未打包</span></div>
-      <div class="stat-card"><span class="num">{{ stats.missingWorkName }}</span><span class="lbl">缺作品名</span></div>
+    <div v-if="stats.total > 0" class="stat-cards desk-metrics">
+      <DeskMetric class="stat-card" icon="award" label="证书总数" :value="stats.total" />
+      <DeskMetric class="stat-card" icon="parcel" label="已打包" :value="stats.packed" />
+      <DeskMetric class="stat-card" icon="clock" label="未打包" :value="stats.unpacked" />
+      <DeskMetric class="stat-card" icon="edit" label="缺作品名" :value="stats.missingWorkName" />
     </div>
 
     <!-- 导入或同步新增证书形成批次；切换批次仅改变本标签页的查看范围 -->
     <div v-if="sessions.length > 0" class="session-bar">
       <span class="session-label">证书批次</span>
       <div class="session-chips">
-        <button
-          v-for="s in sessions"
-          :key="s.id"
-          class="session-chip"
-          :class="{ active: s.id === activeSessionId }"
-          :disabled="!!quickDraft"
-          @click="switchSession(s.id)"
-        >
-          <span class="session-name">{{ s.name }}</span>
-          <span class="session-count">{{ s.count }}</span>
-          <span
-            class="session-del"
+        <div v-for="s in sessions" :key="s.id" class="session-chip" :class="{ active: s.id === activeSessionId }">
+          <button class="session-switch" :aria-pressed="s.id === activeSessionId"
+            :disabled="!!quickDraft" @click="switchSession(s.id)">
+            <span class="session-name">{{ s.name }}</span>
+            <span class="session-count">{{ s.count }}</span>
+          </button>
+          <button type="button" class="session-del" :disabled="!!quickDraft || saving"
+            :aria-label="'删除批次 ' + s.name"
             :title="s.id === 'legacy-import' ? '删除将抹除全部历史导入数据' : '删除该批次（仅抹除本批）'"
-            @click.stop="removeSession(s)"
-          >×</span>
-        </button>
+            @click="removeSession(s)">
+            <WorkspaceIcon name="close" :size="14" />
+          </button>
+        </div>
       </div>
     </div>
 
@@ -200,35 +196,43 @@
 
     <!-- 筛选栏 -->
     <div v-if="visibleCertificates.length > 0" class="filter-bar">
-      <CustomSelect v-model="filterAward" :disabled="!!quickDraft" style="width:150px">
+      <CustomSelect aria-label="筛选奖项" v-model="filterAward" :disabled="!!quickDraft" style="width:150px">
         <option value="">全部奖项</option>
         <option v-for="a in awardOptions" :key="a" :value="a">{{ a }}</option>
       </CustomSelect>
-      <CustomSelect v-model="filterRound" :disabled="!!quickDraft" style="width:150px">
+      <CustomSelect aria-label="筛选阶段" v-model="filterRound" :disabled="!!quickDraft" style="width:150px">
         <option value="">全部阶段</option>
         <option v-for="r in roundOptions" :key="r" :value="r">{{ r }}</option>
       </CustomSelect>
-      <CustomSelect v-model="filterPacked" :disabled="!!quickDraft" style="width:150px">
+      <CustomSelect aria-label="筛选打包状态" v-model="filterPacked" :disabled="!!quickDraft" style="width:150px">
         <option value="">全部打包状态</option>
         <option value="已打包">已打包</option>
         <option value="未打包">未打包</option>
         <option value="待核对">待核对</option>
       </CustomSelect>
-      <button class="btn-secondary btn-sm" :disabled="!!quickDraft" :class="{ active: ctxMissing }" @click="ctxMissing = !ctxMissing">
+      <button class="btn-secondary btn-sm" :disabled="!!quickDraft" :aria-pressed="ctxMissing" :class="{ active: ctxMissing }" @click="ctxMissing = !ctxMissing">
         仅缺作品名
       </button>
-      <input v-model="keyword" :disabled="!!quickDraft" class="form-input" placeholder="搜索姓名 / 机构 / 作品 / 证书号" style="flex:1; min-width:180px;" />
+      <input v-model="keyword" :disabled="!!quickDraft" class="form-input" @keydown.esc="keyword = ''" placeholder="搜索姓名 / 机构 / 作品 / 证书号" style="flex:1; min-width:180px;" />
     </div>
 
+    <div v-if="visibleCertificates.length" class="ledger-view">
+      <button v-if="stats.total && !chartFailed" class="btn-text chart-toggle" :aria-expanded="showCharts" @click="showCharts = !showCharts">
+        <WorkspaceIcon name="chart" :size="16" />{{ showCharts ? '收起统计图' : '展开统计图' }}
+      </button>
+      <button v-if="filterAward || filterRound || filterPacked || keyword || ctxMissing" class="btn-text"
+        :disabled="!!quickDraft" @click="resetFilters">重置筛选</button>
+    </div>
     <!-- 图表 -->
-    <div v-if="stats.total > 0" class="charts">
+    <p v-if="stats.total && chartFailed" class="muted" role="status">统计图加载失败，仍可查看和编辑证书明细。</p>
+    <div v-if="stats.total > 0" v-show="!chartFailed && showCharts" class="charts">
       <div class="chart-card">
         <div class="chart-title">奖项分布</div>
-        <canvas ref="awardChart"></canvas>
+        <div class="chart-plot"><canvas ref="awardChart"></canvas></div>
       </div>
       <div class="chart-card">
         <div class="chart-title">按机构 TOP 10</div>
-        <canvas ref="orgChart"></canvas>
+        <div class="chart-plot"><canvas ref="orgChart"></canvas></div>
       </div>
     </div>
 
@@ -237,7 +241,7 @@
       <span>当前 {{ filtered.length }} 份<span v-if="selectedCount"> · 已选 {{ selectedCount }} 份</span></span>
       <span v-if="canEditCertificates" class="muted">{{ quickDraft ? 'Enter 保存并填写下一条 · Esc 取消当前修改' : '点击作品名称或指导老师可快速补录' }}</span>
     </div>
-    <div v-if="filtered.length > 0" ref="quickTable" class="cert-table-wrap">
+    <div v-if="filtered.length > 0" ref="quickTable" class="cert-table-wrap" tabindex="0" role="region" aria-label="证书明细">
       <table class="cert-table">
         <thead>
           <tr>
@@ -257,7 +261,7 @@
         </thead>
         <tbody>
           <tr v-for="c in pagedRows" :key="certKey(c)">
-            <td class="sel-col"><input type="checkbox" :checked="selectedKeys.has(certKey(c))" @change="toggleSelect(c)" /></td>
+            <td class="sel-col"><input type="checkbox" :aria-label="'选择证书 ' + c.certNumber" :checked="selectedKeys.has(certKey(c))" @change="toggleSelect(c)" /></td>
             <td class="mono">{{ c.certNumber }}</td>
             <td>{{ c.playerName }}</td>
             <td>{{ c.groupName }}</td>
@@ -280,7 +284,7 @@
             <td>{{ c.orgName }}</td>
             <td>{{ c.receivingOrg || c.orgName }}</td>
             <td>
-              <CustomSelect :model-value="c.packed" :disabled="!!quickDraft || !canEditCertificates" style="width:110px" @update:model-value="setPacked(c, $event)">
+              <CustomSelect :aria-label="c.certNumber + ' 打包状态'" :model-value="c.packed" :disabled="!!quickDraft || !canEditCertificates" style="width:110px" @update:model-value="setPacked(c, $event)">
                 <option value="已打包">已打包</option>
                 <option value="未打包">未打包</option>
                 <option value="待核对">待核对</option>
@@ -318,7 +322,7 @@
     </div>
 
     <div v-if="certificates.length === 0" class="empty-state">
-      暂无证书数据。可点击右上角「导入台账」导入既有 Excel，或用「从选手同步」由系统中已录入的选手自动生成。
+      暂无证书数据。可点击上方「导入台账」导入既有 Excel，或用「从选手同步」由系统中已录入的选手自动生成。
     </div>
     <div v-else-if="visibleCertificates.length === 0" class="empty-state">
       当前批次暂无证书。可在上方「证书批次」中切换到其他批次，或导入新的台账 / 从选手同步。
@@ -340,7 +344,7 @@
           <template v-else>
             <div class="drawer-row">
               <span class="drawer-label">打印模板</span>
-              <CustomSelect v-model="printTplId" :disabled="printing || saving" style="width: 100%">
+              <CustomSelect aria-label="打印模板" v-model="printTplId" :disabled="printing || saving" style="width: 100%">
                 <option v-for="t in printTemplates" :key="t.id" :value="t.id">
                   {{ t.name }}（{{ (t.fields || []).length }} 个字段）
                 </option>
@@ -485,7 +489,7 @@
         <div class="bulk-body">
           <div class="bulk-row">
             <span class="drawer-label">字段</span>
-            <CustomSelect v-model="bulkEditField" style="width: 160px">
+            <CustomSelect aria-label="批量修改字段" v-model="bulkEditField" style="width: 160px">
               <option v-for="f in BULK_EDITABLE_FIELDS" :key="f.key" :value="f.key">{{ f.label }}</option>
             </CustomSelect>
           </div>
@@ -512,6 +516,9 @@
 </template>
 
 <script setup>
+import { chartPalette, useChartTheme, applyChartTheme } from '../composables/useChartTheme.js'
+import DeskMetric from '../components/DeskMetric.vue'
+import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
@@ -535,7 +542,6 @@ import { validatePrint, generatePrint, archivePrint, openHtmlWindow, fetchPrintL
 import * as dataService from '../services/dataService'
 import CustomSelect from '../components/CustomSelect.vue'
 import Pagination from '../components/Pagination.vue'
-import Chart from 'chart.js/auto'
 
 const { success, error: toastError, warning } = useToast()
 const { confirm } = useConfirmDialog()
@@ -597,6 +603,12 @@ const {
 const {
   certKey, selectedKeys, selectedCount, selectedList, toggleSelect, toggleSelectPage, allPagedSelected
 } = useCertificateSelection(visibleCertificates, pagedRows)
+const showCharts = ref(true)
+function resetFilters() {
+  filterAward.value = filterRound.value = filterPacked.value = keyword.value = ''
+  ctxMissing.value = false
+}
+
 const stats = computed(() => certStore.getCertStats({}, candidates.value))
 
 const applyRouteQuery = async () => {
@@ -626,6 +638,7 @@ const clearContext = () => {
 const awardChart = ref(null)
 const orgChart = ref(null)
 const chartInstances = { award: null, org: null }
+const chartFailed = ref(false)
 
 const quickFields = [{ column: 'workName', label: '作品名称' }, { column: 'instructor', label: '指导老师' }]
 const quickTable = ref(null)
@@ -846,10 +859,23 @@ const syncRulesFromStore = () => {
   defYear.value = certStore.defaults.year
 }
 
-const renderCharts = ([summary, award, org]) => {
+// Only request Chart.js for a populated ledger. Never paint an obsolete or detached canvas.
+const renderCharts = async ([summary, award, org], previous, onCleanup) => {
   if (!summary.total || !award || !org) return destroyCharts()
-  renderBar('award', award, summary.byAward, '#b0392b', 'x')
-  renderBar('org', org, summary.byOrg, '#6b5d4f', 'y')
+  let current = true
+  onCleanup(() => { current = false })
+  try {
+    const { default: Chart } = await import('chart.js/auto')
+    if (!current) return
+    chartFailed.value = false
+    renderBar(Chart, 'award', award, summary.byAward, 0, 'x')
+    renderBar(Chart, 'org', org, summary.byOrg, 1, 'y')
+  } catch (err) {
+    if (!current) return
+    destroyCharts()
+    chartFailed.value = true
+    console.warn('证书统计图加载失败', err)
+  }
 }
 const destroyCharts = () => {
   for (const key of Object.keys(chartInstances)) {
@@ -857,7 +883,7 @@ const destroyCharts = () => {
     chartInstances[key] = null
   }
 }
-const renderBar = (key, canvas, rows, color, indexAxis) => {
+const renderBar = (Chart, key, canvas, rows, tone, indexAxis) => {
   const labels = rows.map(row => row[key])
   const data = rows.map(row => row.count)
   const chart = chartInstances[key]
@@ -870,10 +896,21 @@ const renderBar = (key, canvas, rows, color, indexAxis) => {
   chart?.destroy()
   chartInstances[key] = new Chart(canvas, {
     type: 'bar',
-    data: { labels, datasets: [{ label: '证书数', data, backgroundColor: color }] },
-    options: { indexAxis, responsive: true, plugins: { legend: { display: false } } }
+    data: { labels, datasets: [{ label: '证书数', data, tone, borderRadius: 5, maxBarThickness: 42 }] },
+    options: {
+      indexAxis, animation: false, responsive: true, maintainAspectRatio: false,
+      scales: {
+        [indexAxis]: { grid: { display: false } },
+        [indexAxis === 'x' ? 'y' : 'x']: { beginAtZero: true, ticks: { precision: 0 } }
+      },
+      plugins: { legend: { display: false } }
+    }
   })
+  applyChartTheme(chartInstances[key], chartPalette())
 }
+useChartTheme(palette => {
+  for (const chart of Object.values(chartInstances)) if (chart) applyChartTheme(chart, palette)
+})
 
 // 关键词只过滤明细。图表依赖聚合统计，不深度监听台账中的每个字段。
 watch([stats, awardChart, orgChart], renderCharts, { flush: 'post' })
@@ -913,7 +950,6 @@ watch(() => route.query, () => applyRouteQuery())
 <style scoped>
 .event-origin { display:flex; gap:16px; align-items:center; flex-wrap:wrap; margin:8px 0 14px; color:var(--text-secondary,#576374); font-size:13px; }
 .event-origin a { color:var(--accent,#285eb8); font-weight:600; }
-.certificates-page { padding: 24px; }
 
 /* 拖拽导入遮罩：把 Excel 拖到页面任意处即可导入台账 */
 .page-drop-mask {
@@ -930,9 +966,6 @@ watch(() => route.query, () => applyRouteQuery())
   color: var(--accent, #3b82f6);
   pointer-events: none;
 }
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 12px; flex-wrap: wrap; }
-.page-header h2 { margin: 0; font-size: 20px; color: var(--text-primary); }
-.header-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 .panel { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 20px; }
 .panel-title { font-size: 15px; font-weight: 600; color: var(--text-primary); margin-bottom: 8px; }
@@ -943,45 +976,56 @@ watch(() => route.query, () => applyRouteQuery())
 
 .preview-stats { display: flex; gap: 24px; margin: 12px 0; }
 .stat { display: flex; flex-direction: column; }
-.stat .num { font-size: 22px; font-weight: 700; color: var(--cinnabar, #b0392b); }
+.stat .num { font-size: 22px; font-weight: 700; color: var(--accent); }
 .stat .lbl { font-size: 12px; color: var(--text-secondary); }
 .preview-dist { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 12px; }
 .dist-title { font-size: 13px; color: var(--text-secondary); margin-bottom: 6px; }
 .pill { display: inline-block; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 12px; padding: 2px 10px; font-size: 12px; margin: 0 6px 6px 0; }
 .warn-text { font-size: 12px; color: var(--text-secondary); }
 
-.stat-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 20px; }
-.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; text-align: center; box-shadow: var(--shadow-sm); }
-.stat-card .num { display: block; font-size: 26px; font-weight: 700; color: var(--text-primary); }
-.stat-card .lbl { font-size: 13px; color: var(--text-secondary); }
+.ctx-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 8px 14px; background: var(--accent-light); border-left: 3px solid var(--accent); border-radius: 6px; }
+.ctx-label { font-size: 13px; font-weight: 600; color: var(--accent); }
 
-.filter-bar { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
-.ctx-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; padding: 8px 14px; background: #f7ece9; border-left: 3px solid var(--cinnabar, #b0392b); border-radius: 6px; }
-.ctx-label { font-size: 13px; font-weight: 600; color: var(--cinnabar, #b0392b); }
+.charts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--desk-gap); margin-bottom:var(--desk-gap); }
+.chart-card { padding:16px 18px; }
+.chart-title { font-size:15px; font-weight:600; margin-bottom:10px; color:var(--text-primary); }
+.chart-plot { position:relative; height:172px; min-width:0; }
+@media (max-width:820px) { .charts { grid-template-columns: minmax(0,1fr); } }
 
-.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px; }
-.chart-card { min-width: 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; box-shadow: var(--shadow-sm); }
-@media (max-width: 820px) {
-  .charts { grid-template-columns: minmax(0,1fr); }
-  .stat-cards { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 10px; }
-  .stat-card { gap: 8px; padding: 10px; flex-wrap: wrap; }
-}
-.chart-title { font-size: 14px; font-weight: 600; margin-bottom: 12px; color: var(--text-primary); }
-.chart-card canvas { max-height: 280px; }
-
-.cert-table-wrap { background: var(--surface); border-radius: 12px; padding: 8px 16px 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); overflow-x: auto; }
+.ledger-view { display:flex; gap:18px; margin:-4px 0 12px; }
+.ledger-view:empty { display:none; }
+.chart-toggle { display:inline-flex; align-items:center; gap:6px; }
+.cert-table :is(.row-actions,.badge,.mono) { white-space:nowrap; }
+.cert-table td { overflow-wrap:anywhere; }
+.cert-table td:nth-child(3) { min-width:6em; }
+.cert-table td:nth-child(4) { min-width:7em; }
+.cert-table td:nth-child(6) { min-width:6em; }
+.cert-table-wrap { background: var(--surface); border-radius: 12px; padding: 0 0 8px; overflow-x: auto; }
 .cert-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cert-table th, .cert-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
 .cert-table th { color: var(--text-secondary); font-weight: 600; }
 .mono { font-family: ui-monospace, monospace; font-size: 12px; }
-.cell-warn { color: var(--cinnabar, #b0392b); }
+.cell-warn { color: var(--accent); }
 .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; }
-.a-gold { background: #f3e2dd; color: #b0392b; }
-.a-silver { background: #eee; color: #555; }
-.a-bronze { background: #f0e6da; color: #8a6d3b; }
-.a-copper { background: #e8eef0; color: #4a6b78; }
+.a-gold { background: var(--warning-light); color: var(--warning); }
+.a-silver { background: var(--border); color: var(--text-secondary); }
+.a-bronze { background: var(--warning-light); color: var(--warning); }
+.a-copper { background: var(--bg-secondary); color: var(--text-secondary); }
 .a-other { background: var(--bg-primary); color: var(--text-secondary); }
-.table-foot { margin-top: 12px; }
+.table-foot { position:sticky; left:0; padding:0 16px; }
+.cert-table tr:has(.sel-col input:checked) td { background:var(--accent-light); }
+.cert-table :is(th,td):last-child {
+  position:sticky; right:0;
+  box-shadow:-1px 0 var(--border);
+}
+.cert-table td:last-child { background:var(--surface); }
+.cert-table tr:hover td:last-child { background:var(--bg-secondary); }
+.cert-table .row-actions { flex-wrap:wrap; gap:8px; min-width:78px; max-width:148px; }
+.cert-table .print-hist { white-space:normal; }
+.cert-table .row-actions .btn-text { min-height:30px; }
+@media(max-width:640px) {
+  .cert-table :is(th,td):last-child { position:static; box-shadow:none; }
+}
 .ledger-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; color: var(--text-primary); }
 .quick-cell { min-width: 140px; max-width: 260px; }
 .quick-value { display: flex; align-items: center; gap: 8px; text-align: left; font: inherit; color: inherit; border: 1px solid transparent; background: transparent; cursor: text; padding: 5px; border-radius: 5px; overflow-wrap: anywhere; }
@@ -991,7 +1035,7 @@ watch(() => route.query, () => applyRouteQuery())
 .quick-editor { display: flex; flex-direction: column; gap: 5px; min-width: 160px; }
 .quick-input { width: 100%; min-width: 0; }
 .quick-controls { display: flex; gap: 12px; }
-.quick-error { font-size: 12px; line-height: 1.5; color: var(--danger, #b0392b); }
+.quick-error { font-size: 12px; line-height: 1.5; color: var(--danger); }
 .muted { color: var(--text-secondary); font-size: 13px; }
 
 .drawer-mask { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 1000; }
@@ -1001,28 +1045,24 @@ watch(() => route.query, () => applyRouteQuery())
 .drawer-row { display: flex; flex-direction: column; gap: 6px; }
 .drawer-label { font-size: 12px; color: var(--text-secondary); }
 .drawer-foot { padding: 14px 20px; border-top: 1px solid var(--border); }
-
-.btn-primary { background: var(--cinnabar, #b0392b); color: #fff; border: none; border-radius: 8px; padding: 8px 16px; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-.btn-secondary { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; cursor: pointer; }
-.btn-secondary.active,
-.btn-secondary.active:hover { background: var(--cinnabar, #b0392b); color: #fff; border-color: var(--cinnabar, #b0392b); }
-.btn-sm { padding: 6px 12px; font-size: 13px; }
-.btn-text { background: none; border: none; color: var(--cinnabar, #b0392b); cursor: pointer; font-size: 13px; }
-.btn-text.danger { color: #c0392b; }
+.btn-text { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 13px; }
+.btn-text.danger { color: var(--danger); }
 .empty-state { padding: 60px 20px; text-align: center; color: var(--text-secondary); }
 
 /* 证书批次条 */
 .session-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .session-label { font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
 .session-chips { display: flex; gap: 8px; flex-wrap: wrap; }
-.session-chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 18px; background: var(--bg-secondary); color: var(--text-primary); cursor: pointer; font-size: 13px; }
-.session-chip.active { border-color: var(--cinnabar, #b0392b); background: #f7ece9; color: var(--cinnabar, #b0392b); font-weight: 600; }
-.session-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-chip { display: inline-flex; align-items:center; min-width:0; max-width:100%; padding-right:4px; border: 1px solid var(--border); border-radius: 18px; background: var(--bg-secondary); color: var(--text-primary); cursor: pointer; font-size: 13px; }
+.session-chip.active { border-color: var(--accent); background: var(--accent-light); color: var(--accent); font-weight: 600; }
+.session-chip button { border:0; background:none; font:inherit; color:inherit; display:inline-flex; align-items:center; gap:8px; cursor:pointer; }
+.session-chip button:disabled { cursor:not-allowed; opacity:.54; }
+.session-chip .session-switch { padding:6px 4px 6px 12px; min-width:0; border-radius:16px; }
+.session-chip .session-del { padding:5px; border-radius:50%; }
+.session-chip .session-del:hover { color:var(--danger); background:var(--danger-light); }
+.session-name { max-width: min(200px, 47vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-count { background: rgba(0,0,0,0.06); border-radius: 10px; padding: 0 6px; font-size: 12px; }
-.session-chip.active .session-count { background: rgba(176,57,43,0.12); }
-.session-del { color: var(--text-secondary); font-size: 16px; line-height: 1; padding: 0 2px; }
-.session-del:hover { color: #c0392b; }
+.session-chip.active .session-count { background: var(--accent-light); }
 
 /* 行操作：填写与删除拉开间距，避免误点 */
 .row-actions { display: inline-flex; align-items: center; gap: 14px; }
@@ -1062,15 +1102,15 @@ watch(() => route.query, () => applyRouteQuery())
 }
 .print-sel-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .print-sel-list .pill { display: inline-block; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 2px 8px; font-size: 12px; }
-.print-warn { background: #fff8e1; border: 1px solid #ffe082; border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.print-warn .side-title { font-size: 13px; font-weight: 600; color: #8a6d00; }
+.print-warn { background: var(--warning-light); border: 1px solid var(--warning-light); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.print-warn .side-title { font-size: 13px; font-weight: 600; color: var(--warning); }
 .print-preflight { border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
 .print-preflight-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .print-preflight p { margin: 8px 0; line-height: 1.6; }
 .print-issue { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
 .print-issue-detail { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
 .print-issue button { flex-shrink: 0; }
-.print-check-error, .print-issue-error { color: var(--danger, #b0392b); }
+.print-check-error, .print-issue-error { color: var(--danger); }
 .print-check-ok { color: var(--success, #26734d); }
 
 /* 编号规则面板 */

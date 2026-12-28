@@ -16,6 +16,14 @@ Press `Ctrl+K` or `Command+K` to search by project, participant name or certific
 
 New users start with nine shortcuts in 常用. Follow the four numbered steps for registration, event operations, certificates and delivery. Existing users who finished onboarding keep the full menu (全部). Switch views at the top of the sidebar.
 
+## Custom fields
+
+On a project, organization or entrant form, choose **添加字段** (Add field). Enter a name and choose short text, multiline text, number, date, single choice or yes/no. Enter one choice per line. Add the field to the form and save the record. You can view the values on the detail page.
+
+For example, add a venue to a project, a billing name to an organization or a costume size to an entrant. Select **设为常用字段** to reuse the definition and choices on new records of the same kind. Values start blank. You can add a saved field to an older record or remove it and stop reusing it. Other saved records keep their original fields and values.
+
+CSV and registration Excel templates include reusable fields. To add your own column, keep the prefix as in `自定义·School`. Use ISO dates such as `2026-12-28`, the exact choice label, or 是 / 否 for yes/no. Unrecognized prefixed columns are imported as text. Blank cells are skipped. Select individual columns in CSV export or use a full backup to preserve field types, choices and reusable definitions.
+
 ## Project tasks
 
 ![Home with outstanding registrations, scheduling and packing for a sample project](images/desk.png)

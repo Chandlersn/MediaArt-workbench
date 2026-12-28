@@ -1,0 +1,175 @@
+import { test, expect } from '@playwright/test'
+import { readFile } from 'node:fs/promises'
+import * as XLSX from 'xlsx'
+import { STORAGE_KEYS } from '../../src/utils/auth-constants.js'
+
+test('三类表单添加、复用、编辑和移除自定义字段，报名模板沿用选手常用列', async ({ page, request }, testInfo) => {
+  const auth = await (await request.post('/api/auth/login', {
+    data: { username: 'browser-admin', password: 'Browser-test-only-2026!' }
+  })).json()
+  const headers = { Authorization: 'Bearer ' + auth.access_token }
+  const snapshot = async () => (await (await request.get('/api/data/export', { headers })).json()).data
+  const saved = await snapshot()
+  const keys = ['projects', 'organizations', 'players', 'projectFieldDefaults', 'organizationFieldDefaults', 'playerFieldDefaults']
+  const errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.addInitScript(({ user, keys }) => {
+    localStorage.setItem(keys.ACCESS_TOKEN, user.access_token)
+    localStorage.setItem(keys.REFRESH_TOKEN, user.refresh_token)
+    localStorage.setItem(keys.USER_INFO, JSON.stringify(user.user))
+    localStorage.setItem(keys.TOKEN_EXPIRES, String(Date.now() + user.expires_in * 1000))
+    localStorage.setItem('workbench_onboarding_done', '1')
+  }, { user: auth, keys: STORAGE_KEYS })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const go = path => page.goto('/#/' + path)
+  const button = name => page.getByRole('button', { name, exact: true })
+  const dialog = page.getByRole('dialog')
+  const input = name => page.getByLabel(name, { exact: true })
+  const select = async (name, option) => {
+    await page.getByRole('combobox', { name, exact: true }).click()
+    await page.getByRole('option', { name: option, exact: true }).click()
+  }
+  async function add(name, type, value, pinned = false, options = '') {
+    await button('添加字段').click()
+    await input('字段名称').fill(name)
+    if (type !== '单行文本') await select('字段类型', type)
+    if (options) await input('下拉选项').fill(options)
+    if (type === '下拉单选' || type === '是 / 否') await select('字段内容', value)
+    else await input('字段内容').fill(value)
+    if (pinned) await input('设为常用字段').check()
+    if (options) await page.screenshot({ path: testInfo.outputPath('field-dialog.png') })
+    await button('添加到表单').click()
+    await expect(dialog).toHaveCount(0)
+  }
+  const save = async (action, list) => {
+    await button(action).click()
+    await expect(page).toHaveURL(new RegExp('#/' + list + '$'))
+  }
+  try {
+    await page.setViewportSize({ width: 1440, height: 1160 })
+    await go('projects/new')
+    await page.getByPlaceholder('请输入项目名称').fill('夏日青年艺术展演')
+    await select('类型', '艺术展演')
+    await page.getByPlaceholder('请输入负责人姓名').fill('林青')
+    await page.locator('input[type=date]').first().fill('2027-06-19')
+    await page.locator('input[type=date]').last().fill('2027-06-20')
+    await page.getByPlaceholder('请输入项目描述').fill('两天四场演出，器乐与舞蹈分场进行。各团队按彩排顺序签到。')
+    await page.getByPlaceholder('请输入项目预算').fill('0')
+    await button('添加字段').click()
+    await input('字段名称').fill('预算')
+    await button('添加到表单').click()
+    await expect(dialog.getByRole('alert')).toContainText('固定字段重复')
+    await dialog.getByRole('button', { name: '取消' }).click()
+    await add('活动场地', '单行文本', '城市文化中心 · 大剧院', true)
+    await add('观众席位', '数字', '800')
+    await add('彩排日期', '日期', '2027-06-18', true)
+    await add('需要直播', '是 / 否', '否')
+    await input('观众席位').fill('960')
+    await button('创建项目').scrollIntoViewIfNeeded()
+    await input('观众席位').blur()
+    await page.screenshot({ path: testInfo.outputPath('project-fields.png') })
+    await save('创建项目', 'projects')
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    const project = (await snapshot()).projects.find(r => r.name === '夏日青年艺术展演')
+    expect(project.budget).toBe(0)
+    expect(project.extraFields.map(f => f.value)).toEqual(['城市文化中心 · 大剧院', '960', '2027-06-18', '否'])
+    await go('projects/' + project.id)
+    await page.reload()
+    await expect(page.getByText('城市文化中心 · 大剧院', { exact: true })).toBeVisible()
+    await go('projects/new')
+    await expect(input('活动场地')).toHaveValue('')
+    await expect(input('彩排日期')).toHaveValue('')
+    await expect(input('观众席位')).toHaveCount(0)
+    await go('organizations/new')
+    await page.getByPlaceholder('请输入机构名称').fill('青禾艺术社')
+    await add('开票说明', '多行文本', '统一开票\n按月寄送', true)
+    await expect(input('活动场地')).toHaveCount(0)
+    await save('添加机构', 'organizations')
+    const org = (await snapshot()).organizations.find(r => r.name === '青禾艺术社')
+    await go('organizations/' + org.id)
+    await expect(page.getByText('统一开票 按月寄送', { exact: true })).toBeVisible()
+    await go('organizations/' + org.id + '/edit')
+    await button('编辑字段 开票说明').click()
+    await input('字段名称').fill('发票寄送')
+    await button('应用修改').click()
+    await save('保存修改', 'organizations')
+    await go('organizations/new')
+    await expect(input('发票寄送')).toHaveValue('')
+    await go('organizations/' + org.id + '/edit')
+    await button('移除字段 发票寄送').click()
+    await dialog.getByRole('checkbox').check()
+    await button('确认移除').click()
+    await save('保存修改', 'organizations')
+    expect((await snapshot()).organizationFieldDefaults.fields).toEqual([])
+    await go('players/new')
+    await page.getByPlaceholder('请输入姓名').fill('陈小禾')
+    await select('类别', '舞蹈')
+    await page.locator('.wb-theme').click()
+    await add('服装尺码', '下拉单选', 'M', true, 'S\nM\nL\nXL')
+    await add('学校', '单行文本', '青禾实验学校')
+    await save('添加选手', 'players')
+    const player = (await snapshot()).players.find(r => r.name === '陈小禾')
+    await go('players/' + player.id)
+    await expect(page.getByText('青禾实验学校', { exact: true })).toBeVisible()
+    await go('players/' + player.id + '/edit')
+    await select('服装尺码', 'L')
+    await save('保存修改', 'players')
+    expect((await snapshot()).players.find(r => r.id === player.id).extraFields[0].value).toBe('L')
+    await go('players/new')
+    await expect(page.getByRole('combobox', { name: '服装尺码' })).toContainText('未填写')
+    await expect(input('学校')).toHaveCount(0)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await button('添加字段').click()
+    await expect(dialog).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await go('intake')
+    const file = page.waitForEvent('download')
+    await button('下载空白模板').click()
+    const book = XLSX.read(await readFile(await (await file).path()), { type: 'buffer', cellNF: true })
+    const sheet = book.Sheets[book.SheetNames[0]]
+    expect(sheet.M1.v).toBe('自定义·服装尺码')
+    expect(sheet.M2.z).toBe('@')
+    expect(sheet.N1).toBeUndefined()
+    sheet.A2 = { t: 's', v: '何小青' }
+    sheet.M2.v = 'S'
+    sheet.A3 = { t: 's', v: '许小林' }
+    sheet.M3.v = 'XS'
+    await page.locator('.intake-card input[type=file]').first().setInputFiles({
+      name: '报名.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' })
+    })
+    await expect(input('导入 许小林')).toBeDisabled()
+    await expect(input('导入 何小青')).toBeChecked()
+    await button('导入所选 1 人').click()
+    await page.locator('.confirm-dialog .btn-primary').click()
+    await expect(page.getByText('已导入 1 人，失败 0 人，跳过 1 行')).toBeVisible()
+    expect((await snapshot()).players.find(r => r.name === '何小青').extraFields[0]).toMatchObject({
+      name: '服装尺码', type: 'select', value: 'S'
+    })
+    await go('projects')
+    await button('批量导入').click()
+    const csv = page.waitForEvent('download')
+    await button('下载 CSV 模板').click()
+    const header = await readFile(await (await csv).path(), 'utf8')
+    expect(header).toContain('自定义·活动场地')
+    expect(header).toContain('自定义·彩排日期')
+    expect(header).not.toContain('自定义·观众席位')
+    await button('我已填好，去上传').click()
+    await dialog.locator('input[type=file]').first().setInputFiles({
+      name: '项目.csv', mimeType: 'text/csv', buffer: Buffer.from('项目名称,自定义·活动场地,自定义·彩排日期\n冬季音乐会,小剧场,2027-12-16')
+    })
+    await button('预览').click()
+    await button('确认导入 1 条').click()
+    await expect(dialog).toContainText('成功导入')
+    expect((await snapshot()).projects.find(r => r.name === '冬季音乐会').extraFields[1]).toMatchObject({
+      name: '彩排日期', type: 'date', value: '2027-12-16'
+    })
+    expect(errors).toEqual([])
+  } finally {
+    const data = Object.fromEntries(keys.map(key => [key, saved[key]]))
+    const response = await request.post('/api/data/import', { headers, data: { data } })
+    expect(response.status()).toBe(200)
+  }
+})

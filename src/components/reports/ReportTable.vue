@@ -157,10 +157,10 @@ th:last-child,td:last-child { padding-right:21px; }
 .muted,small,.note,.empty,:deep(.strip) { color:var(--text-secondary); }
 .when { display:block; margin-top:5px; font-weight:400; }
 .badge { background:var(--accent-light); color:var(--accent); font-size:12px; border-radius:6px; padding:4px 9px; font-weight:600; }
-.cert { background:color-mix(in srgb,#149b82 11%,var(--surface)); color:#117765; }
-.attention { color:#a55119; }
-[data-theme="dark"] .cert { color:#6ee4cc; }
-[data-theme="dark"] .attention { color:#ffb783; }
+.cert { background:color-mix(in srgb,#149b82 11%,var(--surface)); color:var(--success); }
+.attention { color:var(--warning); }
+[data-theme="dark"] .cert { color:var(--success); }
+[data-theme="dark"] .attention { color:var(--warning); }
 tr { transition:background-color .16s; }
 tbody tr:hover { background:color-mix(in srgb,var(--accent-light) 55%,var(--surface)); }
 .clickable { cursor:pointer; }

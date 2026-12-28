@@ -1,5 +1,5 @@
 """离线验证首启、跨版本备份、旧库迁移与出错保护。"""
-from contextlib import closing
+from contextlib import closing, ExitStack
 import http.client
 import shutil
 import time
@@ -17,6 +17,15 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / 'scripts/desktop.py'
+
+
+def test_cold_navigation_can_queue_a_burst_of_browser_connections():
+    from server.main import ThreadingWorkbenchServer, WorkbenchHTTPRequestHandler
+    # Model a busy accept loop, without sleeps or relying on thread scheduling.
+    with ThreadingWorkbenchServer(('127.0.0.1', 0), WorkbenchHTTPRequestHandler) as server:
+        with ExitStack() as connections:
+            for _ in range(16):
+                connections.enter_context(socket.create_connection(server.server_address, timeout=2))
 
 
 def launch(home, *args, success=True):

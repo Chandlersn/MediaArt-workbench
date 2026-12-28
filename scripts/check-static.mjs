@@ -43,7 +43,7 @@ const GLOBALS = new Set([
   'Symbol', 'Proxy', 'Reflect', 'Intl', 'BigInt', 'ArrayBuffer', 'Uint8Array',
   'parseInt', 'parseFloat', 'isNaN', 'isFinite', 'encodeURIComponent',
   'decodeURIComponent', 'encodeURI', 'decodeURI', 'structuredClone', 'queueMicrotask',
-  'defineProps', 'defineEmits', 'defineExpose', 'defineOptions', 'defineSlots',
+  'defineProps', 'defineEmits', 'defineExpose', 'defineOptions', 'defineSlots', 'defineModel',
   'withDefaults', 'process', 'globalThis', 'performance', 'crypto', 'atob', 'btoa',
   'getComputedStyle', 'ResizeObserver', 'AbortController', 'TextEncoder', 'TextDecoder',
   'undefined', 'NaN', 'Infinity', 'arguments',

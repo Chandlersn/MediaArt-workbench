@@ -13,8 +13,10 @@ CREATE TABLE IF NOT EXISTS projects (
     start_date TEXT,
     end_date TEXT,
     manager TEXT,
+    budget REAL,
     description TEXT,
     org_ids TEXT,  -- JSON 数组存储
+    extra_fields TEXT,
     created_at TEXT,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -35,6 +37,7 @@ CREATE TABLE IF NOT EXISTS organizations (
     phone TEXT,
     address TEXT,
     note TEXT,
+    extra_fields TEXT,
     created_at TEXT,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
@@ -59,6 +62,7 @@ CREATE TABLE IF NOT EXISTS players (
     stage_history TEXT,  -- JSON 数组存储
     id_card TEXT,
     custom_fields TEXT,  -- JSON 对象存储
+    extra_fields TEXT,
     created_at TEXT,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (org_id) REFERENCES organizations(id),

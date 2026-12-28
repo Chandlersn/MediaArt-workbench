@@ -1,4 +1,5 @@
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed, onMounted, onActivated } from 'vue'
 import { useChecklistStore } from '../stores/checklist'
 import { useProjectStore } from '../stores/project'
@@ -121,10 +122,10 @@ onActivated(async () => {
 </script>
 
 <template>
-  <div class="checklists-view">
+  <div class="checklists-view desk-page">
     <PageHeader title="清单" description="赛事全流程清单管理，确保每个环节不遗漏">
       <template #actions>
-        <CustomSelect
+        <CustomSelect aria-label="选择项目" style="width:240px"
           v-model="selectedProject"
           @change="handleProjectChange(selectedProject)"
         >
@@ -133,9 +134,7 @@ onActivated(async () => {
             {{ proj.name }}
           </option>
         </CustomSelect>
-        <button class="btn btn-secondary" :disabled="checklistStore.loading" @click="handleReset()">
-          重置清单
-        </button>
+        <button class="btn btn-secondary" :disabled="checklistStore.loading" @click="handleReset()"><WorkspaceIcon name="refresh" :size="16" />重置清单</button>
       </template>
     </PageHeader>
 
@@ -149,7 +148,7 @@ onActivated(async () => {
         v-for="tab in tabOptions"
         :key="tab.key"
         :class="['tab-btn', { active: activeTab === tab.key }]"
-        @click="handleSwitchTab(tab.key)"
+        :aria-pressed="activeTab === tab.key" @click="handleSwitchTab(tab.key)"
       >
         {{ tab.label }}
         <span class="tab-progress">{{ getTabProgress(tab.key).percent }}%</span>
@@ -256,46 +255,9 @@ onActivated(async () => {
 </template>
 
 <style scoped>
-.checklists-view {
-  max-width: 900px;
-  margin: 0 auto;
-}
-
 .save-error { color: var(--danger, #c0392b); margin: 0 0 16px; }
 
 /* ===== Tab 切换 ===== */
-.checklist-tabs {
-  display: flex;
-  gap: 4px;
-  margin-bottom: 24px;
-  border-bottom: 2px solid var(--border-color, #e8e8e8);
-  overflow-x: auto;
-}
-
-.tab-btn {
-  position: relative;
-  padding: 10px 20px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary, #666);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: color 0.2s, border-color 0.2s;
-  border-bottom: 2px solid transparent;
-  margin-bottom: -2px;
-}
-
-.tab-btn:hover {
-  color: var(--primary, #1890ff);
-}
-
-.tab-btn.active {
-  color: var(--primary, #1890ff);
-  border-bottom-color: var(--primary, #1890ff);
-}
-
 .tab-progress {
   display: inline-block;
   margin-left: 6px;
@@ -315,7 +277,7 @@ onActivated(async () => {
 /* ===== 清单网格 ===== */
 .checklist-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
   gap: 20px;
 }
 
@@ -327,7 +289,7 @@ onActivated(async () => {
 
 /* ===== 清单卡片 ===== */
 .checklist-card {
-  background: var(--bg-secondary, #fff);
+  background: var(--surface);
   border: 1px solid var(--border-color, #e8e8e8);
   border-radius: 12px;
   padding: 20px;
@@ -506,7 +468,7 @@ onActivated(async () => {
 }
 
 .confirm-modal {
-  background: var(--bg-secondary, #fff);
+  background: var(--surface);
   border-radius: 12px;
   width: 90%;
   max-width: 400px;
@@ -549,36 +511,6 @@ onActivated(async () => {
 }
 
 /* ===== 按钮样式 ===== */
-.btn-secondary {
-  padding: 6px 16px;
-  border: 1px solid var(--border-color, #d9d9d9);
-  border-radius: 6px;
-  background: var(--bg-secondary, #fff);
-  color: var(--text-primary, #333);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.btn-secondary:hover {
-  border-color: var(--primary, #1890ff);
-  color: var(--primary, #1890ff);
-}
-
-.btn-danger {
-  padding: 6px 16px;
-  border: none;
-  border-radius: 6px;
-  background: var(--danger, #ff4d4f);
-  color: #fff;
-  font-size: 13px;
-  cursor: pointer;
-  transition: opacity 0.2s;
-}
-
-.btn-danger:hover {
-  opacity: 0.85;
-}
 
 /* ===== 动画 ===== */
 .modal-fade-enter-active,

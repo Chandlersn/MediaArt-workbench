@@ -1,11 +1,8 @@
 <template>
-  <div class="report-page" :aria-busy="loading">
-    <header class="topline">
-      <div>
-        <h2>项目看板</h2>
-        <p v-if="report" class="subtle"><WorkspaceIcon name="clock" :size="14" />更新于 {{ reportTime(report.generatedAt) }}</p>
-      </div>
-      <div class="actions">
+  <div class="report-page desk-page" :aria-busy="loading">
+    <PageHeader title="项目看板">
+      <template v-if="report" #description><WorkspaceIcon name="clock" :size="14" />更新于 {{ reportTime(report.generatedAt) }}</template>
+      <template #actions>
         <button class="btn-secondary" :disabled="busy" @click="load">
           <WorkspaceIcon name="refresh" :size="16" :class="{ spinning: loading }" />刷新
         </button>
@@ -15,8 +12,8 @@
         <button class="btn-primary" :disabled="!report || busy" @click="download">
           <WorkspaceIcon name="download" :size="16" />{{ exporting ? '正在生成…' : '导出项目报表' }}
         </button>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
     <section v-if="projects.length" class="selector">
       <label>
         <WorkspaceIcon name="folder" :size="19" />
@@ -60,6 +57,7 @@
 </template>
 
 <script setup>
+import PageHeader from '../components/PageHeader.vue'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../services/http.js'
@@ -148,11 +146,8 @@ onBeforeUnmount(() => { sequence++ })
 </script>
 
 <style scoped>
-.report-page { max-width:1460px; margin:auto; padding:24px; font-variant-numeric:tabular-nums; color:var(--text-primary); }
-.topline,.actions,.selector,.selector label,.dates,.subtle,.detail { display:flex; align-items:center; gap:10px; }
-.topline,.actions,.selector { flex-wrap:wrap; }
-.topline { justify-content:space-between; margin-bottom:18px; }
-.topline h2 { font-size:25px; margin:0; line-height:1.3; }
+.selector,.selector label,.dates,.detail { display:flex; align-items:center; gap:10px; min-width:0; }
+.selector,.dates { flex-wrap:wrap; }
 .subtle,.dates,.privacy { color:var(--text-secondary); font-size:13px; }
 .subtle { margin:6px 0 0; gap:6px; }
 .selector,.notice { background:var(--surface); border:1px solid var(--border); border-radius:15px; }

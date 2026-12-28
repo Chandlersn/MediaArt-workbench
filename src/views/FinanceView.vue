@@ -1,48 +1,23 @@
 <template>
-  <div class="finance-page">
-    <div class="page-header">
-      <h2>运营管理</h2>
-      <div class="header-actions">
-        <button class="btn-secondary" @click="exportReport">导出报表</button>
-        <button class="btn-primary" @click="handleAdd">添加记录</button>
-      </div>
-    </div>
+  <div class="finance-page desk-page">
+    <PageHeader title="运营管理">
+      <template #actions>
+        <button class="btn-secondary" @click="exportReport"><WorkspaceIcon name="download" :size="16" />导出报表</button>
+        <button class="btn-primary" @click="handleAdd"><WorkspaceIcon name="plus" :size="16" />添加记录</button>
+      </template>
+    </PageHeader>
 
-    <div class="finance-stats">
-      <div class="stat-card income">
-        <div class="stat-icon">↑</div>
-        <div class="stat-content">
-          <div class="stat-value">{{ formatCurrency(stats.totalIncome) }}</div>
-          <div class="stat-label">总收入</div>
-        </div>
-      </div>
-      <div class="stat-card expense">
-        <div class="stat-icon">↓</div>
-        <div class="stat-content">
-          <div class="stat-value">{{ formatCurrency(stats.totalExpense) }}</div>
-          <div class="stat-label">总支出</div>
-        </div>
-      </div>
-      <div class="stat-card profit">
-        <div class="stat-icon">¥</div>
-        <div class="stat-content">
-          <div class="stat-value">{{ formatCurrency(stats.netBalance) }}</div>
-          <div class="stat-label">净利润</div>
-        </div>
-      </div>
-      <div class="stat-card monthly">
-        <div class="stat-icon">◆</div>
-        <div class="stat-content">
-          <div class="stat-value">{{ formatCurrency(stats.monthlyProfit) }}</div>
-          <div class="stat-label">本月盈亏</div>
-        </div>
-      </div>
+    <div class="finance-stats desk-metrics">
+      <DeskMetric icon="income" label="总收入" :value="formatCurrency(stats.totalIncome)" />
+      <DeskMetric icon="expense" label="总支出" :value="formatCurrency(stats.totalExpense)" />
+      <DeskMetric icon="finance" label="净利润" :value="formatCurrency(stats.netBalance)" />
+      <DeskMetric icon="calendar" label="本月盈亏" :value="formatCurrency(stats.monthlyProfit)" />
     </div>
 
     <div class="finance-charts">
       <div class="chart-card">
         <h3 class="chart-title">收支趋势</h3>
-        <canvas ref="trendChartEl" id="financeTrendChart"></canvas>
+        <div class="chart-plot"><canvas ref="trendChartEl" id="financeTrendChart"></canvas></div>
       </div>
       <div class="chart-card">
         <h3 class="chart-title">分类占比</h3>
@@ -58,7 +33,7 @@
             @click="switchPieChart('expense')"
           >支出</button>
         </div>
-        <canvas ref="categoryChartEl" id="financeCategoryChart"></canvas>
+        <div class="chart-plot"><canvas ref="categoryChartEl" id="financeCategoryChart"></canvas></div>
       </div>
     </div>
 
@@ -86,24 +61,24 @@
         class="search-input"
         placeholder="搜索摘要..."
       />
-      <CustomSelect v-model="filterYear">
+      <CustomSelect aria-label="筛选年份" v-model="filterYear">
         <option value="all">全部年份</option>
         <option v-for="year in yearOptions" :key="year" :value="year">{{ year }}</option>
       </CustomSelect>
-      <CustomSelect v-model="filterType">
+      <CustomSelect aria-label="筛选类型" v-model="filterType">
         <option value="all">全部类型</option>
         <option value="收入">收入</option>
         <option value="支出">支出</option>
       </CustomSelect>
-      <CustomSelect v-model="filterOrg">
+      <CustomSelect aria-label="筛选机构" v-model="filterOrg">
         <option value="all">全部机构</option>
         <option v-for="org in organizations" :key="org.id" :value="org.id">{{ org.name }}</option>
       </CustomSelect>
-      <CustomSelect v-model="filterProject">
+      <CustomSelect aria-label="筛选项目" v-model="filterProject">
         <option value="all">全部项目</option>
         <option v-for="project in projects" :key="project.id" :value="project.id">{{ project.name }}</option>
       </CustomSelect>
-      <CustomSelect v-model="filterMonth">
+      <CustomSelect aria-label="筛选月份" v-model="filterMonth">
         <option value="all">全部月份</option>
         <option value="01">1月</option>
         <option value="02">2月</option>
@@ -167,7 +142,7 @@
       <div class="pagination-info">
         <span>共 <span id="financeTotalCount">{{ filteredRecords.length }}</span> 条记录</span>
         <span>每页:</span>
-        <CustomSelect v-model="pageSize" @change="changePageSize">
+        <CustomSelect aria-label="每页条数" v-model="pageSize" @change="changePageSize">
           <option :value="10">10</option>
           <option :value="20">20</option>
           <option :value="50">50</option>
@@ -207,6 +182,10 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import { chartPalette, useChartTheme, applyChartTheme } from '../composables/useChartTheme.js'
+import DeskMetric from '../components/DeskMetric.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Modal from '../components/Modal.vue'
@@ -496,22 +475,19 @@ const initTrendChart = () => {
         {
           label: '收入',
           data: monthlyData.income,
-          borderColor: '#ef4444',
-          backgroundColor: 'rgba(239, 68, 68, 0.1)',
           fill: true,
           tension: 0.4
         },
         {
           label: '支出',
           data: monthlyData.expense,
-          borderColor: '#10b981',
-          backgroundColor: 'rgba(16, 185, 129, 0.1)',
           fill: true,
           tension: 0.4
         }
       ]
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
@@ -527,6 +503,7 @@ const initTrendChart = () => {
       }
     }
   })
+  applyChartTheme(trendChart, chartPalette())
 }
 
 const updatePieChart = () => {
@@ -554,11 +531,11 @@ const updatePieChart = () => {
     data: {
       labels: categoryData.labels,
       datasets: [{
-        data: categoryData.values,
-        backgroundColor: ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16']
+        data: categoryData.values
       }]
     },
     options: {
+      animation: false,
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
@@ -566,7 +543,13 @@ const updatePieChart = () => {
       }
     }
   })
+  applyChartTheme(categoryChart, chartPalette())
 }
+
+useChartTheme(palette => {
+  if (trendChart) applyChartTheme(trendChart, palette)
+  if (categoryChart) applyChartTheme(categoryChart, palette)
+})
 
 const getMonthlyData = () => {
   const monthly = {}
@@ -618,111 +601,11 @@ watch(filteredRecords, () => {
 </script>
 
 <style scoped>
-.finance-page {
-  padding: 0;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.page-header h2 {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.header-actions {
-  display: flex;
-  gap: 12px;
-}
-
-.finance-stats {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.stat-card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.stat-card .stat-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  font-weight: 600;
-}
-
-.stat-card.income .stat-icon {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-}
-
-.stat-card.expense .stat-icon {
-  background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
-}
-
-.stat-card.profit .stat-icon {
-  background: rgba(59, 130, 246, 0.1);
-  color: #3b82f6;
-}
-
-.stat-card.monthly .stat-icon {
-  background: rgba(245, 158, 11, 0.1);
-  color: #f59e0b;
-}
-
-.stat-card .stat-content {
-  flex: 1;
-}
-
-.stat-card .stat-value {
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.stat-card .stat-label {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.finance-charts {
-  display: grid;
-  grid-template-columns: 1.5fr 1fr;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.chart-card {
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 16px;
-}
-
-.chart-card canvas {
-  max-height: 200px;
-}
-
+.finance-stats :deep(.stat-value) { font-size:20px; }
+.finance-charts { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:var(--desk-gap); margin-bottom:var(--desk-gap); }
+.chart-card { padding:16px 18px; display:flex; flex-direction:column; min-height:276px; }
+.chart-plot { flex:1; min-height:150px; position:relative; }
+.chart-plot canvas { position:absolute; inset:0; }
 .chart-title {
   font-size: 14px;
   font-weight: 600;
@@ -748,7 +631,7 @@ watch(filteredRecords, () => {
 
 .chart-tab.active {
   background: var(--primary-color);
-  color: white;
+  color: var(--text-inverse);
   border-color: var(--primary-color);
 }
 
@@ -787,28 +670,6 @@ watch(filteredRecords, () => {
 .category-stat-value {
   font-size: 16px;
   font-weight: 600;
-  color: var(--text-primary);
-}
-
-.filter-bar {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 16px;
-  padding: 16px;
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-}
-
-.search-input {
-  flex: 1;
-  min-width: 150px;
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: 13px;
-  background: var(--bg-primary);
   color: var(--text-primary);
 }
 
@@ -864,11 +725,11 @@ watch(filteredRecords, () => {
 }
 
 .finance-item.income {
-  border-left: 3px solid #ef4444;
+  border-left: 3px solid var(--danger);
 }
 
 .finance-item.expense {
-  border-left: 3px solid #10b981;
+  border-left: 3px solid var(--success);
 }
 
 .finance-item-main {
@@ -891,12 +752,12 @@ watch(filteredRecords, () => {
 
 .finance-type-badge.income {
   background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .finance-type-badge.expense {
   background: rgba(16, 185, 129, 0.1);
-  color: #10b981;
+  color: var(--success);
 }
 
 .finance-category {
@@ -931,11 +792,11 @@ watch(filteredRecords, () => {
 }
 
 .finance-amount.income {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .finance-amount.expense {
-  color: #10b981;
+  color: var(--success);
 }
 
 .finance-item-meta {
@@ -964,7 +825,7 @@ watch(filteredRecords, () => {
 }
 
 .btn-icon-text.danger:hover {
-  color: #ef4444;
+  color: var(--danger);
 }
 
 .pagination {
@@ -1002,14 +863,12 @@ watch(filteredRecords, () => {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 13px;
   cursor: pointer;
 }
 
 .btn-page.active {
   background: var(--primary-color);
-  color: white;
+  color: var(--text-inverse);
   border-color: var(--primary-color);
 }
 
@@ -1018,54 +877,6 @@ watch(filteredRecords, () => {
   text-align: center;
   color: var(--text-secondary);
   font-size: 14px;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  transition: all 0.2s;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-secondary {
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-}
-
-.btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-light);
-}
-
-.btn-danger {
-  background: #ef4444;
-  color: white;
-}
-
-.btn-danger:hover {
-  background: #dc2626;
-}
-
-.btn-sm {
-  padding: 6px 12px;
-  font-size: 13px;
 }
 
 .btn-text {
@@ -1094,13 +905,5 @@ watch(filteredRecords, () => {
 [data-theme="dark"] .stat-card.expense .stat-icon { background: var(--success-light); color: var(--success); }
 [data-theme="dark"] .stat-card.profit .stat-icon { background: var(--accent-light); color: var(--accent); }
 [data-theme="dark"] .stat-card.monthly .stat-icon { background: var(--warning-light); color: var(--warning); }
-[data-theme="dark"] .finance-item.income { border-left-color: var(--danger); }
-[data-theme="dark"] .finance-item.expense { border-left-color: var(--success); }
-[data-theme="dark"] .finance-type-badge.income { background: var(--danger-light); color: var(--danger); }
-[data-theme="dark"] .finance-type-badge.expense { background: var(--success-light); color: var(--success); }
-[data-theme="dark"] .finance-amount.income { color: var(--danger); }
-[data-theme="dark"] .finance-amount.expense { color: var(--success); }
 [data-theme="dark"] .btn-icon-text.danger:hover { color: var(--danger); }
-[data-theme="dark"] .btn-danger { background: var(--danger); }
-[data-theme="dark"] .btn-danger:hover { background: #b91c1c; }
 </style>

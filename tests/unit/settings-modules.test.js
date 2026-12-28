@@ -17,7 +17,7 @@ describe('设置 · 数据导出', () => {
     }, { players: true }, { players: fields.map(f => f.key) })
     assert.equal(csv.charCodeAt(0), 0xfeff)
     const matrix = parseCsv(csv, { matrix: true })
-    assert.deepEqual(matrix[1], ['姓名', '自定义字段', 'ID', 'c,d', 'x.z'])
+    assert.deepEqual(matrix[1], ['姓名', '报名信息（作品与指导老师等）', 'ID', 'c,d', 'x.z'])
     assert.deepEqual(matrix[2], ['甲\n乙', '{"a":1}', 'A', '', ''])
     assert.deepEqual(matrix[3], ['姓名,"别称"', '', 'B', 'false', '0'])
     assert.doesNotMatch(csv, /private|other/)

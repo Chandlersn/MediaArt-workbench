@@ -6,6 +6,15 @@
 </template>
 <script>
 const paths = {
+  prev: 'M15 6l-6 6 6 6',
+  trash: 'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  edit: 'M4 16 16 4a2.8 2.8 0 0 1 4 4L8 20l-5 1 1-5ZM14 6l4 4',
+  back: 'M19 12H5m6-6-6 6 6 6',
+  income: 'M5 5v14h14M5 19 19 5',
+  expense: 'M5 19 19 5M5 5h14v14',
+  warning: 'M12 3 1.8 21h20.4L12 3zm0 6v5m0 3v.2',
+  monitor: 'M3 4h18v12H3zM12 16v4m-5 0h10',
+  code: 'm7 7-5 5 5 5M17 7l5 5-5 5M14 4l-4 16',
   home: 'M3 4h7v9H3zM14 4h7v5h-7zM3 17h7v3H3zM14 13h7v7h-7z',
   chart: 'M3 20h18M5 16v-4m7 4V8m7 8V4',
   copy: 'M8 8h12v13H8zM4 16V3h12',

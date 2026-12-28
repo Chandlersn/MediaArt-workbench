@@ -103,7 +103,7 @@ button { cursor: pointer; } button:disabled { opacity: .45; cursor: not-allowed;
 .preview-paper { position: relative; margin: 0 auto; background: white; box-shadow: 0 4px 18px #0002; }
 iframe { position: absolute; inset: 0; border: 0; transform-origin: top left; background: white; }
 .preview-placeholder { min-height: 260px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--text-secondary); padding: 20px; text-align: center; font-size: 13px; }
-.preview-error { color: var(--danger, #b0392b); }
+.preview-error { color: var(--danger); }
 .preview-pagination { justify-content: center; padding-bottom: 8px; }
 .preview-caption, .preview-note { text-align: center; color: var(--text-secondary); font-size: 12px; padding: 0 18px; }
 .preview-note { line-height: 1.6; margin: 8px 0 14px; }

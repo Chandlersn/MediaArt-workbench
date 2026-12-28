@@ -4,7 +4,7 @@
       <h3>合并报名表</h3>
       <button class="btn-secondary btn-sm push" @click="downloadTemplate">下载空白模板</button>
     </div>
-    <p class="muted">可同时选择多份 Excel 和 CSV。自动识别姓名、电话、机构、项目、赛段等列，先核对再导入。</p>
+    <p class="muted">可同时选择多份 Excel 和 CSV。模板包含常用字段，也可自行增加「自定义·字段名」列。先核对再导入。</p>
     <p v-if="!context.permissions.canImport" class="warn">当前账号没有选手导入权限。</p>
     <template v-else>
       <FileDropArea multiple accept=".xlsx,.xls,.csv" button-text="选择报名表" :disabled="locked"
@@ -77,7 +77,7 @@
         </p>
         <div class="table-box">
           <table>
-            <thead><tr><th>选择</th><th>姓名 / 来源</th><th>机构 / 项目</th><th>类别 / 赛段</th><th v-if="hasWork">作品名称 / 指导老师</th><th>联系电话</th><th>核对结果</th></tr></thead>
+            <thead><tr><th>选择</th><th>姓名 / 来源</th><th>机构 / 项目</th><th>类别 / 赛段</th><th v-if="hasWork">作品名称 / 指导老师</th><th v-if="hasExtra">自定义字段</th><th>联系电话</th><th>核对结果</th></tr></thead>
             <tbody>
               <tr v-for="r in visible" :key="r.index">
                 <td><input type="checkbox" :aria-label="'导入 ' + r.player.name" v-model="r.checked" @change="markChoice(r)" :disabled="locked || !!r.error"></td>
@@ -85,6 +85,7 @@
                 <td>{{ context.orgNames.get(r.player.org_id) || '未分配' }}<small>{{ context.projectNames.get(r.player.project_id) || '未分配' }}</small></td>
                 <td>{{ [r.player.category, r.player.level].filter(Boolean).join(' · ') || '—' }}<small>{{ r.player.stage }}</small></td>
                 <td v-if="hasWork">{{ r.player.customFields?.workName || '—' }}<small>{{ r.player.customFields?.instructor || '—' }}</small></td>
+                <td v-if="hasExtra"><small v-for="[name, value] in r.extras" :key="name">{{ name }} · {{ value }}</small></td>
                 <td>{{ r.player.phone || '—' }}</td>
                 <td :class="r.error || r.duplicate || r.review ? 'warn' : 'good'">{{ r.error || (r.duplicate ? '疑似重复' : r.review ? '跨项目待核对' : '可导入') }}</td>
               </tr>
@@ -103,6 +104,7 @@ import FileDropArea from '../FileDropArea.vue'
 import PageStrip from './PageStrip.vue'
 import { previewRegistration, readRegistrations } from '../../utils/registration.js'
 import { newImportId } from '../../utils/importCsv.js'
+import { extraHeader } from '../../utils/extraFields.js'
 import { fetchWithAuth } from '../../services/http.js'
 import { getAuthSession } from '../../utils/auth-constants.js'
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
@@ -134,6 +136,7 @@ function scopeTitle(scope) {
 }
 const rows = ref([])
 const hasWork = computed(() => rows.value.some(r => r.player.customFields))
+const hasExtra = computed(() => rows.value.some(r => r.extras.length))
 const unassignedWorks = computed(() => rows.value.filter(r => !r.error && r.player.customFields && !r.player.project_id).length)
 const skipped = new Set()
 const warnings = ref([])
@@ -176,13 +179,15 @@ async function downloadTemplate() {
   try {
     const { utils, writeFile } = await import('xlsx')
     const book = utils.book_new()
-    const columns = ['姓名', '性别', '机构', '所属项目', '赛段', '类别', '级别', '联系电话', '身份证号', '备注', '作品名称', '指导老师']
+    const extras = props.context.extraDefaults.map(extraHeader)
+    const columns = ['姓名', '性别', '机构', '所属项目', '赛段', '类别', '级别', '联系电话', '身份证号', '备注', '作品名称', '指导老师', ...extras]
     const sheet = utils.aoa_to_sheet([columns])
-    sheet['!cols'] = [14, 9, 24, 24, 12, 12, 12, 20, 26, 30, 32, 20].map(wch => ({ wch }))
+    sheet['!cols'] = [14, 9, 24, 24, 12, 12, 12, 20, 26, 30, 32, 20, ...extras.map(() => 22)].map(wch => ({ wch }))
+    const textCols = ['H', 'I', ...extras.map((_, i) => utils.encode_col(i + 12))]
     for (let i = 2; i <= 501; i++) {
-      for (const col of ['H', 'I']) sheet[col + i] = { t: 's', v: '', z: '@' }
+      for (const col of textCols) sheet[col + i] = { t: 's', v: '', z: '@' }
     }
-    sheet['!ref'] = 'A1:L501'
+    sheet['!ref'] = 'A1:' + utils.encode_col(columns.length - 1) + '501'
     utils.book_append_sheet(book, sheet, '报名名单')
     writeFile(book, '选手报名表模板.xlsx')
   } catch (e) { toast.error(e.message) }

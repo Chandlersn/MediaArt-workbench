@@ -208,7 +208,7 @@ const handleChangePassword = async () => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--overlay);
   display: none;
   justify-content: center;
   align-items: center;
@@ -233,6 +233,7 @@ const handleChangePassword = async () => {
 }
 
 .modal-header {
+  background:var(--banner);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -281,21 +282,7 @@ const handleChangePassword = async () => {
   color: var(--danger);
 }
 
-.form-input {
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  outline: none;
-  transition: all var(--transition-fast);
-  background-color: var(--surface);
-}
-
-.form-input:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-light);
-}
+.form-input { min-height:42px; }
 
 .form-error {
   color: var(--danger);
@@ -310,27 +297,7 @@ const handleChangePassword = async () => {
   margin-top: 20px;
 }
 
-.btn-primary {
-  width: 100%;
-  padding: 12px 24px;
-  background: var(--accent);
-  color: var(--text-inverse);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
+.btn-primary { width:100%; min-height:42px; }
 
 .login-tip {
   margin-top: 16px;
@@ -371,7 +338,8 @@ const handleChangePassword = async () => {
 .password-field input { padding-right:45px; }
 .password-field button { position:absolute; top:50%; right:4px; margin-top:-18px; }
 .password-field button[aria-pressed=true] { color:var(--accent); background:var(--accent-light); }
-.login-modal .modal-header { display:flex; align-items:center; gap:12px; }
+.login-modal .modal-header {
+  background:var(--banner); display:flex; align-items:center; gap:12px; }
 .login-modal .modal-header h3 { flex:1; text-align:left; }
 .login-modal .form-actions .btn-primary { width:100%; min-height:42px; }
 </style>

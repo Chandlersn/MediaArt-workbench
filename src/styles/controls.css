@@ -1,0 +1,131 @@
+/* Buttons and inputs also live in teleported dialogs, outside .main-content. */
+button, input, select, textarea { font-family: inherit; }
+button, summary, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+input:is([type="checkbox"], [type="radio"]) { accent-color: var(--accent); cursor: pointer; }
+button, a, input, select, [tabindex] { scroll-margin-block: calc(var(--bar, 64px) + 12px) 18px; }
+:where(button, a, summary, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+:is(.btn-primary, .btn-secondary, .btn-danger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: var(--control-height);
+  padding: 7px 15px;
+  max-width: 100%;
+  border-radius: var(--radius-md);
+  border: 1px solid transparent;
+  line-height: 1.4;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color .16s, border-color .16s, color .16s, box-shadow .16s, transform .16s;
+}
+.btn-primary { background: var(--accent); color: var(--text-inverse); }
+.btn-primary:not(:disabled):hover {
+  background: var(--accent-hover);
+  box-shadow: 0 4px 10px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.btn-secondary { background: var(--surface); border-color: var(--border); color: var(--text-primary); }
+.btn-secondary:not(:disabled, [aria-disabled="true"]):hover, .btn-secondary.active {
+  background: var(--accent-light);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.btn-danger { background: var(--danger); color: var(--text-inverse); }
+.btn-danger:not(:disabled):hover { background: var(--danger-hover); }
+.btn-sm { min-height: 32px; font-size: 13px; padding: 5px 11px; }
+.desk-actions :is(.btn-sm, .btn-primary, .btn-secondary) { min-height: var(--control-height); font-size: 14px; }
+:is(.btn-primary, .btn-secondary, .btn-danger):not(:disabled, [aria-disabled="true"]):active {
+  transform: scale(.97);
+}
+:is(.btn-primary, .btn-secondary, .btn-danger, .btn-text, .form-input, .search-input):is(:disabled, [aria-disabled=true]) {
+  cursor: not-allowed;
+  opacity: .54;
+  box-shadow: none;
+}
+
+.form-group :where(input:not([type=checkbox],[type=radio],[type=color],[type=file]), textarea, select),
+.form-input, .search-input, .form-textarea, .custom-select-trigger,
+.desk-page :where(input[type="date"], input[type="datetime-local"], input[type="search"], select, textarea) {
+  color: var(--text-primary);
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  min-height: var(--control-height);
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 8px 12px;
+  transition: border-color .15s, box-shadow .15s, background-color .15s;
+}
+.form-input, .form-textarea { width: 100%; }
+.search-input { flex: 1 1 240px; }
+textarea.form-input, .form-textarea { resize: vertical; }
+input::placeholder, textarea::placeholder { color: var(--text-tertiary); }
+:where(.form-input, .search-input, select, textarea):enabled:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+:is(.app-container, body) :is(.form-input, .search-input, .custom-select-trigger, textarea,
+  input:not([type=checkbox],[type=radio],[type=file],[type=range],[type=color]), select):focus,
+.custom-select-trigger.is-active {
+  border-color: var(--accent);
+  box-shadow: var(--wb-outline);
+  outline: none;
+}
+:where(.form-input, textarea, input, select)[aria-invalid=true], .form-group.has-error .form-input {
+  border-color: var(--danger);
+}
+input:autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--surface) inset;
+  -webkit-text-fill-color: var(--text-primary);
+}
+.desk-page .filter-bar, .desk-page .batch-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-block: 0 var(--desk-gap);
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--desk-radius);
+  box-shadow: var(--panel-shadow);
+}
+.filter-bar > .custom-select { min-width: 138px; }
+.filter-bar :is(.custom-select, .filter-group) { max-width: 100%; }
+.filter-bar .btn-sm { min-height: var(--control-height); }
+.desk-page .batch-actions {
+  position: sticky;
+  bottom: 12px;
+  z-index: 15;
+  margin-top: var(--desk-gap);
+  font-size: 14px;
+  color: var(--text-primary);
+  border-color: var(--banner-border);
+  box-shadow: var(--shadow-lg);
+}
+.batch-actions button:first-of-type { margin-left: auto; }
+@media (max-width: 1140px) {
+  .desk-actions :is(.btn-primary, .btn-secondary, .btn-danger) { padding-inline: 11px; }
+}
+@media (max-width: 620px) {
+  .desk-page .filter-bar, .desk-page .batch-actions { padding: 12px; gap: 8px; }
+  .filter-bar > .search-input { flex-basis: 100%; }
+  .filter-bar > .custom-select { flex: 1 1 120px; min-width: 0; }
+  .desk-actions :is(.btn-primary, .btn-secondary, .btn-danger) { font-size: 13px; padding-inline: 10px; }
+  .batch-actions button:first-of-type { margin-left: 0; }
+}
+
+body:has(.modal-overlay .modal-box, .confirm-dialog-overlay, .modal-overlay .login-modal) { overflow: hidden; }
+:is(.modal-overlay, .confirm-dialog-overlay, .drawer-mask, .login-overlay) { background-color: var(--overlay); }
+:is(.modal-overlay, .confirm-dialog-overlay) :is(.modal-box, .modal-content, .confirm-dialog) {
+  max-width: calc(100vw - 28px);
+  border-radius: var(--desk-radius);
+}
+.modal-overlay :is(.modal-footer, .modal-actions) { flex-wrap: wrap; }

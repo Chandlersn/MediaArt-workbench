@@ -10,7 +10,7 @@
     <div class="submit-card">
       <!-- 链接不可用（无效 / 过期 / 已撤销） -->
       <div v-if="fatal" class="fatal">
-        <div class="fatal-icon">⚠️</div>
+        <div class="fatal-icon"><WorkspaceIcon name="warning" :size="26" /></div>
         <h1 class="fatal-title">链接不可用</h1>
         <p class="fatal-msg">{{ fatal }}</p>
         <p class="fatal-hint">如需继续提交资料，请联系主办方重新获取链接。</p>
@@ -74,6 +74,7 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 
@@ -160,8 +161,8 @@ onMounted(load)
 <style scoped>
 .submit-page {
   min-height: 100vh;
-  background: var(--bg-primary);
   padding: 24px 16px 48px;
+  background: var(--banner);
   box-sizing: border-box;
 }
 
@@ -361,9 +362,6 @@ onMounted(load)
 }
 
 @media (max-width: 480px) {
-  .submit-page {
-    padding: 12px 10px 32px;
-  }
   .submit-card {
     padding: 20px 16px;
     border-radius: var(--radius-md);

@@ -49,7 +49,11 @@ Select 批印坊 next to the date on Home to check the detected version, scan ag
 
 ### Windows desktop
 
-If you have the Windows x64 installer, run `MediaArt-Workbench-2.14.0-win-x64.exe` and open the desktop shortcut. The installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations.
+Version 2.16.0 adds [custom fields](docs/workflows.en.md#custom-fields) to projects, organizations and entrants. Keep a field on one record or reuse it on new forms and import templates. Each new record starts with blank values.
+
+[Download for Windows x64](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256 checksum](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [Release notes](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0)
+
+The unsigned installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations. Run the installer, then open the desktop shortcut.
 
 On the first launch with an empty database, the app creates an `admin` account. Find its initial password in `%APPDATA%\MediaArt-workbench\workbench\data\initial_password.txt`. Change it after signing in and protect the password file.
 

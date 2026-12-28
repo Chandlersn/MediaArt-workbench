@@ -63,7 +63,7 @@ const states = [
 
 <style scoped>
 .progress-grid {
-  --green:#149b82; --gray:color-mix(in srgb,var(--text-secondary) 18%,var(--surface));
+  --green:var(--teal); --gray:color-mix(in srgb,var(--text-secondary) 18%,var(--surface));
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin-bottom:16px;
 }
 .metric {
@@ -94,9 +94,9 @@ a:hover { text-decoration:underline; }
 .legend i,.state i { width:8px; height:8px; border-radius:50%; flex-shrink:0; }
 .present,.sent { background:var(--accent); }
 .received { background:var(--green); }
-.absent,.missingOrg { background:#ee9564; }
+.absent,.missingOrg { background:var(--amber); }
 .pending,.unpacked { background:var(--gray); }
-.ready { background:#9c83df; }
+.ready { background:var(--violet); }
 .delivery-content { justify-content:space-evenly; gap:clamp(18px,2.5vw,40px); }
 .wheel {
   flex-shrink:0; width:clamp(108px,9vw,144px); aspect-ratio:1; border-radius:50%; padding:12px;

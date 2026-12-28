@@ -40,6 +40,7 @@ from typing import Dict, Any, List, Optional
 from urllib.parse import unquote
 
 from server.database.store import data_store
+from server.database.extra_fields import import_columns
 from server.resources.file_names import _content_disposition, valid_entity_name
 from server.resources.locations import get_archives_dir
 from server.archive.taxonomy import strip_seq, MATERIAL_TYPE_TO_SUBDIR
@@ -47,6 +48,7 @@ from server.utils.auth_middleware import extract_user_from_request
 from server.materials.intake import player_directory
 from server.utils.trash import send_to_trash
 from server.utils.permissions import has_permission
+from server.utils.validators import project_budget
 
 logger = logging.getLogger(__name__)
 
@@ -434,6 +436,7 @@ class MaterialsRouter:
             if payload['rosterRevision'] != current:
                 return _ok({'success': False, 'message': '名单已变化，请刷新并重新预览'}, 409)
         rows = payload.get('players') or []
+        extra = import_columns(data_store.db, 'playerFieldDefaults')
         imported = 0
         failed = 0
         scopes = {}
@@ -476,6 +479,7 @@ class MaterialsRouter:
                 fields = _registration_fields(row, project_id, record['stage'])
                 if fields:
                     record['customFields'] = fields
+                extra(row, record)
                 data_store.players.create(record)
                 imported += 1
                 key = (project_id, record['stage'])
@@ -498,6 +502,7 @@ class MaterialsRouter:
         body = request_context.get('body', b'')
         payload = json.loads(body) if body else {}
         rows = payload.get('organizations') or []
+        extra = import_columns(data_store.db, 'organizationFieldDefaults')
 
         existing_names = {(o.get('name') or '').strip() for o in data_store.db.fetchall('SELECT name FROM organizations')}
 
@@ -529,6 +534,7 @@ class MaterialsRouter:
                 'note': (row.get('note') or row.get('备注') or '').strip(),
             }
             try:
+                extra(row, record)
                 data_store.organizations.create(record)
                 existing_names.add(name)
                 imported += 1
@@ -546,6 +552,7 @@ class MaterialsRouter:
         body = request_context.get('body', b'')
         payload = json.loads(body) if body else {}
         rows = payload.get('projects') or []
+        extra = import_columns(data_store.db, 'projectFieldDefaults')
 
         existing_names = {(p.get('name') or '').strip() for p in data_store.db.fetchall('SELECT name FROM projects')}
 
@@ -578,6 +585,8 @@ class MaterialsRouter:
                 'org_ids': [],
             }
             try:
+                record['budget'] = project_budget(row.get('budget', row.get('预算')))
+                extra(row, record)
                 data_store.projects.create(record)
                 existing_names.add(name)
                 imported += 1

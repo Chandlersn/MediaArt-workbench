@@ -1,14 +1,13 @@
 <template>
-  <div class="project-detail-page">
-    <div class="page-header">
-      <h2>{{ project?.name || '项目详情' }}</h2>
-      <div class="detail-actions">
-        <button v-if="project" class="btn-secondary" @click="router.push({ path: '/', query: { project: project.id } })">项目待办</button>
-        <button v-if="project" class="btn-secondary" @click="router.push({ path: '/reports', query: { project: project.id } })">项目看板</button>
-        <button v-if="project" class="btn-primary" @click="$router.push({ path: '/events', query: { project: project.id } })">赛事现场</button>
-        <button class="btn-secondary" @click="$router.push('/projects')">返回列表</button>
-      </div>
-    </div>
+  <div class="project-detail-page desk-page">
+    <PageHeader :title="project?.name || '项目详情'">
+      <template #actions>
+        <button v-if="project" class="btn-secondary" @click="router.push({ path: '/', query: { project: project.id } })"><WorkspaceIcon name="check" :size="16" />项目待办</button>
+        <button v-if="project" class="btn-secondary" @click="router.push({ path: '/reports', query: { project: project.id } })"><WorkspaceIcon name="chart" :size="16" />项目看板</button>
+        <button v-if="project" class="btn-primary" @click="$router.push({ path: '/events', query: { project: project.id } })"><WorkspaceIcon name="stage" :size="16" />赛事现场</button>
+        <button class="btn-secondary" @click="$router.push('/projects')"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+      </template>
+    </PageHeader>
 
     <div v-if="loadingDetail" class="empty-state">加载中...</div>
     <div v-else-if="!projectStore.loaded" class="empty-state" role="alert">项目数据加载失败，请刷新重试</div>
@@ -46,7 +45,7 @@
           </div>
           <div class="detail-item">
             <span class="detail-label">预算</span>
-            <span class="detail-value">{{ project.budget ? `¥${project.budget}` : '-' }}</span>
+            <span class="detail-value">{{ project.budget || project.budget === 0 ? `¥${project.budget}` : '-' }}</span>
           </div>
         </div>
       </div>
@@ -56,12 +55,13 @@
         <div class="detail-desc">{{ project.description || '暂无描述' }}</div>
       </div>
 
+      <ExtraFieldsDetail :fields="project.extraFields" />
       <div class="detail-section">
         <h3>项目资料</h3>
         <div class="material-upload-section">
           <div class="upload-header">
             <span>资料上传</span>
-            <CustomSelect
+            <CustomSelect aria-label="资料类型"
               v-model="materialType"
               placeholder="选择资料类型"
               :options="materialOptions"
@@ -216,6 +216,9 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
+import ExtraFieldsDetail from '../components/ExtraFieldsDetail.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useProjectStore, useOrganizationStore } from '../stores'
@@ -465,57 +468,15 @@ const previewMaterial = (material) => {
   flex: 1 1 170px;
   min-width: 120px;
   padding: 6px 10px;
-  border: 1px solid var(--line, #d8cfc0);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--paper, #fbf8f1);
-  color: var(--ink, #2b2b2b);
+  background: var(--surface);
+  color: var(--text-primary);
   font-size: 13px;
 }
 .title-input:focus {
   outline: none;
-  border-color: var(--cinnabar, #b03a2e);
-}
-.project-detail-page {
-  padding: 24px;
-}
-
-.detail-content {
-  max-width: 900px;
-  width: 100%;
-  margin: 0;
-  background: var(--bg-primary);
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.detail-section { margin-bottom: 32px; }
-
-.detail-section:last-child { margin-bottom: 0; }
-
-.detail-section h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 16px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-light);
+  border-color: var(--accent);
 }
 
 .section-header-with-action {
@@ -529,12 +490,6 @@ const previewMaterial = (material) => {
   margin: 0;
   padding-bottom: 0;
   border-bottom: none;
-}
-
-.detail-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
 }
 
 .detail-item {
@@ -564,10 +519,10 @@ const previewMaterial = (material) => {
   font-weight: 500;
 }
 
-.status-筹备中 { background: #e6f7ff; color: #1890ff; }
-.status-进行中 { background: #e6fffb; color: #13c2c2; }
-.status-已结束 { background: #f5f5f5; color: #999; }
-.status-已归档 { background: #f6ffed; color: #52c41a; }
+.status-筹备中 { background: var(--accent-light); color: var(--accent); }
+.status-进行中 { background: var(--teal-light); color: var(--teal); }
+.status-已结束 { background: var(--bg-secondary); color: var(--text-tertiary); }
+.status-已归档 { background: var(--success-light); color: var(--success); }
 
 .detail-desc {
   font-size: 14px;
@@ -614,8 +569,6 @@ const previewMaterial = (material) => {
 .linked-item .btn-sm {
   flex-shrink: 0;
 }
-
-.detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 
 .empty-state {
   padding: 40px 20px;
@@ -788,11 +741,6 @@ const previewMaterial = (material) => {
   color: var(--text-secondary);
 }
 
-[data-theme="dark"] .status-筹备中 { background: rgba(96, 165, 250, 0.15); color: #60a5fa; border: 1px solid rgba(96, 165, 250, 0.3); }
-[data-theme="dark"] .status-进行中 { background: rgba(45, 212, 191, 0.15); color: #2dd4bf; border: 1px solid rgba(45, 212, 191, 0.3); }
-[data-theme="dark"] .status-已结束 { background: var(--bg-tertiary); color: var(--text-secondary); border: 1px solid var(--border); }
-[data-theme="dark"] .status-已归档 { background: rgba(52, 211, 153, 0.15); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.3); }
-
 .btn-preview {
   background: var(--bg-secondary, #f1f5f9);
   color: var(--text-primary, #0f172a);
@@ -816,7 +764,6 @@ const previewMaterial = (material) => {
 .cert-metrics { display: flex; flex-wrap: wrap; gap: 16px; }
 .cert-metric { display: flex; flex-direction: column; align-items: center; min-width: 88px; padding: 12px 16px; background: var(--bg-secondary); border: 1px solid transparent; border-radius: 8px; font: inherit; color: inherit; cursor: pointer; transition: all 0.15s; }
 .cert-metric:hover { border-color: var(--accent); background: var(--bg-hover); }
-.cert-metric .num { font-size: 22px; font-weight: 700; color: var(--cinnabar, #b0392b); }
+.cert-metric .num { font-size: 22px; font-weight: 700; color: var(--accent); }
 .cert-metric .lbl { font-size: 12px; color: var(--text-secondary); margin-top: 4px; }
-
 </style>

@@ -1,4 +1,5 @@
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed } from 'vue'
 import Pagination from '../components/Pagination.vue'
 import { useResourceLibrary } from '../composables/useResourceLibrary.js'
@@ -182,13 +183,13 @@ const removeCat = async (cat) => {
 </script>
 
 <template>
-  <div class="resources-view">
+  <div class="resources-view desk-page">
     <PageHeader title="资源中心" description="管理项目图片、视频、文档等资源文件">
       <template #actions>
-        <button class="btn-secondary" :disabled="loading || resourceStore.loading" @click="reload">刷新</button>
-        <button class="btn-secondary" @click="openCatModal()">管理分类</button>
-        <button class="btn-secondary" @click="openLocalFolder">打开本地文件夹</button>
-        <button class="btn-primary" @click="showUploadModal = true">上传资源</button>
+        <button class="btn-secondary" :disabled="loading || resourceStore.loading" @click="reload"><WorkspaceIcon name="refresh" :size="16" />刷新</button>
+        <button class="btn-secondary" @click="openCatModal()"><WorkspaceIcon name="sliders" :size="16" />管理分类</button>
+        <button class="btn-secondary" @click="openLocalFolder"><WorkspaceIcon name="folder" :size="16" />打开本地文件夹</button>
+        <button class="btn-primary" @click="showUploadModal = true"><WorkspaceIcon name="upload" :size="16" />上传资源</button>
       </template>
     </PageHeader>
 
@@ -210,7 +211,7 @@ const removeCat = async (cat) => {
     <div class="toolbar">
       <input v-model="searchKeyword" type="search" maxlength="256" class="search-input" placeholder="搜索文件名或文件夹" aria-label="搜索资源" />
       <div class="toolbar-actions">
-        <CustomSelect v-model="currentSort">
+        <CustomSelect aria-label="排序方式" v-model="currentSort">
           <option v-for="opt in sortOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
         </CustomSelect>
         <div class="view-toggle">
@@ -266,7 +267,7 @@ const removeCat = async (cat) => {
     <Modal :show="showUploadModal" title="上传资源" size="medium" @close="showUploadModal = false">
       <div class="form-group">
         <label class="form-label">选择分类</label>
-        <CustomSelect v-model="uploadCategory" style="width:100%">
+        <CustomSelect aria-label="资源分类" v-model="uploadCategory" style="width:100%">
           <option value="">按文件类型自动选择</option>
           <option v-for="cat in categories" :key="cat.id" :value="cat.id">{{ cat.name }} ({{ cat.folder }}/)</option>
         </CustomSelect>
@@ -313,27 +314,10 @@ const removeCat = async (cat) => {
 </template>
 
 <style scoped>
-.resources-view { padding: 24px; max-width: 1200px; width: 100%; }
-.category-tabs {
-  display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin-bottom: 20px;
-  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md);
-}
-.category-tab {
-  display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: none;
-  border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary);
-  font-size: 14px; font-weight: 500; cursor: pointer; transition: all var(--transition-fast);
-}
-.category-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
-.category-tab.active { background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-sm); }
 .tab-count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--bg-tertiary); color: var(--text-secondary); font-size: 12px; font-weight: 500; text-align: center; }
 .category-tab.active .tab-count { background: var(--accent-light); color: var(--accent); }
 
 .toolbar { display: flex; align-items: center; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
-.search-input {
-  flex: 1; min-width: 200px; padding: 10px 16px; border: 1px solid var(--border);
-  border-radius: var(--radius-md); background: var(--surface); color: var(--text-primary); font-size: 14px;
-}
-.search-input:focus { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-light); }
 .toolbar-actions { display: flex; align-items: center; gap: 12px; }
 .view-toggle { display: flex; padding: 3px; gap: 2px; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .view-btn { padding: 7px 14px; border: none; border-radius: 4px; background: transparent; color: var(--text-secondary); font-size: 13px; font-weight: 500; cursor: pointer; transition: all var(--transition-fast); }
@@ -348,15 +332,15 @@ const removeCat = async (cat) => {
 .card-main { display: flex; flex-direction: column; gap: 10px; flex: 1; min-width: 0; }
 .resource-card.list-view .card-main { flex-direction: row; align-items: center; gap: 14px; }
 .type-badge { align-self: flex-start; flex-shrink: 0; padding: 3px 12px; border-radius: 20px; font-size: 12px; font-weight: 500; }
-.type-image { background: #e6f7ff; color: #1890ff; }
-.type-video { background: #f4e7ff; color: #7c3aed; }
-.type-document { background: #e6fffb; color: #0d9488; }
-.type-audio { background: #f6ffed; color: #52c41a; }
-.type-other { background: #f5f5f5; color: #8c8c8c; }
-[data-theme="dark"] .type-image { background: rgba(96,165,250,0.15); color: #60a5fa; }
-[data-theme="dark"] .type-video { background: rgba(167,139,250,0.15); color: #a78bfa; }
-[data-theme="dark"] .type-document { background: rgba(45,212,191,0.15); color: #2dd4bf; }
-[data-theme="dark"] .type-audio { background: rgba(52,211,153,0.15); color: #34d399; }
+.type-image { background: var(--accent-light); color: var(--accent); }
+.type-video { background: var(--violet-light); color: var(--violet); }
+.type-document { background: var(--teal-light); color: var(--teal); }
+.type-audio { background: var(--success-light); color: var(--success); }
+.type-other { background: var(--bg-secondary); color: var(--text-tertiary); }
+[data-theme="dark"] .type-image { background: rgba(96,165,250,0.15); color: var(--accent); }
+[data-theme="dark"] .type-video { background: rgba(167,139,250,0.15); color: var(--violet); }
+[data-theme="dark"] .type-document { background: rgba(45,212,191,0.15); color: var(--teal); }
+[data-theme="dark"] .type-audio { background: rgba(52,211,153,0.15); color: var(--success); }
 [data-theme="dark"] .type-other { background: rgba(148,163,184,0.15); color: #94a3b8; }
 .card-info { flex: 1; min-width: 0; }
 .card-name { font-size: 14px; font-weight: 500; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -383,13 +367,10 @@ const removeCat = async (cat) => {
 .form-group { margin-bottom: 16px; }
 .form-label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; color: var(--text-primary); }
 .required { color: var(--danger-color); }
-.form-input { width: 100%; padding: 10px 12px; font-size: 14px; border: 1px solid var(--border-color); border-radius: 6px; background-color: var(--bg-primary); color: var(--text-primary); transition: border-color 0.2s; }
-.form-input:focus { outline: none; border-color: var(--accent); }
 .form-hint { font-size: 12px; color: var(--text-tertiary); margin: 4px 0 0; }
 .selected-file { margin-left: 12px; font-size: 14px; color: var(--text-primary); }
 
 @media (max-width: 640px) {
-  .resources-view { padding:16px; }
   .resource-container.grid { grid-template-columns:minmax(0,1fr); }
   .resource-card.list-view { flex-direction:column; gap:10px; align-items:stretch; padding:14px; }
   .resource-card.list-view .card-actions { justify-content:space-between; }

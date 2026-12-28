@@ -1,4 +1,5 @@
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useKnowledgeStore, KNOWLEDGE_TYPES, KNOWLEDGE_TYPE_ORDER, useProjectStore, usePlayerStore, useOrganizationStore } from '../stores'
@@ -129,13 +130,13 @@ const handleCancel = () => {
 </script>
 
 <template>
-  <div class="knowledge-form-page">
+  <div class="knowledge-form-page desk-page">
     <PageHeader
       :title="isEdit ? '编辑知识' : '新建知识'"
       :description="isEdit ? '修改知识库内容' : '添加新的知识库内容'"
     >
       <template #actions>
-        <button class="btn btn-secondary" @click="handleCancel">取消</button>
+        <button class="btn btn-secondary" @click="handleCancel"><WorkspaceIcon name="back" :size="16" />取消</button>
         <button class="btn btn-primary" @click="handleSave" :disabled="!formReady || knowledgeStore.loading || !formData.title.trim()">
           {{ isEdit ? '保存修改' : '创建' }}
         </button>
@@ -153,7 +154,7 @@ const handleCancel = () => {
 
       <!-- 次要属性收成一行，弱化存在感 -->
       <div class="meta-row">
-        <CustomSelect v-model="formData.type" style="width:100%">
+        <CustomSelect aria-label="类型" v-model="formData.type" style="width:100%">
           <option v-for="t in KNOWLEDGE_TYPE_ORDER" :key="t" :value="t">{{ KNOWLEDGE_TYPES[t].name }}</option>
         </CustomSelect>
         <input v-model="formData.author" type="text" class="form-input" placeholder="记录人（选填）" />
@@ -189,12 +190,12 @@ const handleCancel = () => {
         </summary>
         <div class="link-editor">
           <div class="link-row">
-            <CustomSelect v-model="linkType" style="width:120px">
+            <CustomSelect aria-label="关联类型" v-model="linkType" style="width:120px">
               <option value="project">项目</option>
               <option value="player">选手</option>
               <option value="org">机构</option>
             </CustomSelect>
-            <CustomSelect
+            <CustomSelect aria-label="关联对象"
               v-model="linkTarget"
               :options="linkTargetOptions"
               :placeholder="`选择${linkLabel[linkType]}…`"
@@ -215,7 +216,6 @@ const handleCancel = () => {
 </template>
 
 <style scoped>
-.knowledge-form-page { padding: 24px; }
 .form-content {
   max-width: 720px; background: var(--bg-primary); border-radius: 12px;
   padding: 24px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
@@ -235,13 +235,6 @@ const handleCancel = () => {
 
 .form-group { display: flex; flex-direction: column; gap: 6px; }
 .form-group label { font-size: 13px; font-weight: 500; color: var(--text-secondary); }
-
-.form-input {
-  width: 100%; padding: 10px 12px; font-size: 14px;
-  border: 1px solid var(--border-color); border-radius: 6px;
-  background-color: var(--bg-primary); color: var(--text-primary); transition: border-color 0.2s;
-}
-.form-input:focus { outline: none; border-color: var(--accent); }
 .form-textarea { resize: vertical; min-height: 72px; line-height: 1.6; }
 
 /* 关联业务默认收起，展开后才占空间 */
@@ -267,17 +260,6 @@ const handleCancel = () => {
 }
 .link-chip-x { border: none; background: none; color: var(--text-tertiary); cursor: pointer; font-size: 12px; }
 .link-chip-x:hover { color: var(--danger); }
-
-.btn {
-  display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px;
-  border-radius: 6px; font-size: 14px; font-weight: 500; cursor: pointer; border: none; transition: all 0.2s;
-}
-.btn-primary { background: var(--accent); color: white; }
-.btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
-.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-secondary { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-color); }
-.btn-secondary:hover { border-color: var(--accent); color: var(--accent); background: var(--accent-light); }
-.btn-sm { padding: 6px 12px; font-size: 13px; }
 
 @media (max-width: 640px) { .meta-row { grid-template-columns: 1fr; } }
 </style>

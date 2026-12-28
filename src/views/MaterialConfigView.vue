@@ -1,8 +1,6 @@
 <template>
-  <div class="material-config-page">
-    <div class="page-header">
-      <h2>资料配置管理</h2>
-    </div>
+  <div class="material-config-page desk-page">
+    <PageHeader title="资料配置管理" />
 
     <div class="material-config-grid">
       <!-- 左侧：选手资料配置 -->
@@ -57,7 +55,7 @@
                 <span v-if="getStageMaterials(stage).length === 0" class="text-muted">未配置资料</span>
               </div>
               <div class="add-material-to-stage">
-                <CustomSelect @change="addMaterialToStage(stage, $event)" style="width:100%">
+                <CustomSelect :aria-label="stage + ' 添加资料类型'" @change="addMaterialToStage(stage, $event)" style="width:100%">
                   <option value="">+ 添加资料类型</option>
                   <option
                     v-for="mt in getAvailableMaterials(stage)"
@@ -139,7 +137,7 @@
           </div>
           <div class="form-group">
             <label>分类</label>
-            <CustomSelect v-model="newMaterialType.category" style="width:100%">
+            <CustomSelect aria-label="类别" v-model="newMaterialType.category" style="width:100%">
               <option value="document">📄 文档</option>
               <option value="image">🖼️ 图片</option>
               <option value="video">🎬 视频</option>
@@ -177,6 +175,7 @@
 </template>
 
 <script setup>
+import PageHeader from '../components/PageHeader.vue'
 import { ref, computed, watch, onMounted, onActivated } from 'vue'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
@@ -436,19 +435,9 @@ onActivated(() => {
 </script>
 
 <style scoped>
-.material-config-page {
-  padding: 24px;
-}
-
-.page-header {
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
 .material-config-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 24px;
 }
 
@@ -465,7 +454,7 @@ onActivated(() => {
 }
 
 .config-section {
-  background: var(--bg-primary);
+  background: var(--surface);
   border-radius: 12px;
   padding: 20px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
@@ -570,13 +559,13 @@ onActivated(() => {
 }
 
 .material-type-badge.required {
-  background: #ff4d4f;
-  color: #fff;
+  background: var(--danger);
+  color: var(--text-inverse);
 }
 
 .material-type-badge.optional {
-  background: #f5f5f5;
-  color: #666;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
 }
 
 .icon-btn {
@@ -590,7 +579,7 @@ onActivated(() => {
 }
 
 .icon-btn.danger {
-  color: #ff4d4f;
+  color: var(--danger);
 }
 
 .icon-btn:hover {
@@ -623,7 +612,7 @@ onActivated(() => {
 
 .badge {
   background: var(--accent);
-  color: #fff;
+  color: var(--text-inverse);
   padding: 2px 8px;
   border-radius: 12px;
   font-size: 12px;
@@ -647,8 +636,8 @@ onActivated(() => {
 }
 
 .stage-material-tag:hover {
-  border-color: #ff4d4f;
-  color: #ff4d4f;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .remove-icon {
@@ -663,21 +652,6 @@ onActivated(() => {
 
 .add-material-to-stage {
   margin-top: 8px;
-}
-
-.form-input {
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--border-light);
-  border-radius: 6px;
-  font-size: 14px;
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: var(--accent);
 }
 
 .inline-input {

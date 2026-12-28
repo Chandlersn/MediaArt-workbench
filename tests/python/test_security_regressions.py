@@ -55,11 +55,13 @@ def static_server(tmp_path, monkeypatch, request):
     thread = threading.Thread(target=lambda: httpd.serve_forever(poll_interval=0.01), daemon=True)
     thread.start()
 
-    def fetch(path, method='GET'):
+    def fetch(path, method='GET', headers=None, include_headers=False):
         connection = http.client.HTTPConnection('127.0.0.1', httpd.server_port, timeout=5)
         try:
-            connection.request(method, path)
+            connection.request(method, path, headers=headers or {})
             response = connection.getresponse()
+            if include_headers:
+                return response.status, response.read(), response.headers
             return response.status, response.read()
         finally:
             connection.close()
@@ -95,6 +97,32 @@ def test_private_and_traversal_requests_are_rejected(static_server, path, method
 def test_public_business_files_remain_available(static_server, path, expected):
     fetch, _ = static_server
     assert fetch(path) == (200, expected)
+
+
+@pytest.mark.parametrize('path', ['/', '/?build=2.14.1', '/index.html?retry=1'])
+@pytest.mark.parametrize('method', ['GET', 'HEAD'])
+def test_upgrade_never_reuses_a_stale_entry_document(static_server, path, method):
+    fetch, _ = static_server
+    future = {'If-Modified-Since': 'Sat, 01 Jan 2050 00:00:00 GMT'}
+    status, body, headers = fetch(path, method, future, include_headers=True)
+    assert status == 200
+    assert headers.get('Cache-Control') == 'no-store'
+    assert body == (b'public-index' if method == 'GET' else b'')
+    # Existing static assets keep their conditional response behavior.
+    assert fetch('/assets/app.js', headers=future)[0] == 304
+
+
+def test_interrupted_chunk_download_does_not_send_a_second_response(monkeypatch):
+    from server import main
+    handler = object.__new__(main.WorkbenchHTTPRequestHandler)
+    handler.path = '/js/CertificatesView-test.js'
+    handler.close_connection = False
+    handler.send_error = Mock()
+    monkeypatch.setattr(main.http.server.SimpleHTTPRequestHandler, 'do_GET',
+                        Mock(side_effect=ConnectionAbortedError()))
+    handler.do_GET()
+    assert handler.close_connection
+    handler.send_error.assert_not_called()
 
 
 def test_built_frontend_remains_available(static_server):

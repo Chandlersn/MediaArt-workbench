@@ -1,19 +1,19 @@
 <template>
-  <div id="dashboard" class="dashboard-page">
-    <header class="desk-banner">
-      <DashboardArt />
-      <div class="desk-intro">
-        <div class="desk-day"><WorkspaceIcon name="calendar" :size="16" />{{ today }} <LocalApps /></div>
-        <h2>{{ authenticated ? '工作概览' : '媒体艺术智能工作台' }}</h2>
-        <div class="desk-actions" v-if="authenticated">
+  <div id="dashboard" class="dashboard-page desk-page">
+    <PageHeader :title="authenticated ? '工作概览' : '媒体艺术智能工作台'">
+      <template #eyebrow>
+        <WorkspaceIcon name="calendar" :size="16" />{{ today }} <LocalApps />
+      </template>
+      <template #actions>
+        <template v-if="authenticated">
           <RouterLink v-for="item in actions" :key="item.path" :to="item.path === '/players/new' && activeProject ? { path: item.path, query: { project: activeProject } } : item.path"
             :class="item.icon === 'plus' ? 'btn-primary' : 'btn-secondary'">
             <WorkspaceIcon :name="item.icon" :size="16" />{{ item.label }}
           </RouterLink>
-        </div>
+        </template>
         <p v-else>登录后查看项目、选手和待办数据。请点击右上角“登录”。</p>
-      </div>
-    </header>
+      </template>
+    </PageHeader>
 
     <template v-if="authenticated">
       <ProjectDesk v-if="summary?.projectCount" @scope="setActiveProject" />
@@ -21,15 +21,9 @@
         概览数据加载失败
         <button class="btn-secondary btn-sm" @click="loadDashboardData">重试</button>
       </p>
-      <div class="stats-grid" :aria-busy="!summary && !failed">
-        <RouterLink v-for="metric in metrics" :key="metric.key" class="desk-metric" :to="metric.path">
-          <span class="metric-icon"><WorkspaceIcon :name="metric.icon" :size="23" /></span>
-          <span>
-            <span class="metric-label">{{ metric.label }}</span>
-            <b class="stat-value">{{ summary?.[metric.key] ?? '—' }}</b>
-          </span>
-          <WorkspaceIcon class="metric-go" name="next" :size="15" />
-        </RouterLink>
+      <div class="stats-grid desk-metrics" :aria-busy="!summary && !failed">
+        <DeskMetric v-for="metric in metrics" :key="metric.key" :to="metric.path"
+          :icon="metric.icon" :label="metric.label" :value="summary?.[metric.key] ?? '—'" />
       </div>
 
       <DailyDesk :project="activeProject" />
@@ -53,11 +47,12 @@
 </template>
 
 <script setup>
+import DeskMetric from '../components/DeskMetric.vue'
 import { ref, onMounted, inject } from 'vue'
 import LocalApps from '../components/LocalApps.vue'
 import ProjectDesk from '../components/ProjectDesk.vue'
 import DailyDesk from '../components/DailyDesk.vue'
-import DashboardArt from '../components/DashboardArt.vue'
+import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { loadDashboard } from '../services/dashboard'
 import { isAuthenticated } from '../services/auth'
@@ -91,47 +86,10 @@ onMounted(loadDashboardData)
 </script>
 
 <style scoped>
-.dashboard-page {
-  max-width:1460px; margin:auto; padding:22px 24px 36px; font-size:14px;
-  --desk-gap:18px;
-}
 .dashboard-page a { text-decoration:none; }
-.desk-banner,.recent-section,.desk-metric { border:1px solid var(--border); border-radius:16px; background:var(--surface); }
-.desk-banner {
-  position:relative; overflow:hidden; padding:16px 24px; isolation:isolate;
-  background:linear-gradient(107deg,#edf2ff 0%,#e6f1ff 59%,#dce6ff 100%);
-  border-color:#d9e4fa;
-}
-[data-theme="dark"] .desk-banner { background:linear-gradient(118deg,#1a2a4a,#243769 75%,#283967); border-color:#304671; }
-.desk-intro { position:relative; }
-.desk-day,.desk-actions,.recent-section header,.desk-project,.recent-section header a { display:flex; align-items:center; gap:10px; }
-.desk-day { flex-wrap:wrap; font-weight:500; font-size:13px; color:var(--text-secondary); gap:7px; }
-.desk-intro h2 { font-size:28px; line-height:1.35; margin:6px 0 16px; letter-spacing:.01em; }
-.desk-actions { flex-wrap:wrap; }
-.desk-actions a { height:37px; padding:0 15px; font-weight:500; gap:7px; }
-.stats-grid {
-  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--desk-gap);
-  margin:var(--desk-gap) 0;
-}
-.desk-metric {
-  display:flex; gap:15px; align-items:center; padding:11px 18px; min-height:76px;
-  color:var(--text-primary); --metric:#365ad4; box-shadow:var(--shadow-sm);
-  transition:transform .2s var(--wb-ease),box-shadow .2s,border-color .2s;
-}
-.desk-metric:nth-child(2) { --metric:#128775; }
-.desk-metric:nth-child(3) { --metric:#7855c6; }
-.desk-metric:nth-child(4) { --metric:#c27012; }
-.metric-icon {
-  display:grid; place-items:center; flex-shrink:0; width:46px; height:46px; border-radius:14px;
-  color:var(--metric); background:color-mix(in srgb,var(--metric) 10%,var(--surface));
-}
-[data-theme="dark"] .metric-icon { color:color-mix(in srgb,var(--metric) 44%,white); background:color-mix(in srgb,var(--metric) 20%,var(--surface)); }
-.stat-value { display:block; font-size:26px; font-weight:650; line-height:1.25; font-variant-numeric:tabular-nums; margin-top:3px; }
-.metric-label,.recent-section p { color:var(--text-secondary); font-size:13px; }
-.metric-go { margin-left:auto; color:var(--text-tertiary); transition:transform .2s; }
-.desk-metric:hover { border-color:color-mix(in srgb,var(--metric) 38%,var(--border)); transform:translateY(-2px); box-shadow:var(--shadow-md); }
-.desk-metric:hover .metric-go { transform:translateX(2px); color:var(--accent); }
-.desk-metric:active { transform:none; }
+.recent-section { border:1px solid var(--border); border-radius:var(--desk-radius); background:var(--surface); }
+.recent-section header,.desk-project,.recent-section header a { display:flex; align-items:center; gap:10px; }
+.recent-section p { color:var(--text-secondary); font-size:13px; }
 .recent-section { padding:18px 22px 10px; box-shadow:var(--shadow-sm); }
 .recent-section header { justify-content:space-between; margin-bottom:10px; }
 .recent-section h3 { font-size:17px; margin:0; }
@@ -141,20 +99,7 @@ onMounted(loadDashboardData)
 .desk-project:hover strong,.desk-project svg:first-child { color:var(--accent); }
 .project-state { color:var(--accent); background:var(--accent-light); border-radius:6px; padding:3px 10px; }
 .project-state.live { color:var(--success); background:var(--success-light); }
-@media(max-width:1140px) {
-  .dashboard-page { --desk-gap:12px; }
-  .desk-metric { padding:14px; gap:10px; }
-  .metric-icon { width:38px; height:38px; }
-  .desk-actions a { padding:0 10px; }
-}
 @media(max-width:780px) {
-  .stats-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
-  .desk-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  .desk-banner { padding:18px; }
-  .desk-intro h2 { font-size:23px; }
-  .desk-day { font-size:12px; }
-  .desk-metric { min-height:75px; padding:10px; }
-  .stat-value { font-size:21px; }
-  .metric-go,.desk-project span:not(.project-state) { display:none; }
+  .desk-project span:not(.project-state) { display:none; }
 }
 </style>

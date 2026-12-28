@@ -3,6 +3,7 @@ import sqlite3
 from typing import Any, Dict
 
 from server.database.db import SnapshotConflictError
+from server.database.extra_fields import DEFAULT_SECTIONS
 from server.database.player_roster import player_view, delete_players
 from server.database.row_commands import create_player, edit_certificate, edit_player
 from server.resources.http import _json_body, _ok, _qp
@@ -10,6 +11,7 @@ from server.resources.http import _json_body, _ok, _qp
 
 # 普通业务保存只允许对应权限域的数据。账户及服务端日志走独立接口。
 SECTION_MODULES = {
+    **DEFAULT_SECTIONS,
     'projects': 'projects', 'organizations': 'organizations', 'players': 'players',
     'finances': 'finances', 'knowledge': 'knowledge',
     'certificates': 'projects', 'certSettings': 'projects',
@@ -69,12 +71,16 @@ class BusinessData:
             if denied := self.deny(ctx, SECTION_MODULES[section], action):
                 return denied
         try:
+            kwargs = {}
+            if command in ('_playerCreate', '_playerEdit') and isinstance(args, dict) and '_fieldDefaults' in args:
+                args = dict(args)
+                kwargs['defaults'] = args.pop('_fieldDefaults')
             if command in ('_playerCreate', '_playerDelete'):
-                saved = write(self.store, args)
+                saved = write(self.store, args, **kwargs)
             else:
                 if not isinstance(args, dict) or set(args) != {'before', 'changes'}:
                     return _ok({'success': False, 'message': '请提供原始行和修改字段'}, 400)
-                saved = write(self.store, args['before'], args['changes'])
+                saved = write(self.store, args['before'], args['changes'], **kwargs)
             return _ok({'success': True, field: saved}, headers={'Cache-Control': 'no-store'})
         except SnapshotConflictError:
             return _ok({'success': False, 'message': '记录已变化、被删除或存在重号，请刷新并核对后再保存'}, 409)

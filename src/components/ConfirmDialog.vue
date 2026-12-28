@@ -58,7 +58,7 @@ const getIcon = (type) => {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--overlay);
   display: flex;
   justify-content: center;
   align-items: center;
@@ -76,6 +76,7 @@ const getIcon = (type) => {
 }
 
 .confirm-dialog-header {
+  background:var(--banner);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -137,6 +138,7 @@ const getIcon = (type) => {
 }
 
 .confirm-dialog-footer {
+  flex-wrap:wrap;
   display: flex;
   justify-content: flex-end;
   gap: 12px;
@@ -144,45 +146,4 @@ const getIcon = (type) => {
   background: var(--bg-secondary);
 }
 
-.btn-primary {
-  padding: 10px 20px;
-  background: var(--accent);
-  color: var(--text-inverse);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.btn-primary:hover {
-  background: var(--accent-hover);
-}
-
-.btn-primary.btn-danger {
-  background: var(--danger);
-  color: var(--text-inverse);
-}
-
-.btn-primary.btn-danger:hover {
-  background: #dc2626;
-  color: white;
-}
-
-.btn-secondary {
-  padding: 10px 20px;
-  background: var(--surface);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.btn-secondary:hover {
-  background: var(--bg-secondary);
-}
 </style>

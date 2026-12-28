@@ -1,11 +1,10 @@
 <template>
-  <div class="organization-form-page">
-    <div class="page-header">
-      <h2>{{ isEdit ? '编辑机构' : '添加机构' }}</h2>
-      <button class="btn-secondary" @click="$router.push('/organizations')">
-        返回列表
-      </button>
-    </div>
+  <div class="organization-form-page desk-page">
+    <PageHeader :title="isEdit ? '编辑机构' : '添加机构'">
+      <template #actions>
+        <button class="btn-secondary" @click="$router.push('/organizations')"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+      </template>
+    </PageHeader>
     <div class="form-page-content">
       <div class="form-section">
         <h3>基本信息</h3>
@@ -16,7 +15,7 @@
           </div>
           <div class="form-group">
             <label>机构类型</label>
-            <CustomSelect v-model="formData.type" style="width:100%">
+            <CustomSelect aria-label="类型" v-model="formData.type" style="width:100%">
               <option value="培训机构">培训机构</option>
               <option value="艺术团体">艺术团体</option>
               <option value="设备供应商">设备供应商</option>
@@ -26,7 +25,7 @@
           </div>
           <div class="form-group">
             <label>合作等级</label>
-            <CustomSelect v-model="formData.level" style="width:100%">
+            <CustomSelect aria-label="等级" v-model="formData.level" style="width:100%">
               <option value="待评估">待评估</option>
               <option value="潜在合作">潜在合作</option>
               <option value="普通合作">普通合作</option>
@@ -53,6 +52,7 @@
           <textarea v-model="formData.note" class="form-input" placeholder="请输入备注信息" rows="4"></textarea>
         </div>
       </div>
+      <ExtraFieldsEditor v-if="formReady" v-model="custom.rows" v-model:defaults="custom.defaults" scope="organizations" :disabled="orgStore.loading" />
       <div class="form-actions">
         <button class="btn-secondary" @click="$router.push('/organizations')">取消</button>
         <button class="btn-primary" @click="handleSave" :disabled="!formReady || orgStore.loading || !formData.name">
@@ -64,15 +64,18 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useOrganizationStore } from '../stores'
 import { required, phone, validate } from '../utils/formValidator'
 import { useMessage } from '../composables/useMessage'
 import CustomSelect from '../components/CustomSelect.vue'
+import ExtraFieldsEditor from '../components/ExtraFieldsEditor.vue'
+import { useExtraFields } from '../composables/useExtraFields.js'
 
-// 修复：下面用的是 warning(...)，但 Message 从未导入，校验失败时会抛
-// ReferenceError（用户看不到任何提示）。改用项目里的 useMessage 组合式函数。
+const custom = useExtraFields('organizations')
 const { warning, error } = useMessage()
 
 const route = useRoute()
@@ -102,7 +105,10 @@ onMounted(async () => {
       formData.value = { ...org }
     }
   }
-  formReady.value = true
+  try {
+    await custom.prepare(isEdit.value ? formData.value : null)
+    formReady.value = true
+  } catch (e) { error(e.message) }
 })
 
 const handleSave = async () => {
@@ -120,10 +126,12 @@ const handleSave = async () => {
   }
 
   try {
+    const { fields, defaults } = custom.collect()
+    const record = { ...formData.value, extraFields: fields }
     if (isEdit.value) {
-      await orgStore.updateOrganization(route.params.id, formData.value)
+      await orgStore.updateOrganization(route.params.id, record, defaults)
     } else {
-      await orgStore.addOrganization(formData.value)
+      await orgStore.addOrganization(record, defaults)
     }
     router.push('/organizations')
   } catch (e) {
@@ -132,112 +140,3 @@ const handleSave = async () => {
   }
 }
 </script>
-
-<style scoped>
-.organization-form-page {
-  padding: 24px;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-primary, #333);
-}
-
-.form-page-content {
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.form-section { margin-bottom: 32px; }
-
-.form-section h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 16px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
-}
-
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-
-.form-group label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary, #333);
-}
-
-.form-input {
-  width: 100%;
-  padding: 10px 12px;
-  font-size: 14px;
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 6px;
-  background-color: var(--bg-primary, #fff);
-  color: var(--text-primary, #333);
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding-top: 24px;
-  border-top: 1px solid var(--border-light);
-  margin-top: 24px;
-}
-
-.btn-primary {
-  padding: 10px 24px;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.btn-secondary {
-  padding: 10px 24px;
-  background: var(--bg-primary, #fff);
-  color: var(--text-primary, #333);
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 6px;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-light);
-}
-
-@media (max-width: 768px) {
-  .form-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 480px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

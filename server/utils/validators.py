@@ -1,9 +1,10 @@
-"""字段校验（电话 / 身份证号）。
+"""字段校验（电话 / 身份证号 / 项目预算）。
 
 ⚠️ 规则需与前端 `src/utils/formValidator.js` 保持一致：
 前端负责即时提示，后端负责兜底（API 直连、批量导入都要挡住脏数据）。
 """
 
+import math
 import re
 from datetime import datetime
 
@@ -16,6 +17,18 @@ _SERVICE = re.compile(r'^[48]00\d{7}$')     # 400 / 800 服务号
 # 身份证 18 位校验（GB 11643-1999）
 _ID_WEIGHTS = (7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2)
 _ID_CHECK = '10X98765432'
+
+
+def project_budget(value):
+    if value in ('', None):
+        return None
+    try:
+        amount = float(value)
+        if isinstance(value, bool) or not math.isfinite(amount) or amount < 0:
+            raise ValueError
+        return amount
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError('预算应为非负数字') from None
 
 
 def normalize_phone(value) -> str:

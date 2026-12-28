@@ -1,4 +1,5 @@
 <script setup>
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import { computed } from 'vue'
 import CustomSelect from './CustomSelect.vue'
 
@@ -45,10 +46,10 @@ const handlePageSizeChange = (size) => {
 </script>
 
 <template>
-  <div class="pagination" v-if="totalPages > 1">
+  <div class="pagination" role="group" aria-label="分页" v-if="totalPages > 1">
     <div class="pagination-info">
       共 {{ totalItems }} 条记录，每页
-      <CustomSelect :model-value="pageSize" @change="handlePageSizeChange">
+      <CustomSelect aria-label="每页条数" :model-value="pageSize" @change="handlePageSizeChange">
         <option :value="10">10</option>
         <option :value="20">20</option>
         <option :value="50">50</option>
@@ -58,10 +59,11 @@ const handlePageSizeChange = (size) => {
     <div class="pagination-controls">
       <button
         class="page-btn"
+        aria-label="上一页"
         :disabled="currentPage === 1"
         @click="handlePageChange(currentPage - 1)"
       >
-        ‹
+        <WorkspaceIcon name="prev" :size="16" />
       </button>
       <template v-for="(page, index) in pageNumbers" :key="index">
         <span v-if="page === '...'" class="page-ellipsis">...</span>
@@ -69,6 +71,7 @@ const handlePageSizeChange = (size) => {
           v-else
           class="page-btn"
           :class="{ active: page === currentPage }"
+          :aria-current="page === currentPage ? 'page' : undefined"
           @click="handlePageChange(page)"
         >
           {{ page }}
@@ -76,10 +79,11 @@ const handlePageSizeChange = (size) => {
       </template>
       <button
         class="page-btn"
+        aria-label="下一页"
         :disabled="currentPage === totalPages"
         @click="handlePageChange(currentPage + 1)"
       >
-        ›
+        <WorkspaceIcon name="next" :size="16" />
       </button>
     </div>
   </div>
@@ -87,6 +91,8 @@ const handlePageSizeChange = (size) => {
 
 <style scoped>
 .pagination {
+  flex-wrap:wrap;
+  gap:12px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -110,6 +116,7 @@ const handlePageSizeChange = (size) => {
 }
 
 .pagination-controls {
+  flex-wrap:wrap;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -122,8 +129,8 @@ const handlePageSizeChange = (size) => {
   align-items: center;
   justify-content: center;
   border: 1px solid var(--border-color);
-  border-radius: 4px;
-  background: var(--bg-primary);
+  border-radius: var(--radius-md);
+  background: var(--surface);
   color: var(--text-primary);
   font-size: 13px;
   cursor: pointer;
@@ -137,7 +144,7 @@ const handlePageSizeChange = (size) => {
 
 .page-btn.active {
   background: var(--accent);
-  color: white;
+  color: var(--text-inverse);
   border-color: var(--accent);
 }
 
@@ -150,4 +157,6 @@ const handlePageSizeChange = (size) => {
   padding: 0 4px;
   color: var(--text-secondary);
 }
+.pagination-info :deep(.custom-select) { min-width:74px; }
+.pagination-info { flex-wrap:wrap; }
 </style>

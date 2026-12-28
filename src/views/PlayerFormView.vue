@@ -1,11 +1,10 @@
 <template>
-  <div class="player-form-page">
-    <div class="page-header">
-      <h2>{{ isEdit ? '编辑选手' : '添加选手' }}</h2>
-      <button class="btn-secondary" @click="$router.push('/players')">
-        返回列表
-      </button>
-    </div>
+  <div class="player-form-page desk-page">
+    <PageHeader :title="isEdit ? '编辑选手' : '添加选手'">
+      <template #actions>
+        <button class="btn-secondary" @click="$router.push('/players')"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+      </template>
+    </PageHeader>
 
     <div class="form-page-content">
       <div class="form-section">
@@ -17,14 +16,14 @@
           </div>
           <div class="form-group">
             <label>性别 *</label>
-            <CustomSelect v-model="formData.gender" style="width:100%">
+            <CustomSelect aria-label="性别" v-model="formData.gender" style="width:100%">
               <option value="男">男</option>
               <option value="女">女</option>
             </CustomSelect>
           </div>
           <div class="form-group">
             <label>艺术类别 *</label>
-            <CustomSelect v-model="formData.category" style="width:100%">
+            <CustomSelect aria-label="类别" v-model="formData.category" style="width:100%">
               <option value="">请选择</option>
               <option value="音乐">音乐</option>
               <option value="舞蹈">舞蹈</option>
@@ -39,14 +38,14 @@
           </div>
           <div class="form-group">
             <label>所属项目</label>
-            <CustomSelect v-model="formData.projectId" style="width:100%">
+            <CustomSelect aria-label="所属项目" v-model="formData.projectId" style="width:100%">
               <option value="">请选择项目</option>
               <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.name }}</option>
             </CustomSelect>
           </div>
           <div class="form-group">
             <label>所属机构</label>
-            <CustomSelect v-model="formData.orgId" style="width:100%">
+            <CustomSelect aria-label="所属机构" v-model="formData.orgId" style="width:100%">
               <option value="">请选择机构</option>
               <option v-for="o in organizations" :key="o.id" :value="o.id">{{ o.name }}</option>
             </CustomSelect>
@@ -61,7 +60,7 @@
           </div>
           <div class="form-group">
             <label>当前阶段</label>
-            <CustomSelect v-model="formData.stage" style="width:100%">
+            <CustomSelect aria-label="阶段" v-model="formData.stage" style="width:100%">
               <option value="">请选择阶段</option>
               <option value="初赛">初赛</option>
               <option value="市赛">市赛</option>
@@ -79,6 +78,8 @@
         </div>
       </div>
 
+      <ExtraFieldsEditor v-if="formReady" v-model="custom.rows" v-model:defaults="custom.defaults" scope="players" :disabled="saving" />
+
       <div class="form-actions">
         <button class="btn-secondary" @click="$router.push('/players')">取消</button>
         <button class="btn-primary" @click="handleSave" :disabled="!formReady || saving || playerStore.loading || !formData.name">
@@ -90,6 +91,8 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ref, onMounted, computed } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores'
@@ -97,6 +100,9 @@ import { loadPlayerView } from '../services/dataService.js'
 import { required, phone, idCard, validate } from '../utils/formValidator'
 import { useToast } from '../composables/useToast'
 import CustomSelect from '../components/CustomSelect.vue'
+import ExtraFieldsEditor from '../components/ExtraFieldsEditor.vue'
+import { useExtraFields } from '../composables/useExtraFields.js'
+const custom = useExtraFields('players')
 const { success, error, warning } = useToast()
 
 const router = useRouter()
@@ -144,8 +150,8 @@ onMounted(async () => {
   if (!isEdit.value && route.query?.project && projects.value.some(p => p.id === route.query.project)) {
     formData.value.projectId = route.query.project
   }
+  const player = isEdit.value ? playerStore.getPlayerById(route.params.id) : null
   if (isEdit.value) {
-    const player = playerStore.getPlayerById(route.params.id)
     if (!player) { error('选手不存在，请返回列表'); return }
     if (player) {
       formData.value = {
@@ -163,7 +169,10 @@ onMounted(async () => {
       }
     }
   }
-  formReady.value = true
+  try {
+    await custom.prepare(player)
+    formReady.value = true
+  } catch (e) { error(e.message) }
 })
 
 const handleSave = async () => {
@@ -184,7 +193,8 @@ const handleSave = async () => {
 
   saving.value = true
   try {
-    await playerStore.savePlayer(formData.value)
+    const { fields, defaults } = custom.collect()
+    await playerStore.savePlayer({ ...formData.value, extraFields: fields }, defaults)
     success('保存成功')
     await router.push({ path: '/players', query: { project: route.query.project } })
   } catch (e) {
@@ -197,115 +207,8 @@ const handleSave = async () => {
 </script>
 
 <style scoped>
-.player-form-page {
-  padding: 24px;
-}
-
 .form-content {
   max-width: 1200px;
   margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-primary, #333);
-}
-
-.form-page-content {
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-  padding: 24px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
-}
-
-.form-section { margin-bottom: 32px; }
-
-.form-section h3 {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0 0 16px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--border-light);
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 20px;
-}
-
-.form-group { display: flex; flex-direction: column; gap: 6px; }
-
-.form-group label {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary, #333);
-}
-
-.form-input {
-  width: 100%;
-  padding: 10px 12px;
-  font-size: 14px;
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 6px;
-  background-color: var(--bg-primary, #fff);
-  color: var(--text-primary, #333);
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  padding-top: 24px;
-  border-top: 1px solid var(--border-light);
-  margin-top: 24px;
-}
-
-.btn-primary {
-  padding: 10px 24px;
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.btn-secondary {
-  padding: 10px 24px;
-  background: var(--bg-primary, #fff);
-  color: var(--text-primary, #333);
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 6px;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-light);
-}
-
-@media (max-width: 768px) {
-  .form-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 480px) {
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
 }
 </style>

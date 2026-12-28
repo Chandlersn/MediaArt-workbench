@@ -1,4 +1,6 @@
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ref, computed, onMounted, onActivated, watch } from 'vue'
 import Modal from '../components/Modal.vue'
 import FileDropArea from '../components/FileDropArea.vue'
@@ -577,10 +579,9 @@ watch(searchKeyword, () => {
 </script>
 
 <template>
-  <div class="archive-view">
-    <div class="page-header">
-      <h2>归档管理</h2>
-      <div class="header-actions">
+  <div class="archive-view desk-page">
+    <PageHeader title="归档管理">
+      <template #actions>
         <input
           v-model="searchKeyword"
           type="text"
@@ -588,16 +589,14 @@ watch(searchKeyword, () => {
           :placeholder="browsing ? '搜索该分类下全部文件夹与文件...' : '搜索归档内全部文件夹与文件...'"
           style="width: 240px;"
         />
-        <button class="btn-secondary" @click="exportAll">导出备份</button>
+        <button class="btn-secondary" @click="exportAll"><WorkspaceIcon name="download" :size="16" />导出备份</button>
         <button
           class="btn-secondary"
           :title="browsing ? `在 /${currentPath} 下新建子文件夹` : '在归档根目录新建一个分类（自动编号）'"
           @click="handleNewFolder"
-        >
-          新建文件夹
-        </button>
-      </div>
-    </div>
+        ><WorkspaceIcon name="plus" :size="16" />新建文件夹</button>
+      </template>
+    </PageHeader>
 
     <!-- 搜索结果：递归匹配所有子目录里的文件夹与文件（像本地搜索） -->
     <div v-if="searchMode" class="search-panel">
@@ -850,33 +849,6 @@ watch(searchKeyword, () => {
 </template>
 
 <style scoped>
-.archive-view {
-  padding: 24px;
-  max-width: 900px;
-  margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin: 0;
-}
-
-.header-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 /* 搜索结果：递归匹配所有子目录（像本地文件管理器搜索） */
 .search-panel { background: var(--surface); border: 1px solid var(--border-light); border-radius: 10px; overflow: hidden; }
 .search-summary { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; background: var(--bg-secondary); font-size: 13px; color: var(--text-secondary); }
@@ -1142,7 +1114,7 @@ watch(searchKeyword, () => {
 }
 
 .folder-action-btn.delete:hover {
-  background: #fef2f2;
+  background: var(--danger-light);
   color: var(--danger);
 }
 
@@ -1158,20 +1130,6 @@ watch(searchKeyword, () => {
   padding: 60px 20px;
   color: var(--text-secondary);
   font-size: 14px;
-}
-
-.form-input {
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background-color: var(--surface);
-  color: var(--text-primary);
-  font-size: 14px;
-  outline: none;
-}
-
-.form-input:focus {
-  border-color: var(--accent);
 }
 
 .form-group {
@@ -1199,55 +1157,6 @@ watch(searchKeyword, () => {
   margin-left: 12px;
   font-size: 14px;
   color: var(--text-primary);
-}
-
-.btn-primary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  background: var(--accent);
-  color: white;
-  transition: all 0.2s;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.btn-primary:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-secondary {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-  transition: all 0.2s;
-}
-
-.btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-
-.btn-sm {
-  padding: 6px 12px;
-  font-size: 13px;
 }
 
 .pagination {
@@ -1283,7 +1192,7 @@ watch(searchKeyword, () => {
 .pagination-btn.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: white;
+  color: var(--text-inverse);
 }
 
 .pagination-btn:disabled {

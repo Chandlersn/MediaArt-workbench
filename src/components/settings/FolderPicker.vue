@@ -14,7 +14,7 @@
         class="folder-picker-item" role="button" tabindex="0" @keydown.enter="selectBrowseDir(dir)"
         @click="selectBrowseDir(dir)"
       >
-        <span class="folder-picker-icon">📁</span>
+        <span class="folder-picker-icon"><WorkspaceIcon name="folder" :size="21" /></span>
         <span class="folder-picker-name">{{ dir }}</span>
       </div>
     </div>
@@ -27,6 +27,7 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../WorkspaceIcon.vue'
 import { onMounted, ref } from 'vue'
 import { get } from '../../services/http.js'
 import { useToast } from '../../composables/useToast'

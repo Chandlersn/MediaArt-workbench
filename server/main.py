@@ -40,6 +40,18 @@ from server.api.router import APIRouter
 from server.resources.http import FileBody
 from server.resources.catalog import catalog
 
+class ThreadingWorkbenchServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+    # A cold route opens concurrent module, CSS and API connections. Python
+    # 3.12 defaults to five pending accepts, fewer than a single browser burst.
+    request_queue_size = 64
+
+    def service_actions(self):
+        super().service_actions()
+        catalog.expire()
+
+
 class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     """Custom HTTP request handler for the workbench application."""
     
@@ -85,12 +97,23 @@ class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         return under(STATIC_DIR, segments)
 
     def send_head(self):
-        # GET 和继承的 HEAD 都经过同一检查。
+        # The entry document chooses the hashed chunks for this build. Its timestamp
+        # can stay the same or move backwards on a reinstall or rollback.
+        self._serving_entry = self.path.partition('?')[0].casefold() in ('/', '/index.html')
+        if self._serving_entry:
+            del self.headers['If-Modified-Since']
         try:
             return super().send_head()
         except ValueError:
             self.send_error(404, 'File not found')
             return None
+        finally:
+            self._serving_entry = False
+
+    def end_headers(self):
+        if getattr(self, '_serving_entry', False):
+            self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
 
     def list_directory(self, path):
         self.send_error(404, 'File not found')
@@ -105,6 +128,9 @@ class WorkbenchHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 # Handle static file requests
                 super().do_GET()
+        except ConnectionError:
+            # A navigation may cancel an in-flight script or stylesheet.
+            self.close_connection = True
         except Exception as e:
             logger.error(f"Error handling GET request: {e}")
             self.send_error(500, "Internal Server Error")
@@ -257,16 +283,6 @@ def main():
     run_startup_checks()
 
     try:
-        # 多线程服务器：单线程 TCPServer 会被慢请求（扫盘/递归计数）整体阻塞，
-        # 导致前端并发请求排队超时、代理层直接报 500。改用每请求一线程。
-        class ThreadingWorkbenchServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-            daemon_threads = True
-            allow_reuse_address = True
-
-            def service_actions(self):
-                super().service_actions()
-                catalog.expire()
-
         with ThreadingWorkbenchServer((HOST, PORT), WorkbenchHTTPRequestHandler) as httpd:
             logger.info(f"Server running at http://{HOST}:{PORT}")
             from server.database.store import data_store

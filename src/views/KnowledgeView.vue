@@ -1,4 +1,5 @@
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed, onMounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { storeToRefs } from 'pinia'
@@ -81,13 +82,13 @@ onActivated(() => knowledgeStore.loadItems())
 </script>
 
 <template>
-  <div class="knowledge-view">
+  <div class="knowledge-view desk-page">
     <PageHeader
       title="知识库"
       description="沉淀解决方案、排障经验、案例、心得与外部资料"
     >
       <template #actions>
-        <button class="btn-primary" @click="handleAdd">新增内容</button>
+        <button class="btn-primary" @click="handleAdd"><WorkspaceIcon name="plus" :size="16" />新增内容</button>
       </template>
     </PageHeader>
 
@@ -221,7 +222,7 @@ onActivated(() => knowledgeStore.loadItems())
     </div>
 
     <div v-else class="empty-state">
-      <span class="empty-icon"></span>
+      <span class="empty-icon"><WorkspaceIcon name="book" :size="22" /></span>
       <span class="empty-text">没有匹配的知识，换个关键词或筛选条件试试</span>
       <button class="btn-secondary" @click="handleAdd">新增第一条</button>
     </div>
@@ -237,11 +238,10 @@ onActivated(() => knowledgeStore.loadItems())
 </template>
 
 <style scoped>
-.knowledge-view { padding: 24px; max-width: 1100px; width: 100%; }
-
 .kb-overview { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 20px; align-items: stretch; }
-.kb-stats { display: flex; flex-wrap: wrap; gap: 8px; flex: 1; min-width: 280px; }
+.kb-stats { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; flex:2 1 540px; min-width:0; }
 .kb-stat {
+  min-width:0;
   display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
   min-width: 76px; padding: 10px 14px; border: 1px solid var(--border);
   border-left: 3px solid var(--c); border-radius: var(--radius-md);
@@ -266,27 +266,8 @@ onActivated(() => knowledgeStore.loadItems())
 .kb-recent-item:hover { color: var(--accent); }
 .kb-mini-badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; margin-right: 4px; }
 .kb-recent-empty { font-size: 13px; color: var(--text-tertiary); }
-
-.filter-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
-.category-tabs {
-  display: inline-flex; gap: 4px; padding: 4px;
-  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: var(--radius-md);
-}
-.category-tab {
-  display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: none;
-  border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary);
-  font-size: 14px; font-weight: 500; cursor: pointer; transition: all var(--transition-fast);
-}
-.category-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
-.category-tab.active { background: var(--surface); color: var(--text-primary); box-shadow: var(--shadow-sm); }
 .tab-count { min-width: 20px; padding: 1px 6px; border-radius: 10px; background: var(--bg-tertiary); color: var(--text-secondary); font-size: 12px; font-weight: 500; text-align: center; }
 .category-tab.active .tab-count { background: var(--accent-light); color: var(--accent); }
-
-.search-input {
-  flex: 1; min-width: 220px; padding: 10px 16px; border: 1px solid var(--border);
-  border-radius: var(--radius-md); font-size: 14px; background: var(--surface); color: var(--text-primary);
-}
-.search-input:focus { outline: none; border-color: var(--border-focus); box-shadow: 0 0 0 3px var(--accent-light); }
 
 .view-toggle {
   display: flex; padding: 3px; gap: 2px; background: var(--bg-secondary);
@@ -306,7 +287,7 @@ onActivated(() => knowledgeStore.loadItems())
   background: var(--surface); color: var(--text-secondary); font-size: 13px; cursor: pointer; transition: all var(--transition-fast);
 }
 .cloud-tag:hover { border-color: var(--accent); color: var(--accent); }
-.cloud-tag.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.cloud-tag.active { background: var(--accent); color: var(--text-inverse); border-color: var(--accent); }
 .cloud-clear { padding: 4px 12px; border: none; background: none; color: var(--text-tertiary); font-size: 13px; cursor: pointer; }
 
 .kb-results.view-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 16px; }
@@ -330,7 +311,7 @@ onActivated(() => knowledgeStore.loadItems())
 }
 .card-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .tag { padding: 3px 10px; background: var(--bg-secondary); border: 1px solid var(--border-light); border-radius: var(--radius-sm); font-size: 12px; color: var(--text-secondary); cursor: pointer; }
-.tag.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.tag.active { background: var(--accent); color: var(--text-inverse); border-color: var(--accent); }
 .card-actions { display: flex; gap: 8px; padding-top: 14px; border-top: 1px solid var(--border-light); }
 .btn-link {
   padding: 4px 10px; background: none; border: none; border-radius: var(--radius-sm);
@@ -345,12 +326,9 @@ onActivated(() => knowledgeStore.loadItems())
   padding: 72px 20px; color: var(--text-secondary); background: var(--surface);
   border: 1px dashed var(--border); border-radius: var(--radius-lg);
 }
-.empty-icon { width: 48px; height: 48px; border-radius: 50%; background: var(--bg-secondary); }
+.empty-icon { display:grid;place-items:center;color:var(--accent); width: 48px; height: 48px; border-radius: 50%; background: var(--bg-secondary); }
 .empty-text { font-size: 14px; color: var(--text-tertiary); }
 
-@media (max-width: 640px) {
-  .filter-bar { flex-direction: column; align-items: stretch; }
-  .category-tabs { width: 100%; }
-  .category-tab { flex: 1; justify-content: center; }
-}
+
+@media(max-width:640px) { .kb-stats { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 </style>

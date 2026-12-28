@@ -146,7 +146,7 @@ watch(
   height: 24px;
   border-radius: 50%;
   background: var(--accent);
-  color: #fff;
+  color: var(--text-inverse);
   font-size: 13px;
   line-height: 24px;
   text-align: center;

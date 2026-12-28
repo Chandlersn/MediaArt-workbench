@@ -1,10 +1,11 @@
 <template>
   <Teleport to="body">
     <div v-if="show" class="modal-overlay" @click.self="handleOverlayClick">
-      <div class="modal-box" :class="sizeClass">
+      <div v-dialog-focus class="modal-box" :class="sizeClass" role="dialog" aria-modal="true" :aria-label="title"
+        @keydown.tab="trapDialogTab" @keydown.esc.stop="close">
         <div class="modal-header">
           <h3 class="modal-title">{{ title }}</h3>
-          <button class="modal-close" @click="close">✕</button>
+          <button class="modal-close" type="button" aria-label="关闭" @click="close"><WorkspaceIcon name="close" :size="18" /></button>
         </div>
         <div class="modal-content">
           <slot></slot>
@@ -18,7 +19,9 @@
 </template>
 
 <script setup>
-import { computed, watch } from 'vue'
+import { computed } from 'vue'
+import WorkspaceIcon from './WorkspaceIcon.vue'
+import { vDialogFocus, trapDialogTab } from '../utils/dialogFocus.js'
 
 const props = defineProps({
   show: {
@@ -59,13 +62,6 @@ const handleOverlayClick = () => {
   }
 }
 
-watch(() => props.show, (newVal) => {
-  if (newVal) {
-    document.body.style.overflow = 'hidden'
-  } else {
-    document.body.style.overflow = ''
-  }
-})
 </script>
 
 <style scoped>
@@ -75,7 +71,7 @@ watch(() => props.show, (newVal) => {
   left: 0;
   width: 100%;
   height: 100%;
-  background: rgba(0, 0, 0, 0.5);
+  background: var(--overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -83,9 +79,10 @@ watch(() => props.show, (newVal) => {
 }
 
 .modal-box {
-  background: var(--bg-primary, #fff);
-  border-radius: 8px;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+  background: var(--surface);
+  border-radius: var(--desk-radius);
+  max-width:calc(100vw - 28px);
+  box-shadow:var(--shadow-xl);
   max-height: 90vh;
   overflow: hidden;
   display: flex;
@@ -102,7 +99,8 @@ watch(() => props.show, (newVal) => {
   justify-content: space-between;
   align-items: center;
   padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color, #eee);
+  border-bottom: 1px solid var(--banner-border);
+  background:var(--banner);
 }
 
 .modal-title {
@@ -137,6 +135,7 @@ watch(() => props.show, (newVal) => {
   border-top: 1px solid var(--border-color, #eee);
   display: flex;
   justify-content: flex-end;
+  flex-wrap:wrap;
   gap: 12px;
 }
 </style>

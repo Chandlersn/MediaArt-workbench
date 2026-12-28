@@ -179,8 +179,8 @@ a,.link,.go { color:var(--accent); text-decoration:none; }
 small,strong { display:block; overflow-wrap:anywhere; }
 small { color:var(--text-secondary); font-size:12px; margin-bottom:4px; }
 .task > span { font-weight:600; }
-.attention,[role=alert] { color:#a24a08; }
-[data-theme="dark"] .attention,[data-theme="dark"] [role=alert] { color:#ffb37b; }
+.attention,[role=alert] { color:var(--warning); }
+[data-theme="dark"] .attention,[data-theme="dark"] [role=alert] { color:var(--warning); }
 .go { gap:3px; font-size:13px; }
 @media(max-width:1000px) { .queue { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:620px) {

@@ -47,7 +47,11 @@
 
 ### 使用 Windows 桌面版
 
-已有安装包时，运行 `MediaArt-Workbench-2.14.0-win-x64.exe`，从桌面快捷方式启动。安装包内置 Python 和 SQLite。升级前请完整退出旧版，备份工作目录和自定义归档目录。
+2.16.0 支持在项目、机构和选手表单里[添加自定义字段](docs/workflows.md#自定义字段)。可以只填本条记录，也可以设为常用，让之后的表单和导入模板自动带上这些字段。
+
+[下载 Windows x64 安装包](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256 校验文件](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [版本说明](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0)
+
+安装包内置 Python 和 SQLite，当前版本未签名。升级前请完整退出旧版，备份工作目录和自定义归档目录。运行安装程序后，从桌面快捷方式启动。
 
 首次启动空库时，程序创建 `admin` 账号。初始密码保存在 `%APPDATA%\MediaArt-workbench\workbench\data\initial_password.txt`。登录后请修改密码并妥善处理该文件。
 

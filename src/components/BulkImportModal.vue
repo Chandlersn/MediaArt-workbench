@@ -3,6 +3,7 @@
     <!-- 第一步：下载模板 -->
     <div v-if="step === 1">
       <p class="bi-lead">第一步：下载导入模板，按表头填写后另存为 CSV</p>
+      <p class="bi-lead">模板包含常用字段，也可自行增加「自定义·字段名」列。</p>
       <button class="btn-secondary" @click="downloadTemplate">下载 CSV 模板</button>
       <p class="bi-hint">
         表头必须保留，列顺序可调整。导入时按<strong>表头名称</strong>识别字段，不看列位置。
@@ -82,6 +83,8 @@ import Modal from './Modal.vue'
 import FileDropArea from './FileDropArea.vue'
 import { fetchWithAuth } from '../services/http.js'
 import { parseCsv, newImportId } from '../utils/importCsv.js'
+import { csvTemplate } from '../utils/extraFields.js'
+import { loadDefaultFields } from '../composables/useExtraFields.js'
 import { useToast } from '../composables/useToast'
 
 /**
@@ -131,8 +134,11 @@ const handleClose = () => {
   emit('update:show', false)
 }
 
-const downloadTemplate = () => {
-  const text = props.entity.template || ''
+const downloadTemplate = async () => {
+  let text
+  try {
+    text = csvTemplate(props.entity.template, await loadDefaultFields(props.entity.payloadKey))
+  } catch (e) { return toastError(e.message) }
   // BOM 前置：Excel 打开无 BOM 的 UTF-8 CSV 会把中文显示成乱码
   const blob = new Blob([`\uFEFF${text}`], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)

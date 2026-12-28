@@ -232,7 +232,7 @@ th { white-space: nowrap; }
 td:first-child { min-width: 9em; }
 footer { justify-content: flex-end; margin: 20px 0 8px; gap: 10px; }
 button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); color: inherit; background: var(--bg-primary); cursor: pointer; }
-.primary { background: var(--cinnabar, #b0392b); border-color: transparent; color: white; }
+.primary { background: var(--accent); border-color: transparent; color: var(--text-inverse); }
 button:disabled { opacity: .55; cursor: not-allowed; }
 button:enabled:hover { filter: brightness(.94); }
 .footnote { font-size: 12px; text-align: right; }

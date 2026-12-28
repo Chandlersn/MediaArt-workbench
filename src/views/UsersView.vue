@@ -1,4 +1,5 @@
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, computed, onMounted, onActivated } from 'vue'
 import { useUserStore } from '../stores'
 import { get } from '../services/http'
@@ -237,28 +238,28 @@ onActivated(() => {
 </script>
 
 <template>
-  <div class="users-view">
+  <div class="users-view desk-page">
     <PageHeader
       title="用户管理"
       description="管理系统用户账号和权限"
     >
       <template #actions>
         <button class="btn btn-primary" @click="handleAdd">
-          <span class="btn-icon">+</span>
+          <WorkspaceIcon name="plus" :size="16" />
           新增用户
         </button>
       </template>
     </PageHeader>
 
     <div class="tab-nav">
-      <button class="tab-btn" :class="{ active: activeTab === 'users' }" @click="switchTab('users')">用户列表</button>
-      <button class="tab-btn" :class="{ active: activeTab === 'permissions' }" :disabled="!canManageUsers" @click="switchTab('permissions')">角色权限</button>
+      <button class="tab-btn" :class="{ active: activeTab === 'users' }" :aria-pressed="activeTab === 'users'" @click="switchTab('users')">用户列表</button>
+      <button class="tab-btn" :class="{ active: activeTab === 'permissions' }" :aria-pressed="activeTab === 'permissions'" :disabled="!canManageUsers" @click="switchTab('permissions')">角色权限</button>
     </div>
 
     <div v-if="activeTab === 'users'">
     <div class="filter-bar">
       <div class="filter-group">
-        <CustomSelect v-model="filterRole">
+        <CustomSelect aria-label="筛选角色" v-model="filterRole">
           <option v-for="r in roles" :key="r.value" :value="r.value">{{ r.label }}</option>
         </CustomSelect>
       </div>
@@ -301,7 +302,7 @@ onActivated(() => {
           <tr v-if="filteredUsers.length === 0">
             <td colspan="7" class="empty-cell">
               <div class="empty-state">
-                <span class="empty-icon">👤</span>
+                <span class="empty-icon"><WorkspaceIcon name="team" :size="26" /></span>
                 <span>暂无用户</span>
               </div>
             </td>
@@ -422,7 +423,7 @@ onActivated(() => {
       </div>
       <div class="form-group">
         <label class="form-label">角色</label>
-        <CustomSelect v-model="newUser.role" style="width:100%">
+        <CustomSelect aria-label="用户角色" v-model="newUser.role" style="width:100%">
           <option value="viewer">查看者（只读）</option>
           <option value="editor">编辑者（增改）</option>
           <option value="admin">管理员（全部权限）</option>
@@ -451,7 +452,7 @@ onActivated(() => {
         </div>
         <div class="form-group">
           <label class="form-label">角色</label>
-          <CustomSelect v-model="editingUser.role" style="width:100%">
+          <CustomSelect aria-label="用户角色" v-model="editingUser.role" style="width:100%">
             <option value="viewer">查看者（只读）</option>
             <option value="editor">编辑者（增改）</option>
             <option value="admin">管理员（全部权限）</option>
@@ -480,40 +481,9 @@ onActivated(() => {
 </template>
 
 <style scoped>
-.users-view {
-  padding: 24px;
-  max-width: 1400px;
-  margin: 0 auto;
-}
-
-.filter-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  margin-bottom: 20px;
-  padding: 16px;
-  background: var(--bg-secondary);
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-  flex-wrap: wrap;
-}
-
 .filter-group {
   display: flex;
   gap: 12px;
-}
-
-.search-input {
-  padding: 8px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 14px;
-  flex: 1;
-  min-width: 160px;
-  width: auto;
 }
 
 .loading-state {
@@ -616,7 +586,7 @@ onActivated(() => {
   align-items: center;
   justify-content: center;
   background: var(--accent);
-  color: white;
+  color: var(--text-inverse);
   font-weight: 600;
   border-radius: 50%;
   font-size: 14px;
@@ -726,65 +696,6 @@ onActivated(() => {
 
 .required {
   color: var(--danger-color);
-}
-
-.form-input {
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--border-color);
-  border-radius: 6px;
-  background-color: var(--bg-primary);
-  color: var(--text-primary);
-  font-size: 14px;
-}
-
-.form-input:focus {
-  outline: none;
-  border-color: var(--accent);
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  border: none;
-  transition: all 0.2s;
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  background: var(--primary-color);
-  color: white;
-}
-
-.btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-}
-
-.btn-secondary {
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  border: 1px solid var(--border-color);
-}
-
-.btn-secondary:hover {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-light);
-}
-
-.btn-danger {
-  background: var(--danger-color);
-  color: white;
 }
 
 .btn-icon {

@@ -1,25 +1,24 @@
 <template>
-  <div class="players-page">
-    <div class="page-header">
-      <h2>选手 <span class="wb-count" v-if="!loading">{{ totalCount }}</span></h2>
-      <div class="header-buttons">
+  <div class="players-page desk-page">
+    <PageHeader title="选手" :count="loading ? undefined : totalCount">
+      <template #actions>
         <button class="btn-secondary" @click="$router.push({ path: '/intake', query: {
           project: route.query.project, org: route.query.org, stage: route.query.stage
-        } })">合并报名表</button>
+        } })"><WorkspaceIcon name="upload" :size="16" />合并报名表</button>
         <button class="btn-secondary" :disabled="loading || !!loadError" @click="showImportModal = true">
           <WorkspaceIcon name="upload" :size="16" />批量导入
         </button>
         <button class="btn-primary" @click="$router.push({ path: '/players/new', query: { project: projectFilter || undefined } })">
           <WorkspaceIcon name="plus" :size="16" />添加选手
         </button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <div v-if="loadError" role="alert">{{ loadError }} <button class="btn-secondary" @click="loadPlayers">重新加载</button></div>
     <div v-else-if="loading" role="status">{{ allPlayers.length ? '正在核对资料…' : '正在加载选手…' }}</div>
     <div id="playerMissingMaterialsAlert" class="missing-materials-alert" v-else-if="!projectFilter && missingMaterialsTotal > 0">
       <div class="alert-content">
-        <span class="alert-icon">⚠️</span>
+        <WorkspaceIcon name="warning" :size="17" />
         <span class="alert-text">待完善资料人员 ({{ missingMaterialsTotal }}人)</span>
       </div>
     </div>
@@ -35,7 +34,7 @@
         class="search-input"
         placeholder="搜索选手..." aria-label="搜索选手" @keydown.esc="searchKeyword = ''"
       />
-      <CustomSelect v-model="filterCategory">
+      <CustomSelect aria-label="筛选类别" v-model="filterCategory">
         <option value="all">全部类别</option>
         <option value="音乐">音乐</option>
         <option value="舞蹈">舞蹈</option>
@@ -99,8 +98,8 @@
     <div v-if="selectedIds.size > 0" class="batch-actions">
       <span>已选择 {{ selectedIds.size }} 项</span>
       <span v-if="hiddenSelected">其中 {{ hiddenSelected }} 项在筛选范围外</span>
-      <button @click="batchDelete" class="danger" :disabled="loading || playerStore.loading || !canDelete || hiddenSelected > 0">批量删除</button>
-      <button @click="clearSelection">取消选择</button>
+      <button @click="batchDelete" class="btn-danger danger" :disabled="loading || playerStore.loading || !canDelete || hiddenSelected > 0">批量删除</button>
+      <button class="btn-secondary" @click="clearSelection">取消选择</button>
     </div>
 
     <div v-if="showImportModal" class="modal-overlay" @click.self="closeImportModal">
@@ -112,6 +111,7 @@
         <div class="modal-body">
           <div v-if="importStep === 1">
             <p style="margin-bottom: 12px;">第一步：下载导入模板</p>
+            <p class="muted">模板包含常用字段，也可自行增加「自定义·字段名」列。</p>
             <button class="btn-secondary" @click="downloadTemplate">下载CSV模板</button>
           </div>
           <div v-if="importStep === 2">
@@ -164,10 +164,13 @@
 </template>
 
 <script setup>
+import PageHeader from '../components/PageHeader.vue'
 import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, shallowRef, computed, toRaw, onMounted, onBeforeUnmount, watch } from 'vue'
 import { parseCsv, newImportId } from '../utils/importCsv.js'
+import { csvTemplate } from '../utils/extraFields.js'
+import { loadDefaultFields } from '../composables/useExtraFields.js'
 import { usePlayerStore } from '../stores'
 import * as dataService from '../services/dataService.js'
 import Pagination from '../components/Pagination.vue'
@@ -306,8 +309,11 @@ watch([searchKeyword, filterCategory], () => {
   currentPage.value = 1
 })
 
-const downloadTemplate = () => {
-  const headers = '姓名,性别,艺术类别,专业等级,联系电话,身份证,所属项目,所属机构,当前阶段,备注'
+const downloadTemplate = async () => {
+  let headers
+  try {
+    headers = csvTemplate('姓名,性别,艺术类别,专业等级,联系电话,身份证,所属项目,所属机构,当前阶段,备注', await loadDefaultFields('players'))
+  } catch (e) { return error(e.message) }
   const blob = new Blob([`\uFEFF${headers}`], { type: 'text/csv;charset=utf-8;' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -467,45 +473,6 @@ const batchDelete = async () => {
 <style scoped>
 .project-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 12px 16px; margin-bottom: 16px; background: var(--accent-light); border-radius: 10px; font-size: 14px; }
 .project-filter a { color: var(--accent); font-weight: 600; }
-.players-page {
-  padding: 24px;
-  max-width: 1460px;
-  width: 100%;
-  margin: 0 auto;
-}
-
-.page-header {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-}
-
-.page-header h2 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 600;
-  color: var(--text-primary, #333);
-}
-
-.filter-bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-.search-input {
-  flex: 1;
-  padding: 10px 16px;
-  border: 1px solid var(--border-color, #ddd);
-  border-radius: 8px;
-  font-size: 14px;
-  background: var(--surface);
-  color: var(--text-primary, #333);
-}
 
 .filter-select {
   padding: 10px 16px;
@@ -515,29 +482,6 @@ const batchDelete = async () => {
   background: var(--bg-primary, #fff);
   color: var(--text-primary, #333);
   min-width: 140px;
-}
-
-.player-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
-  gap: 16px;
-}
-
-.player-card {
-  background: var(--surface);
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  min-width: 0;
-  padding: 18px;
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-  transition: transform .18s var(--wb-ease), box-shadow .18s, border-color .18s;
-}
-
-.player-card:hover {
-  box-shadow: var(--shadow-md);
-  border-color: var(--accent);
-  transform: translateY(-2px);
 }
 
 .player-card-header {
@@ -564,15 +508,15 @@ const batchDelete = async () => {
 }
 
 .gender-男 {
-  background: #e6f7ff;
-  color: #1890ff;
-  border: 1px solid #91d5ff;
+  background: var(--accent-light);
+  color: var(--accent);
+  border: 1px solid var(--border);
 }
 
 .gender-女 {
-  background: #fff1f0;
-  color: #ff4d4f;
-  border: 1px solid #ffa39e;
+  background: var(--danger-light);
+  color: var(--danger);
+  border: 1px solid var(--danger-light);
 }
 
 .player-card-body {
@@ -600,82 +544,15 @@ const batchDelete = async () => {
   flex: 1;
 }
 
-.missing-badge {
-  background: #ff4d4f;
-  color: #fff;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 500;
-  flex-shrink: 0;
-  margin-left: 8px;
-}
-
-.empty-state {
-  padding: 60px 20px;
-  text-align: center;
-  color: var(--text-secondary, #999);
-  font-size: 14px;
-  background: var(--bg-primary, #fff);
-  border-radius: 12px;
-}
-
+.missing-badge { color:var(--warning); background:var(--warning-light); margin-left:8px; }
 .missing-materials-alert {
-  background: #fffbe6;
-  border: 1px solid #ffe58f;
-  border-radius: 8px;
-  padding: 12px 16px;
-  margin-bottom: 16px;
+  color:var(--warning);
+  background:var(--warning-light);
+  border-radius:var(--radius-md);
+  padding:12px 16px;
+  margin-bottom:var(--desk-gap);
 }
-
-.alert-content {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.alert-icon {
-  font-size: 16px;
-}
-
-.alert-text {
-  font-size: 14px;
-  color: #ad6800;
-}
-
-.player-card.missing-materials {
-  border-left: 3px solid #faad14;
-}
-
-.missing-materials-alert {
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, rgba(245, 158, 11, 0.05) 100%);
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  border-radius: var(--radius-md, 8px);
-  padding: 12px 16px;
-  margin-bottom: 16px;
-}
-
-.alert-content {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.alert-icon {
-  font-size: 18px;
-}
-
-.alert-text {
-  font-size: 14px;
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.header-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+.alert-content { display:flex; gap:8px; align-items:center; font-weight:500; }
 
 .modal-overlay {
   position: fixed;
@@ -743,67 +620,5 @@ const batchDelete = async () => {
 .preview-table th {
   background: var(--bg-tertiary);
   font-weight: 600;
-}
-
-[data-theme="dark"] .gender-男 { background: rgba(96, 165, 250, 0.15); color: #60a5fa; border-color: rgba(96, 165, 250, 0.3); }
-[data-theme="dark"] .gender-女 { background: rgba(248, 113, 113, 0.15); color: #f87171; border-color: rgba(248, 113, 113, 0.3); }
-[data-theme="dark"] .missing-badge { background: var(--danger); }
-[data-theme="dark"] .missing-materials-alert { background: rgba(251, 191, 36, 0.1); border-color: rgba(251, 191, 36, 0.3); }
-[data-theme="dark"] .alert-text { color: var(--text-primary); }
-[data-theme="dark"] .player-card.missing-materials { border-left-color: var(--warning); }
-
-.player-header-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.card-checkbox {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
-  accent-color: var(--accent);
-  flex-shrink: 0;
-}
-
-.player-card.selected {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.batch-actions {
-  position: fixed;
-  bottom: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--accent);
-  color: white;
-  padding: 12px 24px;
-  border-radius: 12px;
-  box-shadow: var(--shadow-lg, 0 8px 24px rgba(0, 0, 0, 0.2));
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  z-index: 100;
-}
-
-.batch-actions button {
-  padding: 6px 16px;
-  border-radius: 6px;
-  border: 1px solid rgba(255,255,255,0.3);
-  background: rgba(255,255,255,0.15);
-  color: white;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.batch-actions button:hover {
-  background: rgba(255,255,255,0.25);
-}
-
-.batch-actions button.danger {
-  background: var(--danger, #ff4d4f);
-  border-color: var(--danger, #ff4d4f);
 }
 </style>

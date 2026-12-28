@@ -1,12 +1,11 @@
 <template>
-  <div class="templates-page">
-    <div class="page-header">
-      <h2>模板管理</h2>
-      <div class="header-actions">
-        <button v-if="!editor" class="btn-primary btn-sm" @click="newTpl">新建打印模板</button>
-        <button v-else class="btn-secondary btn-sm" @click="closeEditor">返回列表</button>
-      </div>
-    </div>
+  <div class="templates-page desk-page">
+    <PageHeader title="模板管理">
+      <template #actions>
+        <button v-if="!editor" class="btn-primary btn-sm" @click="newTpl"><WorkspaceIcon name="plus" :size="16" />新建打印模板</button>
+        <button v-else class="btn-secondary btn-sm" @click="closeEditor"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+      </template>
+    </PageHeader>
 
     <div class="panel-desc intro" v-if="!editor">
       底图承载版式，字段承载数据：先上传设计好的证书底图，再从数据库字段里勾选要打印的内容并拖到正确位置。
@@ -16,7 +15,7 @@
     <!-- ================= 模板列表 ================= -->
     <template v-if="!editor">
       <div v-if="templates.length === 0" class="empty-state">
-        还没有打印模板。点击右上角「新建打印模板」，上传底图即可开始。
+        还没有打印模板。点击上方「新建打印模板」，上传底图即可开始。
       </div>
       <div v-else class="tpl-grid">
         <div v-for="t in templates" :key="t.id" class="tpl-card">
@@ -47,7 +46,7 @@
           </label>
           <label class="field">
             文档类型
-            <CustomSelect v-model="editor.docType" style="width: 120px">
+            <CustomSelect aria-label="文档类型" v-model="editor.docType" style="width: 120px">
               <option value="certificate">证书</option>
               <option value="roster">名单</option>
               <option value="report">报表</option>
@@ -64,7 +63,7 @@
           </label>
           <label class="field">
             纸张
-            <CustomSelect v-model="editor.pageSize" style="width: 130px">
+            <CustomSelect aria-label="纸张尺寸" v-model="editor.pageSize" style="width: 130px">
               <option v-for="(v, k) in pageSizes" :key="k" :value="k">{{ v.label }}</option>
             </CustomSelect>
           </label>
@@ -146,7 +145,7 @@
             </label>
             <label class="field">
             字体
-            <CustomSelect v-model="selectedField.fontFamily" style="width: 150px" @change="pushUndo">
+            <CustomSelect aria-label="字体" v-model="selectedField.fontFamily" style="width: 150px" @change="pushUndo">
               <option value="">默认字体</option>
               <optgroup v-if="systemFonts.length" label="系统字体">
                 <option v-for="s in systemFonts" :key="s.value" :value="s.value">{{ s.label }}</option>
@@ -158,7 +157,7 @@
             </label>
             <label class="field">
             对齐
-            <CustomSelect v-model="selectedField.align" style="width: 100px" @change="pushUndo">
+            <CustomSelect aria-label="对齐方式" v-model="selectedField.align" style="width: 100px" @change="pushUndo">
               <option value="center">居中</option>
               <option value="left">左对齐</option>
               <option value="right">右对齐</option>
@@ -204,6 +203,8 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ref, computed, watch, onMounted, onActivated, nextTick } from 'vue'
 import CustomSelect from '../components/CustomSelect.vue'
 import FileDropArea from '../components/FileDropArea.vue'
@@ -761,10 +762,6 @@ const removeFont = async (u) => {
 </script>
 
 <style scoped>
-.templates-page { padding: 24px; }
-.page-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 12px; flex-wrap: wrap; }
-.page-header h2 { margin: 0; font-size: 20px; color: var(--text-primary); }
-.header-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .intro { margin-bottom: 16px; }
 .muted { color: var(--text-secondary); font-size: 13px; }
 .empty-state { padding: 60px 20px; text-align: center; color: var(--text-secondary); }
@@ -788,8 +785,8 @@ const removeFont = async (u) => {
 .field { font-size: 13px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 6px; }
 /* 加粗等行内开关：横排（覆盖 .field 的纵排） */
 .chk-inline { flex-direction: row !important; align-items: center; gap: 10px !important; cursor: pointer; }
-.chk-inline input { width: 16px; height: 16px; accent-color: var(--cinnabar, #b0392b); cursor: pointer; }
-.bg-note { margin-top: 10px; font-size: 12px; color: var(--cinnabar, #b0392b); }
+.chk-inline input { width: 16px; height: 16px; accent-color: var(--accent); cursor: pointer; }
+.bg-note { margin-top: 10px; font-size: 12px; color: var(--accent); }
 /* 画布工具栏：撤销重做 + 多选对齐 */
 .canvas-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; font-size: 13px; }
 .canvas-toolbar .tb-hint { opacity: 0.75; }
@@ -802,33 +799,28 @@ const removeFont = async (u) => {
 .tpl-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
 .tpl-bg-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--text-secondary); }
 .tpl-field { position: absolute; white-space: nowrap; cursor: grab; padding: 1px 3px; border: 1px dashed transparent; border-radius: 4px; }
-.tpl-field:hover, .tpl-field.active { border-color: var(--cinnabar, #b0392b); background: rgba(176, 57, 43, 0.08); cursor: move; }
+.tpl-field:hover, .tpl-field.active { border-color: var(--accent); background: var(--accent-light); cursor: move; }
 /* 台账中无数据的字段：半透明 + 提示，打印时会留空 */
-.tpl-field.nodata { opacity: 0.45; border: 1px dashed var(--cinnabar, #b0392b); }
+.tpl-field.nodata { opacity: 0.45; border: 1px dashed var(--accent); }
 /* 对齐辅助线（拖拽吸附时浮现） */
-.snap-guide { position: absolute; z-index: 10; pointer-events: none; background: var(--cinnabar, #b0392b); opacity: 0.75; }
+.snap-guide { position: absolute; z-index: 10; pointer-events: none; background: var(--accent); opacity: 0.75; }
 .guide-v { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }
 .guide-h { left: 0; right: 0; height: 1px; margin-top: -0.5px; }
-.tpl-canvas:focus { outline: 1px dashed var(--cinnabar, #b0392b); outline-offset: 2px; }
+.tpl-canvas:focus { outline: 1px dashed var(--accent); outline-offset: 2px; }
 .editor-side { display: flex; flex-direction: column; gap: 12px; }
 .side-block { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .side-title { font-size: 13px; font-weight: 600; color: var(--text-primary); margin-bottom: 2px; }
 .chk { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-primary); cursor: pointer; }
 .chk.zerofill { opacity: 0.55; }
 .fill-badge { margin-left: auto; font-size: 11px; color: var(--text-tertiary, #999); font-variant-numeric: tabular-nums; }
-.fill-badge.zero { color: var(--cinnabar, #b0392b); }
+.fill-badge.zero { color: var(--accent); }
 .form-color { width: 60px; height: 30px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-primary); padding: 2px; cursor: pointer; }
 .font-list { display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; }
 .font-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text-primary); }
 .font-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-foot { margin-top: 4px; }
-
-.btn-primary { background: var(--cinnabar, #b0392b); color: #fff; border: none; border-radius: 8px; padding: 8px 16px; cursor: pointer; }
-.btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
-.btn-secondary { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; cursor: pointer; }
-.btn-sm { padding: 6px 12px; font-size: 13px; }
-.btn-text { background: none; border: none; color: var(--cinnabar, #b0392b); cursor: pointer; font-size: 13px; padding: 0; }
-.btn-text.danger { color: #c0392b; }
+.btn-text { background: none; border: none; color: var(--accent); cursor: pointer; font-size: 13px; padding: 0; }
+.btn-text.danger { color: var(--danger); }
 
 @media (max-width: 900px) {
   .editor-layout { grid-template-columns: 1fr; }

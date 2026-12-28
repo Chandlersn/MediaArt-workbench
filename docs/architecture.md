@@ -48,6 +48,12 @@
 
 选手列表仍需读取所有展示行，编辑和详情页仍使用完整记录。性能复测应单独衡量列表、导入和详情页的成本。复测保持相同数据量、预热方式和计时边界。
 
+## 自定义字段
+
+项目、机构和选手的 `extraFields` 数组随记录保存。每项含 `name`、`type` 和字符串 `value`，下拉类型另含 `options`。选手的 `customFields` 仍用于作品、指导老师和报名范围。前端定义与校验在 `src/utils/extraFields.js`，后端在 `server/database/extra_fields.py`。每条记录最多 100 项，字段名按 NFKC 归一化并忽略大小写判重。
+
+常用定义分区为 `projectFieldDefaults`、`organizationFieldDefaults`、`playerFieldDefaults`，结构为 `{fields: [...]}`，不包含 `value`，权限跟随各自模块。项目和机构保存时在同一快照提交修改的定义与版本。单条选手命令可在 `_playerCreate` 或 `_playerEdit` 内附加 `_fieldDefaults: {value, revision}`，与选手变更一起提交或回滚。
+
 ## Maintainer guide
 
 The desktop and web clients share a local Python API and SQLite database. Electron hosts the desktop bridge. Keep feature logic in Vue composables or settings components. Pinia stores serialize mutations, while the data service negotiates write capabilities.

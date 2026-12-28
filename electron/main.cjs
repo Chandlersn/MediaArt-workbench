@@ -98,6 +98,12 @@ function updateLoadingStatus(status) {
     }
 }
 
+// The HTML entry selects a set of hashed page bundles. Older desktop versions
+// may have left the unversioned root fresh in Chromium's HTTP cache.
+function desktopEntryURL(version) {
+    return `http://127.0.0.1:${PYTHON_SERVER_PORT}/?build=${encodeURIComponent(version)}`;
+}
+
 function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1400,
@@ -124,7 +130,7 @@ function createWindow() {
         // 开发模式下打开 DevTools
         mainWindow.webContents.openDevTools();
     } else {
-        mainWindow.loadURL(`http://127.0.0.1:${PYTHON_SERVER_PORT}`);
+        mainWindow.loadURL(desktopEntryURL(app.getVersion()));
     }
 
     require('./external.cjs').install({ app, ipcMain, window: mainWindow, trusted: isWorkbenchPage });

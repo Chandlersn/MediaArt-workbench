@@ -58,5 +58,5 @@ dl div { padding: 8px 10px; background: var(--bg-secondary); border-radius: 8px;
 dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 p { margin: 4px 0; }
 .active, .advice { color: var(--text-primary); }
-.advice { border-inline-start: 3px solid var(--cinnabar, #b0392b); padding-inline-start: 10px; font-weight: 600; }
+.advice { border-inline-start: 3px solid var(--accent); padding-inline-start: 10px; font-weight: 600; }
 </style>

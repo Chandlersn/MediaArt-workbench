@@ -5,7 +5,7 @@
     <div v-if="syncStatus" class="sync-info">
       <div class="sync-status-row">
         <div class="sync-item" :class="{ active: syncStatus.json_exists }">
-          <div class="sync-item-icon">📄</div>
+          <div class="sync-item-icon"><WorkspaceIcon name="book" :size="21" /></div>
           <div class="sync-item-detail">
             <div class="sync-item-title">JSON 文件</div>
             <div class="sync-item-desc">{{ syncStatus.json_exists ? `${syncStatus.json_records} 条记录` : '不存在' }}</div>
@@ -13,7 +13,7 @@
         </div>
         <div class="sync-arrow">⇄</div>
         <div class="sync-item" :class="{ active: syncStatus.db_exists }">
-          <div class="sync-item-icon">🗄</div>
+          <div class="sync-item-icon"><WorkspaceIcon name="archive" :size="21" /></div>
           <div class="sync-item-detail">
             <div class="sync-item-title">SQLite 数据库</div>
             <div class="sync-item-desc">{{ syncStatus.db_exists ? `${syncStatus.db_records} 条记录` : '不存在' }}</div>
@@ -32,12 +32,13 @@
       <button class="btn-secondary" :disabled="syncing" @click="syncDbToJson">
         {{ syncing ? '导出中...' : 'SQLite → JSON' }}
       </button>
-      <button class="btn-secondary" @click="loadSyncStatus">刷新状态</button>
+      <button class="btn-secondary" @click="loadSyncStatus"><WorkspaceIcon name="refresh" :size="16" />刷新状态</button>
     </div>
   </div>
 </template>
 
 <script setup>
+import WorkspaceIcon from '../WorkspaceIcon.vue'
 import { ref } from 'vue'
 import { get, post } from '../../services/http.js'
 import { useToast } from '../../composables/useToast'

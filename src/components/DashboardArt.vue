@@ -1,5 +1,5 @@
 <template>
-  <svg class="desk-art" viewBox="0 0 426 174" fill="none" aria-hidden="true" focusable="false">
+  <svg class="desk-art" viewBox="0 0 426 174" preserveAspectRatio="xMaxYMax meet" fill="none" aria-hidden="true" focusable="false">
     <defs>
       <linearGradient id="art-ocean" x1="0" y1="0" x2="1" y2=".6">
         <stop stop-color="#6f9eff"/><stop offset="1" stop-color="#2338cb"/>
@@ -46,11 +46,11 @@
   </svg>
 </template>
 <style scoped>
-.desk-art { display:block; position:absolute; right:0; bottom:0; width:auto; height:100%; pointer-events:none; }
+.desk-art { display:block; position:absolute; right:0; bottom:0; width:100%; height:100%; pointer-events:none; }
 .art-sheet { transform-origin:220px 155px; animation:arrange .6s cubic-bezier(.2,.8,.25,1); }
 @keyframes arrange { from { opacity:.25; transform:translate(20px,28px) rotate(7deg); } }
 @media(max-width:1140px) { .desk-art { height:82%; } }
 @media(max-width:1020px) { .desk-art { height:63%; } }
-@media(max-width:770px) { .desk-art { width:145px; height:auto; top:0; } }
+@media(max-width:770px) { .desk-art { max-width:145px; height:100%; } }
 @media(max-width:500px) { .desk-art { display:none; } }
 </style>

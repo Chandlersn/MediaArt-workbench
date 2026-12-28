@@ -6,11 +6,21 @@
       @notifications="toggleNotifications" @login="showLogin = true" @logout="handleLogout" />
     <main class="main-content" :inert="drawer && !isPublicRoute">
       <router-view v-slot="{ Component }">
-        <transition name="wb-page" mode="out-in">
-          <component v-if="loggedIn || !route.meta.requiresAuth" :is="Component" :key="sessionId" />
-        </transition>
+        <component v-if="loggedIn || !route.meta.requiresAuth" :is="Component" :key="sessionId + route.path" />
       </router-view>
     </main>
+
+    <aside v-if="navigationNotice?.target" class="wb-route-notice" role="alert">
+      <div>
+        <strong>未能打开「{{ navigationNotice.title }}」</strong>
+        <p>页面文件加载失败。请先保存当前内容，再重新加载工作台。</p>
+      </div>
+      <button class="btn-primary btn-sm" @click="reloadDestination">重新加载并打开</button>
+      <button class="btn-secondary btn-sm" @click="dismissNavigationNotice">留在当前页</button>
+    </aside>
+    <div v-else-if="navigationNotice" class="wb-route-notice wb-route-pending" role="status">
+      正在打开「{{ navigationNotice.title }}」…
+    </div>
 
     <ExternalTools v-if="hasConnector" :key="sessionId" :enabled="loggedIn && !isPublicRoute" />
     <LoginModal v-if="!isPublicRoute" v-model="showLogin" @login-success="handleLoginSuccess" />
@@ -51,7 +61,9 @@ import WorkspaceShell from './components/WorkspaceShell.vue'
 import { useToast } from './composables/useToast'
 
 import { getCurrentUser, isAuthenticated, logout } from './services/auth'
-import { setLoginCallback } from './router'
+import { navigationNotice, reloadDestination, setLoginCallback } from './router'
+
+function dismissNavigationNotice() { navigationNotice.value = null }
 
 const hasConnector = typeof window.electronAPI?.onExternalTool === 'function'
 const pinia = getActivePinia()
@@ -62,6 +74,7 @@ let activeSession = getAuthSession()
 const resetSession = () => {
   activeSession = getAuthSession()
   cancelSessionDialogs()
+  navigationNotice.value = null
   toasts.value = []
   clearData()
   clearSessionStores(pinia)

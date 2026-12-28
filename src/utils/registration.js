@@ -1,5 +1,6 @@
 import { phone, idCard } from './formValidator.js'
 import { parseCsv } from './importCsv.js'
+import { extraPrefix, fieldError, fieldKey } from './extraFields.js'
 
 const aliases = {
   name: '姓名 选手姓名 参赛选手姓名 学员姓名 学生姓名 参赛者姓名 参赛人 姓名全称 名字 姓名必填 name',
@@ -25,9 +26,15 @@ export function readSheet(matrix, fileName, sheet = '') {
   const source = [fileName, sheet].filter(Boolean).join(' / ')
   const head = matrix.slice(0, 20).findIndex(row => row.some(cell => columns.get(normal(cell)) === 'name'))
   if (head === -1) throw new Error('前 20 行未找到姓名列')
-  const fields = matrix[head].map(label => columns.get(normal(label)))
+  const fields = matrix[head].map(label => {
+    const key = clean(label)
+    if (!key.startsWith(extraPrefix)) return columns.get(normal(key))
+    const name = key.slice(extraPrefix.length).trim()
+    if (!name) throw new Error('自定义列缺少字段名称')
+    return extraPrefix + name
+  })
   const used = fields.filter(Boolean)
-  if (new Set(used).size !== used.length) throw new Error('存在重复的同义列，请合并后重试')
+  if (new Set(used.map(fieldKey)).size !== used.length) throw new Error('存在重复的同义列，请合并后重试')
   const rows = []
   for (let i = head + 1; i < matrix.length; i++) {
     const input = matrix[i]
@@ -95,6 +102,7 @@ function lookup(list) {
 }
 
 export function previewRegistration(entries, context, defaults = {}) {
+  const definitions = new Map((context.extraDefaults || []).map(f => [fieldKey(f.name), f]))
   const orgs = lookup(context.organizations)
   const projects = lookup(context.projects)
   const identity = (name, org, project) => JSON.stringify([normal(name), org || '', project || ''])
@@ -103,6 +111,17 @@ export function previewRegistration(entries, context, defaults = {}) {
   return entries.map(({ values, source, sheet, base }, index) => {
     const { org, project, workName = '', instructor = '', ...player } = values
     const issues = []
+    const extras = []
+    for (const key of Object.keys(player)) {
+      if (!key.startsWith(extraPrefix) || !player[key]) continue
+      const name = key.slice(extraPrefix.length)
+      const value = player[key]
+      const definition = definitions.get(fieldKey(name)) ?? { name, type: 'longText' }
+      const message = fieldError('players', { ...definition, value }, [])
+      if (message) issues.push('「' + name + '」' + message)
+      extras.push([name, value])
+    }
+    if (extras.length > 100) issues.push('自定义字段最多 100 个')
     if (!player.name) issues.push('缺少姓名')
     else if (/[<>:"/\\|?*\p{Cc}]|\.\.|\.$/u.test(player.name)) issues.push('姓名包含归档不支持的字符')
     player.project_id = project ? projects.get(normal(project)) : defaults.project || ''
@@ -136,6 +155,6 @@ export function previewRegistration(entries, context, defaults = {}) {
       seen.add(key)
       if (card) cards.add(card)
     }
-    return { index, source, player, error: issues.join('，'), duplicate, review, checked: !issues.length && !duplicate && !review }
+    return { index, source, player, extras, error: issues.join('，'), duplicate, review, checked: !issues.length && !duplicate && !review }
   })
 }

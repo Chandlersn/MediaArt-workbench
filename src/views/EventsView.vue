@@ -1,15 +1,14 @@
 <template>
-  <div class="events">
-    <header class="ev-line ev-header">
-      <div><h2>赛事现场</h2><p class="ev-sub">按项目和赛段编排，出场号贯穿签到、记分和晋级。</p></div>
-      <div class="ev-line ev-right">
+  <div class="events desk-page">
+    <PageHeader title="赛事现场" description="按项目和赛段编排，出场号贯穿签到、记分和晋级。">
+      <template #actions>
         <span v-if="overview && !overview.canEdit" class="ev-tag">只读</span>
-        <button v-if="project && !project.removed" class="btn-secondary" :disabled="locked" @click="router.push({ path: '/reports', query: { project: projectId } })">项目看板</button>
-        <button class="btn-secondary" :disabled="locked" @click="refresh">刷新</button>
-        <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(false)">导出出场与签到表</button>
-        <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(true)">导出成绩表</button>
-      </div>
-    </header>
+        <button v-if="project && !project.removed" class="btn-secondary" :disabled="locked" @click="router.push({ path: '/reports', query: { project: projectId } })"><WorkspaceIcon name="chart" :size="16" />项目看板</button>
+        <button class="btn-secondary" :disabled="locked" @click="refresh"><WorkspaceIcon name="refresh" :size="16" />刷新</button>
+        <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(false)"><WorkspaceIcon name="download" :size="16" />导出出场与签到表</button>
+        <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(true)"><WorkspaceIcon name="download" :size="16" />导出成绩表</button>
+      </template>
+    </PageHeader>
     <section v-if="overview" class="ev-box ev-controls">
       <div class="ev-line">
         <label>项目
@@ -64,6 +63,8 @@
 </template>
 
 <script setup>
+import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import PageHeader from '../components/PageHeader.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { get, post } from '../services/http.js'
@@ -137,7 +138,10 @@ async function chooseStage(event) {
   if (await router.replace({ path: '/events', query: { project: projectId.value, stage: field.value } })) field.value = stage.value
 }
 async function mayLeave() {
-  if (busy.value) return false
+  if (busy.value) {
+    toast.warning('正在保存赛事操作，请稍后再切换页面')
+    return false
+  }
   if (!dirty.value) return true
   return confirm({ title: '有尚未保存的修改', message: '离开会丢弃本页未保存的内容。', confirmText: '丢弃修改' })
 }
@@ -186,8 +190,9 @@ async function submit(action, payload) {
   if (locked.value || !current() || !editable.value) return false
   busy.value = true
   problem.value = ''
+  let result
   try {
-    const result = await post('/api/data/events', {
+    result = await post('/api/data/events', {
       ...payload, action, projectId: projectId.value, stage: stage.value, rosterRevision: detail.value.rosterRevision,
       runId: run.value?.id, revision: run.value?.revision
     })
@@ -198,15 +203,17 @@ async function submit(action, payload) {
         : new Map(payload.changes.map(item => [item.id, item]))
       detail.value = { ...detail.value, run: { ...run.value, revision: result.revision },
         entries: detail.value.entries.map(row => patches.has(row.id) ? { ...row, ...patches.get(row.id) } : row) }
-    } else {
-      await load(['plan', 'append'].includes(action) ? 'attendance' : 'results')
+      return result
     }
-    return result
   } catch (e) {
     problem.value = e.message
     toast.error(e.message)
     return false
   } finally { busy.value = false }
+  // The write has committed. Keep event controls locked while refreshing,
+  // but allow navigation away. load() discards results after unmount.
+  await load(['plan', 'append'].includes(action) ? 'attendance' : 'results')
+  return result
 }
 async function download(scores) {
   try { await exportEvent(run.value, rows.value, scores) }
