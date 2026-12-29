@@ -1,181 +1,298 @@
 <template>
-  <Modal
-    :show="visible"
-    title="欢迎使用媒体艺术智能工作台"
-    size="medium"
-    :close-on-overlay="false"
-    @close="dismiss"
-    @update:show="(v) => { if (!v) dismiss() }"
-  >
-    <div class="ob">
-      <p class="ob-lead">
-        先在「项目」里创建一场活动。选择「创建并导入报名」后，就能用 Excel 或 CSV 录入选手。
-      </p>
-
-      <ol class="ob-steps">
-        <li v-for="(s, i) in steps" :key="s.name" class="ob-step">
-          <span class="ob-index">{{ i + 1 }}</span>
-          <div class="ob-body">
-            <div class="ob-name">{{ s.name }}</div>
-            <div class="ob-desc">{{ s.desc }}</div>
-          </div>
-        </li>
-      </ol>
-
-      <p class="ob-note">
-        侧栏「常用」按办赛顺序排列。切到「全部」可找到资料配置、模板管理、打印中心和使用说明。
-      </p>
+  <section class="starter" aria-label="上手指引">
+    <div v-if="empty && create" class="first">
+      <header>
+        <h3>先建一个项目</h3>
+        <p>选比赛、培训、演出或展览，系统会准备好常用阶段和表单。填好名称即可开始。</p>
+      </header>
+      <div class="choices">
+        <RouterLink class="choice" to="/projects/new?next=guide">
+          <span class="icon"><WorkspaceIcon name="plus" :size="23" /></span>
+          <span
+            ><strong>新建项目</strong
+            ><small>先安排活动，之后可逐个添加选手或导入名单。</small></span
+          >
+          <WorkspaceIcon name="arrow" :size="17" />
+        </RouterLink>
+        <RouterLink v-if="canImport" class="choice" to="/projects/new?next=intake">
+          <span class="icon import"><WorkspaceIcon name="upload" :size="22" /></span>
+          <span
+            ><strong>已有报名表</strong
+            ><small>建好项目后直接选择 Excel 或 CSV，核对后再导入。</small></span
+          >
+          <WorkspaceIcon name="arrow" :size="17" />
+        </RouterLink>
+      </div>
     </div>
-
-    <template #footer>
-      <button class="btn-primary" @click="dismiss">开始使用</button>
-    </template>
-  </Modal>
+    <div v-else-if="empty" class="first">
+      <h3>当前没有可选项目</h3>
+      <p>可以先办理下方工作。如需创建项目，请联系管理员开通项目编辑权限。</p>
+    </div>
+    <div class="other">
+      <header class="section-title">
+        <h3>常用操作</h3>
+        <button
+          v-if="shortcuts.length > limit"
+          :aria-expanded="showAll"
+          aria-controls="quick-actions"
+          @click="showAll = !showAll"
+        >
+          {{ showAll ? '收起' : '更多操作'
+          }}<WorkspaceIcon :name="showAll ? 'expand' : 'next'" :size="14" />
+        </button>
+      </header>
+      <div class="shortcuts" id="quick-actions">
+        <RouterLink v-for="item in displayed" :key="item.name" :to="item.to">
+          <WorkspaceIcon :name="item.icon" :size="19" />
+          <span>{{ item.name }}</span>
+          <WorkspaceIcon name="next" :size="14" />
+        </RouterLink>
+      </div>
+      <div class="guide-foot">
+        <p>在顶部搜索“报销”“签到”或“找文件”就能直达相关页面。个人待办和日程在「完整概览」里。</p>
+        <button v-if="canImport" @click="practice = true">
+          <WorkspaceIcon name="check" :size="15" />用示例练习查重
+        </button>
+      </div>
+    </div>
+    <RegistrationPractice v-if="practice" @close="practice = false" />
+  </section>
 </template>
 
 <script setup>
-import { ref, watch } from 'vue'
-import Modal from './Modal.vue'
-import { loadDashboard } from '../services/dashboard'
-
-/**
- * 安装后首次使用的引导。
- *
- * 定位说明：这是「第一次使用」的一次性引导，**不是工作台页面里的常驻内容**。
- * 因此它挂在应用级（App.vue），只在「已登录 + 系统里一条数据都没有 + 用户还没看过」
- * 三个条件同时成立时出现；用户点掉之后写入 localStorage，不再打扰。
- * 已有数据的老用户不会看到（避免打扰），检查失败时也静默跳过（不影响正常使用）。
- */
-
-const STORAGE_KEY = 'workbench_onboarding_done'
+import { computed, defineAsyncComponent, ref, watch } from 'vue'
+import WorkspaceIcon from './WorkspaceIcon.vue'
+import { useUserStore } from '../stores/user.js'
+import { activityFor, usesScores } from '../utils/homeGuide.js'
 
 const props = defineProps({
-  // 是否处于「可能出现引导」的状态：已登录，且不在公开页
-  active: { type: Boolean, default: false }
+  empty: Boolean,
+  project: { type: String, default: '' },
+  create: Boolean,
+  canImport: Boolean,
+  scope: { type: Object, required: true }
 })
-
-const visible = ref(false)
-let checked = false
-
-const steps = [
-  { name: '报名与资料', desc: '有选送机构时先在「机构」建档。合并报名表，核对重复项和缺件。' },
-  { name: '赛事现场', desc: '按赛段编排、签到、记分。在「评奖与制证」中确认奖项并生成证书。' },
-  { name: '证书管理', desc: '核对姓名、作品名和编号后，将名单交给批印坊排版打印，也可使用内置打印。' },
-  { name: '证书交付', desc: '按收件机构打包，登记自取或寄送，收到确认后记录签收。' }
-]
-
-function isDone() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function markDone() {
-  try {
-    localStorage.setItem(STORAGE_KEY, '1')
-  } catch {
-    /* 隐私模式下 localStorage 可能不可用，忽略即可 */
-  }
-}
-
-function dismiss() {
-  visible.value = false
-  markDone()
-}
-
-async function maybeShow() {
-  if (checked || isDone()) return
-  checked = true
-  try {
-    const { projectCount, organizationCount, playerCount } = await loadDashboard()
-    if (!props.active) return
-    if (projectCount || organizationCount || playerCount) {
-      // 已有数据说明不是全新部署，直接标记为已看过，不再打扰
-      markDone()
-      return
-    }
-    // 受限账号看不到的模块不能视为空库。
-    visible.value = [projectCount, organizationCount, playerCount].every(n => n === 0)
-  } catch (e) {
-    // 检查失败就不显示引导，绝不影响正常使用
-    console.warn('首次使用引导检查跳过:', e)
-  }
-}
-
+const users = useUserStore()
+const RegistrationPractice = defineAsyncComponent(() => import('./intake/RegistrationPractice.vue'))
+const practice = ref(false)
+const limit = 5
+const showAll = ref(false)
 watch(
-  () => props.active,
-  (v) => {
-    if (v) maybeShow()
-    else {
-      checked = false
-      visible.value = false
-    }
-  },
-  { immediate: true }
+  () => props.project,
+  () => {
+    showAll.value = false
+  }
+)
+const view = module => users.can(module, 'view')
+const scoped = (path, query = {}) => ({
+  path,
+  query: { ...query, project: props.project || undefined }
+})
+const shortcuts = computed(() => {
+  const { type, closed, hasPlayers, hasCertificates, stage } = props.scope
+  const activity = activityFor(type)
+  const roster = props.project && hasPlayers && view('players') && view('organizations')
+  const canAdd = roster && !closed && props.canImport && props.scope.canImport
+  return [
+    roster && { name: activity?.roster || '选手名单', icon: 'team', to: scoped('/players') },
+    roster &&
+      !closed && {
+        name: activity?.venue || '签到与记分',
+        icon: usesScores(type) ? 'stage' : 'check',
+        to: scoped('/events', { stage: stage || undefined })
+      },
+    canAdd && { name: '导入报名表', icon: 'upload', to: scoped('/intake') },
+    props.project &&
+      view('finances') && { name: '核算成本与报销', icon: 'chart', to: scoped('/finance/costs') },
+    props.project &&
+      (hasPlayers || hasCertificates) && {
+        name: activity?.certificate || '管理证书',
+        icon: 'award',
+        to: { path: '/certificates', query: { projectId: props.project } }
+      },
+    canAdd && {
+      name: '添加' + (activity?.person || '选手'),
+      icon: 'user',
+      to: scoped('/players/new')
+    },
+    view('finances') &&
+      users.can('finances', 'edit') && {
+        name: '记一笔支出',
+        icon: 'finance',
+        to: scoped('/finance/new', { type: '支出' })
+      },
+    view('organizations') &&
+      users.can('organizations', 'edit') && {
+        name: '添加合作机构',
+        icon: 'building',
+        to: '/organizations/new'
+      },
+    view('resources') && { name: '查找归档文件', icon: 'archive', to: '/archive' },
+    view('knowledge') && { name: '管理业务资料', icon: 'book', to: '/libraries' },
+    { name: '使用说明', icon: 'help', to: '/guide' }
+  ].filter(Boolean)
+})
+const displayed = computed(() =>
+  showAll.value ? shortcuts.value : shortcuts.value.slice(0, limit)
 )
 </script>
 
 <style scoped>
-.ob-lead {
-  font-size: 14px;
-  color: var(--text-secondary);
-  line-height: 1.7;
-  margin: 0 0 20px;
+.starter {
+  display: grid;
+  gap: var(--desk-gap);
+  margin-top: var(--desk-gap);
 }
-
-.ob-steps {
-  list-style: none;
+.first,
+.other {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--desk-radius);
+  padding: 22px;
+}
+h3 {
+  font-size: 17px;
   margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
 }
-
-.ob-step {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
+.first h3 {
+  font-size: 20px;
 }
-
-.ob-index {
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--text-inverse);
+.guide-foot,
+.guide-foot button,
+.section-title,
+.section-title button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.guide-foot,
+.section-title {
+  justify-content: space-between;
+}
+.guide-foot {
+  flex-wrap: wrap;
+}
+.guide-foot p {
+  margin: 0;
+}
+.guide-foot button,
+.section-title button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: var(--accent);
+  padding: 4px;
   font-size: 13px;
-  line-height: 24px;
-  text-align: center;
 }
-
-.ob-body {
+p,
+small {
+  color: var(--text-secondary);
+  line-height: 1.65;
+  font-size: 13px;
+  margin: 8px 0 0;
+}
+.first p {
+  font-size: 14px;
+}
+.choices,
+.shortcuts {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  margin-top: 18px;
+}
+.choice,
+.shortcuts a {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  padding: 20px;
+  color: inherit;
+  text-decoration: none;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.choice:first-child {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+.choice > span:nth-child(2),
+.shortcuts span {
   flex: 1;
   min-width: 0;
 }
-
-.ob-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text-primary);
-  margin-bottom: 2px;
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent);
+  background: var(--accent-light);
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
 }
-
-.ob-desc {
-  font-size: 13px;
+.icon.import {
+  color: var(--success);
+  background: var(--success-light);
+}
+strong {
+  display: block;
+  font-size: 17px;
+}
+small {
+  display: block;
+  margin-top: 4px;
+}
+.shortcuts {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+.shortcuts a {
+  padding: 14px;
+  border-radius: 10px;
+  gap: 10px;
+}
+.shortcuts svg:first-child,
+.choice > svg {
+  color: var(--accent);
+}
+.shortcuts svg:last-child {
   color: var(--text-secondary);
-  line-height: 1.6;
 }
-
-.ob-note {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  margin: 20px 0 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-light);
-  line-height: 1.6;
+.starter a:hover,
+.starter a:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-light);
+}
+@media (max-width: 620px) {
+  .first,
+  .other {
+    padding: 16px;
+  }
+  .choice {
+    padding: 14px;
+    gap: 10px;
+  }
+  .shortcuts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .shortcuts a {
+    padding: 12px 8px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .shortcuts svg:last-child {
+    display: none;
+  }
+  .icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
 }
 </style>

@@ -85,7 +85,7 @@
 
     <BulkImportModal
       v-model:show="showImportModal"
-      :entity="IMPORT_ENTITY"
+      scope="organizations"
       @imported="loadOrgsPaginated"
     />
   </div>
@@ -104,13 +104,6 @@ import CustomSelect from '../components/CustomSelect.vue'
 const orgStore = useOrganizationStore()
 
 const showImportModal = ref(false)
-// 批量导入配置：表头顺序即模板列顺序，导入端按表头名匹配，故顺序可被用户调整
-const IMPORT_ENTITY = {
-  label: '机构',
-  endpoint: '/api/import-organizations',
-  payloadKey: 'organizations',
-  template: '机构名称,机构类型,合作级别,联系人,联系电话,地址,备注'
-}
 
 const {
   searchKeyword, filter: filterType, rows: filteredOrgs, loading, failed, reload: loadOrgsPaginated,

@@ -1,48 +1,93 @@
 <template>
-  <Modal :show="show" :title="`批量导入${entityLabel}`" size="medium" @close="handleClose">
-    <!-- 第一步：下载模板 -->
-    <div v-if="step === 1">
-      <p class="bi-lead">第一步：下载导入模板，按表头填写后另存为 CSV</p>
-      <p class="bi-lead">模板包含常用字段，也可自行增加「自定义·字段名」列。</p>
-      <button class="btn-secondary" @click="downloadTemplate">下载 CSV 模板</button>
+  <Modal
+    :show="show"
+    :title="'批量导入' + label"
+    size="large"
+    :close-on-overlay="false"
+    @close="close"
+  >
+    <div v-if="step === 1" class="prepare-template">
+      <strong>用当前{{ label }}字段生成空白表</strong>
+      <p>下载时读取最新保存的常用字段。Excel 可直接选择下拉选项，CSV 只保留表头。</p>
+      <div class="template-buttons">
+        <button class="btn-primary" :disabled="busy" @click="download('xlsx')">
+          <WorkspaceIcon name="download" :size="16" />下载 Excel 模板
+        </button>
+        <button class="btn-secondary" :disabled="busy" @click="download('csv')">
+          {{ scope === 'players' ? '下载CSV模板' : '下载 CSV 模板' }}
+        </button>
+      </div>
+      <div class="field-info" v-if="downloaded" role="status">
+        <strong v-if="downloaded.fields.length"
+          >已包含 {{ downloaded.fields.length }} 个常用字段</strong
+        >
+        <span v-else>目前没有常用字段，已生成基础模板。</span>
+        <div v-for="field in downloaded.fields" :key="field.name">
+          {{ field.name }} · {{ fieldHint(field) }}
+        </div>
+      </div>
+      <p class="bi-hint">填写时保留第一行列名，顺序可调整。自己加列请用「自定义·字段名」。</p>
+    </div>
+    <div v-else-if="step === 2">
+      <p class="bi-lead">选择填好的 Excel 或 CSV 文件</p>
+      <FileDropArea
+        accept=".xlsx,.xls,.csv"
+        :disabled="busy"
+        :file-name="file?.name"
+        @change="onFileSelect"
+      />
       <p class="bi-hint">
-        表头必须保留，列顺序可调整。导入时按<strong>表头名称</strong>识别字段，不看列位置。
+        支持一张可见工作表，CSV 支持 UTF-8 和 GBK。{{
+          scope === 'players'
+            ? '多份报名表可到「报名与资料」一起查重。'
+            : '同名的' + label + '会跳过，不会重复创建。'
+        }}
       </p>
     </div>
-
-    <!-- 第二步：选择文件 -->
-    <div v-if="step === 2">
-      <p class="bi-lead">第二步：选择填好的 CSV 文件</p>
-      <FileDropArea accept=".csv" :file-name="file?.name" @change="onFileSelect" />
-      <p class="bi-hint">支持 UTF-8 与 GBK 编码；同名的{{
-        entityLabel }}会自动跳过，不会重复创建。</p>
-    </div>
-
-    <!-- 第三步：预览 -->
-    <div v-if="step === 3">
-      <p class="bi-lead">
-        第三步：预览前 {{ previewRows.length }} 行<span v-if="rows.length > previewRows.length">
-          （共 {{ rows.length }} 行）</span>
+    <div v-else-if="step === 3 && batch">
+      <p v-if="!batch.checks" class="bi-lead">
+        预览前 {{ batch.sample.length }} 行 · 共 {{ batch.rows.length + batch.errors.length }} 条
       </p>
-      <div v-if="previewRows.length" class="bi-table-wrap">
-        <table class="bi-table">
+      <p v-for="note in batch.notes" :key="note" class="bi-hint notice">{{ note }}</p>
+      <div v-if="batch.issues.length" class="bi-errors" role="alert">
+        <strong
+          >有 {{ batch.issueCount }} 处内容与当前设置不符{{
+            batch.issueCount > 10 ? '，仅显示前 10 处' : ''
+          }}。请修正文件再上传。</strong
+        >
+        <div v-for="(msg, i) in batch.issues" :key="i">{{ msg }}</div>
+      </div>
+      <div v-if="!batch.checks && batch.errors.length" class="bi-errors">
+        <strong>以下 {{ batch.errors.length }} 条记录会跳过</strong>
+        <div v-for="(msg, i) in batch.errors.slice(0, 10)" :key="i">{{ msg }}</div>
+      </div>
+      <PlayerImportReview
+        v-if="batch.checks"
+        :batch="batch"
+        :selected="selected"
+        :locked="busy || retrying"
+        @choose="choose"
+        @toggle="toggle"
+      />
+      <div v-else class="bi-table-wrap">
+        <table class="bi-table preview-table">
           <thead>
-            <tr><th v-for="h in headers" :key="h">{{ h }}</th></tr>
+            <tr>
+              <th v-for="h in batch.headers" :key="h">{{ h }}</th>
+            </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, i) in previewRows" :key="i">
-              <td v-for="h in headers" :key="h">{{ row[h] }}</td>
+            <tr v-for="(row, i) in batch.sample" :key="i">
+              <td v-for="h in batch.headers" :key="h">{{ row[h] }}</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p v-else class="bi-empty">文件里没有可导入的数据行（只有表头？）</p>
     </div>
-
-    <!-- 第四步：结果 -->
-    <div v-if="step === 4">
+    <div v-else-if="result">
       <p class="bi-lead">导入结果</p>
       <p class="bi-result-ok">成功导入：{{ result.imported }} 条</p>
+      <p v-if="result.skipped" class="bi-hint">未勾选 {{ result.skipped }} 条</p>
       <p v-if="result.failed > 0" class="bi-result-fail">跳过 / 失败：{{ result.failed }} 条</p>
       <div v-if="result.errors?.length" class="bi-errors">
         <p class="bi-errors-title">未导入明细：</p>
@@ -54,146 +99,161 @@
         </p>
       </div>
     </div>
-
+    <p v-if="problem" class="bi-errors" role="alert">{{ problem }}</p>
     <template #footer>
       <template v-if="step === 1">
-        <button class="btn-secondary" @click="handleClose">取消</button>
-        <button class="btn-secondary" @click="step = 2">我已填好，去上传</button>
+        <button class="btn-secondary" :disabled="busy" @click="close">取消</button>
+        <button class="btn-secondary" :disabled="busy" @click="move(2)">我已填好，去上传</button>
       </template>
       <template v-else-if="step === 2">
-        <button class="btn-secondary" @click="step = 1">上一步</button>
-        <button class="btn-primary" :disabled="!file" @click="goPreview">预览</button>
-      </template>
-      <template v-else-if="step === 3">
-        <button class="btn-secondary" @click="step = 2">上一步</button>
-        <button class="btn-primary" :disabled="!rows.length || busy" @click="submit">
-          {{ busy ? '导入中…' : `确认导入 ${rows.length} 条` }}
+        <button class="btn-secondary" :disabled="busy" @click="move(1)">上一步</button>
+        <button class="btn-primary" :disabled="!file || busy" @click="preview">
+          {{ busy ? '正在核对…' : '预览' }}
         </button>
       </template>
-      <template v-else>
-        <button class="btn-primary" @click="handleClose">完成</button>
+      <template v-else-if="step === 3">
+        <button class="btn-secondary" :disabled="busy || retrying" @click="move(2)">上一步</button>
+        <button
+          class="btn-primary"
+          :disabled="!selectionCount || !!batch.issues.length || busy"
+          @click="submit"
+        >
+          {{
+            busy
+              ? '导入中…'
+              : retrying
+                ? '原批次重试'
+                : scope === 'players'
+                  ? '确认导入'
+                  : '确认导入 ' + batch.rows.length + ' 条'
+          }}
+        </button>
       </template>
+      <button v-else class="btn-primary" @click="close">完成</button>
     </template>
   </Modal>
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import Modal from './Modal.vue'
+import WorkspaceIcon from './WorkspaceIcon.vue'
 import FileDropArea from './FileDropArea.vue'
-import { fetchWithAuth } from '../services/http.js'
-import { parseCsv, newImportId } from '../utils/importCsv.js'
-import { csvTemplate } from '../utils/extraFields.js'
-import { loadDefaultFields } from '../composables/useExtraFields.js'
-import { useToast } from '../composables/useToast'
+import PlayerImportReview from './PlayerImportReview.vue'
+import { importLabels } from '../utils/importTemplates.js'
+import { fieldTypes } from '../utils/extraFields.js'
+import { downloadImportTemplate, previewBatch, submitBatch } from '../services/importTemplates.js'
 
-/**
- * 通用批量导入弹窗（下载模板 → 上传 CSV → 预览 → 导入结果）。
- *
- * 抽成组件而非在各列表页各写一遍：四步流程 + CSV 解析 + 结果展示有 100+ 行，
- * 复制三份意味着以后改一处要改三处（本项目已有「两套实现会漂移」的教训）。
- *
- * 父组件只负责：`v-model:show` 控制显隐、`entity` 描述实体、
- * `@imported` 收到成功回调后刷新自己的列表。
- */
 const props = defineProps({
-  show: { type: Boolean, default: false },
-  /** 实体配置：label 中文名 / endpoint 接口路径 / payloadKey 请求体字段名 / template 模板表头 */
-  entity: { type: Object, required: true }
+  show: Boolean,
+  scope: { type: String, required: true },
+  projectId: String
 })
-
 const emit = defineEmits(['update:show', 'imported'])
-
-const { error: toastError } = useToast()
-
+const label = computed(() => importLabels[props.scope])
 const step = ref(1)
-const file = ref(null)
-const headers = ref([])
-const rows = ref([])
-const result = ref({ imported: 0, failed: 0, errors: [] })
 const busy = ref(false)
-
-const entityLabel = computed(() => props.entity?.label || '数据')
-const previewRows = computed(() => rows.value.slice(0, 5))
-
-// 每次打开都回到第一步，避免上次的结果/文件残留
-watch(() => props.show, (open) => {
-  if (open) reset()
-})
-
-const reset = () => {
-  step.value = 1
-  file.value = null
-  headers.value = []
-  rows.value = []
-  result.value = { imported: 0, failed: 0, errors: [] }
-  busy.value = false
+const problem = ref('')
+const file = shallowRef(null)
+const downloaded = shallowRef(null)
+const batch = shallowRef(null)
+const result = shallowRef(null)
+const selected = ref(new Set())
+const retrying = ref(false)
+const selectionCount = computed(() =>
+  batch.value?.checks ? selected.value.size : batch.value?.rows.length
+)
+function choose(enabled) {
+  selected.value = new Set(
+    enabled ? batch.value.checks.filter(r => r.checked).map(r => r.index) : []
+  )
+}
+function toggle(index) {
+  if (busy.value || retrying.value || batch.value.checks[index].error) return
+  if (selected.value.has(index)) selected.value.delete(index)
+  else selected.value.add(index)
 }
 
-const handleClose = () => {
-  emit('update:show', false)
+function fieldHint(field) {
+  if (field.type === 'select') return field.options.join('、')
+  if (field.type === 'boolean') return '是 / 否'
+  if (field.type === 'date') return '日期，如 2028-05-01'
+  return fieldTypes.find(item => item.value === field.type)?.label
 }
-
-const downloadTemplate = async () => {
-  let text
-  try {
-    text = csvTemplate(props.entity.template, await loadDefaultFields(props.entity.payloadKey))
-  } catch (e) { return toastError(e.message) }
-  // BOM 前置：Excel 打开无 BOM 的 UTF-8 CSV 会把中文显示成乱码
-  const blob = new Blob([`\uFEFF${text}`], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${entityLabel.value}导入模板.csv`
-  a.click()
-  URL.revokeObjectURL(url)
+function move(next) {
+  step.value = next
+  problem.value = ''
 }
-
-const onFileSelect = (e) => {
-  file.value = e.target.files?.[0] || null
+function close() {
+  if (!busy.value) emit('update:show', false)
 }
-
-let importId
-
-const goPreview = () => {
-  if (!file.value) return
-  const reader = new FileReader()
-  reader.onload = (e) => {
-    try {
-      const parsed = parseCsv(String(e.target.result || ''))
-      headers.value = parsed.headers
-      rows.value = parsed.rows
-      importId = newImportId()
-      step.value = 3
-    } catch (e) {
-      toastError(e.message)
-    }
+watch(
+  () => props.show,
+  () => {
+    move(1)
+    retrying.value = false
+    selected.value.clear()
+    file.value = batch.value = result.value = downloaded.value = null
   }
-  reader.onerror = () => toastError('文件读取失败，请重新选择')
-  reader.readAsText(file.value, 'utf-8')
+)
+
+async function download(format) {
+  if (busy.value) return
+  busy.value = true
+  downloaded.value = null
+  problem.value = ''
+  try {
+    downloaded.value = await downloadImportTemplate(props.scope, format, props.projectId)
+    if (props.scope === 'players' && format === 'csv') move(2)
+  } catch (err) {
+    problem.value = err.message
+  } finally {
+    busy.value = false
+  }
 }
 
-const submit = async () => {
-  if (!rows.value.length || busy.value) return
+function onFileSelect(event) {
+  file.value = event.target.files?.[0]
+  problem.value = ''
+}
+
+async function preview() {
+  if (!file.value || busy.value) return
   busy.value = true
   try {
-    const response = await fetchWithAuth(props.entity.endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Import-Id': importId },
-      body: JSON.stringify({ [props.entity.payloadKey]: rows.value })
-    })
-    const data = await response.json()
-    if (data.success) {
-      result.value = data
-      step.value = 4
-      if (data.imported > 0) emit('imported', data)
-    } else {
-      toastError(data.message || data.error || '导入失败')
+    batch.value = await previewBatch(props.scope, file.value, props.projectId)
+    if (batch.value.checks) choose(true)
+    move(3)
+  } catch (err) {
+    problem.value = err.message
+  } finally {
+    busy.value = false
+  }
+}
+
+async function submit() {
+  if (busy.value || batch.value.issues.length || !selectionCount.value) return
+  busy.value = true
+  problem.value = ''
+  try {
+    const { checks, errors } = batch.value
+    const rows = checks
+      ? checks.filter(r => selected.value.has(r.index) && !r.error).map(r => r.player)
+      : batch.value.rows
+    const data = await submitBatch({ ...batch.value, rows })
+    retrying.value = false
+    if (!data.success) {
+      if (['field_revision_conflict', 'roster_revision_conflict'].includes(data.code)) move(2)
+      problem.value = data.message || data.error || '导入失败'
+      return
     }
-  } catch (e) {
-    console.error('导入失败:', e)
-    result.value = { imported: 0, failed: rows.value.length, errors: [e.message] }
-    step.value = 4
+    if (checks) data.skipped = checks.length - rows.length - errors.length
+    result.value = data
+    move(4)
+    if (data.imported > 0) emit('imported', data)
+  } catch (err) {
+    retrying.value = true
+    problem.value = (err.message || '提交结果未知') + '。请在此重试同一批次，避免重复导入。'
   } finally {
     busy.value = false
   }
@@ -201,6 +261,44 @@ const submit = async () => {
 </script>
 
 <style scoped>
+.prepare-template {
+  display: grid;
+  gap: 12px;
+}
+.prepare-template p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.7;
+  font-size: 14px;
+}
+.template-buttons {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.field-info {
+  display: grid;
+  gap: 7px;
+  max-height: 180px;
+  overflow: auto;
+  padding: 14px 16px;
+  background: var(--accent-light);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.field-info strong {
+  color: var(--accent);
+}
+.notice {
+  color: var(--warning-text);
+  margin-bottom: 8px;
+}
+.bi-errors,
+.field-info,
+.notice {
+  overflow-wrap: anywhere;
+}
+
 .bi-lead {
   margin-bottom: 12px;
   font-size: 14px;
@@ -237,10 +335,6 @@ const submit = async () => {
   color: var(--text-secondary);
   font-weight: 500;
 }
-.bi-empty {
-  font-size: 13px;
-  color: var(--text-tertiary);
-}
 .bi-result-ok {
   font-size: 14px;
   color: var(--text-primary);
@@ -251,6 +345,9 @@ const submit = async () => {
   color: var(--danger, #d9534f);
 }
 .bi-errors {
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 1.7;
   margin-top: 12px;
 }
 .bi-errors-title {

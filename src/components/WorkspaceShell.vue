@@ -45,7 +45,7 @@
     <div class="wb-nav-scroll">
       <section v-for="group in groups" :key="group.label" class="wb-nav-group" :aria-label="group.label">
         <h2>{{ group.label }}</h2>
-        <RouterLink v-for="(item, index) in group.items" :key="item.route" :to="item.route" class="wb-nav-link"
+        <RouterLink v-for="(item, index) in group.items" :key="item.route" :to="destination(item.route)" class="wb-nav-link"
           :title="item.title" :aria-label="item.title" :aria-current="item === location ? 'page' : undefined"
           :class="{ active: item === location }" @click="closeDrawer">
           <WorkspaceIcon :name="item.icon" /><span>{{ item.title }}</span>
@@ -57,7 +57,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import GlobalSearch from './GlobalSearch.vue'
@@ -70,6 +70,13 @@ const props = defineProps({
 })
 const emit = defineEmits(['login', 'logout', 'notifications', 'update:drawer', 'update:compact'])
 const route = useRoute()
+const project = inject('workspaceProject')
+function destination(path) {
+  if (project.value && (path === '/reports' || path === '/')) {
+    return { path, query: { project: project.value } }
+  }
+  return path
+}
 const location = computed(() => destinations.find(item =>
   route.path === item.route || route.path.startsWith(item.route + '/')))
 const mode = ref(initialNavigationMode(localStorage))
@@ -136,7 +143,7 @@ function revealCurrent() {
 }
 watch([() => route.path, mode], revealCurrent, { flush: 'post' })
 onMounted(() => {
-  // Preserve the first-run choice when the onboarding dialog marks itself complete.
+  // Navigation density is independent of the overview preference.
   if (!localStorage.getItem(NAV_MODE_KEY)) setMode(mode.value)
   breakpoint.addEventListener('change', resize)
   window.addEventListener('storage', syncPreferences)

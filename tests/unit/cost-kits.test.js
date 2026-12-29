@@ -142,6 +142,28 @@ describe('常用组合', () => {
     assert.equal(item.row.unit, 18.5)
     assert.match(item.warning, /报价已变/)
   })
+  it('flags retired costs separately from duplicates without changing saved prices or unassigned jobs', () => {
+    const retired = { kind: '费用', name: '工作餐', category: '餐饮费', archived: true }
+    const current = { ...retired, archived: false, unit: 25 }
+    const kit = makeKit('测算', '餐', [meal, { ...meal, title: '饮用水' }])
+    const [food, drink] = previewKit(kit, '测算', [retired], [])
+    assert.equal(food.archivedFee, true)
+    assert.equal(food.duplicate, false)
+    assert.match(food.warning, /费用已停用/)
+    assert.equal(food.row.unit, meal.unit)
+    assert.equal(drink.warning, '')
+    const [ambiguous] = previewKit(kit, '测算', [retired, current], [meal])
+    assert.equal(ambiguous.archivedFee, true)
+    assert.equal(ambiguous.duplicate, true)
+    assert.match(ambiguous.warning, /同名已停用/)
+    const [restored] = previewKit(kit, '测算', [current], [])
+    assert.ok(!restored.archivedFee)
+    assert.match(restored.warning, /报价已变/)
+    const job = makeKit('工资', '人员', [
+      { ...wage, person: '', title: '工作餐', category: '餐饮费' }
+    ])
+    assert.equal(previewKit(job, '测算', [retired], [])[0].warning, '')
+  })
   it('compares names only within a kind and uses the same ID for an explicit update', () => {
     const team = makeKit('工资', 'A 组', [wage])
     const plan = makeKit('测算', 'Ａ组', [meal])

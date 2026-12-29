@@ -113,6 +113,11 @@ export function validateLibrary(lib, libraries = []) {
     labels.add(normalized(def.label))
     if (!fieldKinds.has(def.kind) || typeof def.required !== 'boolean') return `${row} 设置无效`
     if (def.kind === 'select' && !def.options?.length) return `${row} 请至少填写一个选项`
+    if (['hint', 'outline', 'reviewSource'].some(key => Object.hasOwn(def, key))) {
+      if (def.kind !== 'textarea' || (def.reviewSource !== undefined &&
+          !['manual','overview','activity','outcome'].includes(def.reviewSource))) return `${row} 内容来源无效`
+      if (!short(def.hint ?? '', 240) || !short(def.outline ?? '', 4000)) return `${row} 填写提示或提纲过长`
+    }
     if (def.options !== undefined) {
       if (!Array.isArray(def.options) || def.options.some(s => typeof s !== 'string' || !s.trim()))
         return `${row} 请填写有效选项`

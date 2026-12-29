@@ -23,6 +23,12 @@
               <option v-for="name in incomeCategories" :key="name" :value="name"></option>
             </datalist>
           </template>
+          <div v-if="!isEdit && formData.type === '支出' && expenseOptions.sceneFees.length" class="recent">
+            <span>{{ projectType }}常用分类</span>
+            <button v-for="name in expenseOptions.sceneFees" :key="name" type="button"
+              class="btn-secondary btn-sm" :aria-pressed="formData.category === name"
+              @click="formData.category = name">{{ name }}</button>
+          </div>
         </div>
       </div>
 
@@ -174,14 +180,15 @@ const incomeCategories = computed(() => {
   return [...names]
 })
 const expenseItems = computed(() => mergeCatalog(financeStore.catalog.filter(i => i.kind !== '组合'), financeStore.financeRecords))
+const projectType = computed(() => projectStore.getProjectById(formData.value.projectId)?.type)
 const expenseOptions = computed(() => {
   const items = expenseItems.value
-  const { fees, titles } = catalogOptions(items, financeStore.financeRecords, formData.value.projectId, '报销')
+  const { fees, titles, sceneFees } = catalogOptions(items, financeStore.financeRecords, formData.value.projectId, '报销', projectType.value)
   for (const name of ['培训费', '差旅费']) {
     if (fees.some(option => option.label === name) || items.some(i => i.kind === '费用' && i.archived && i.name === name)) continue
     fees.push({ id: 'base:' + name, label: name, detail: '常用分类' })
   }
-  return { fees, titles }
+  return { fees, titles, sceneFees }
 })
 
 function pickExpense({ item }) {
@@ -328,6 +335,11 @@ const handleSave = async event => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.recent button[aria-pressed='true'] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-light);
 }
 
 .form-group {

@@ -2,14 +2,22 @@
   <div>
     <div class="bar">
       <h3>合并报名表</h3>
-      <button class="btn-secondary btn-sm push" @click="downloadTemplate">下载空白模板</button>
+      <button class="btn-secondary btn-sm push" :disabled="locked || downloading" @click="downloadTemplate">{{ downloading ? '正在生成…' : '下载空白模板' }}</button>
     </div>
-    <p class="muted">可同时选择多份 Excel 和 CSV。模板包含常用字段，也可自行增加「自定义·字段名」列。先核对再导入。</p>
+    <p class="muted">可同时选择多份 Excel 和 CSV。下载时带入最新的常用字段和下拉选项，也可自行增加「自定义·字段名」列。</p>
     <p v-if="!context.permissions.canImport" class="warn">当前账号没有选手导入权限。</p>
     <template v-else>
+      <div v-if="offerProject && !locked && !entries.length && !warnings.length && !report" class="bar note">
+        <span>还没有项目。建好后会回到这里，自动选中新项目。也可以直接导入名单，稍后再关联。</span>
+        <RouterLink class="btn-secondary btn-sm" to="/projects/new?next=intake">先建项目</RouterLink>
+      </div>
       <FileDropArea multiple accept=".xlsx,.xls,.csv" button-text="选择报名表" :disabled="locked"
         hint="也可以将多个文件拖到这里 · 每份不超过 16 MB" @change="read" />
       <p v-if="reading" role="status">正在本机读取报名表…</p>
+      <p class="warn" role="alert" v-if="fieldNotice">{{ fieldNotice }}
+        <button v-if="!schema && entries.length" class="btn-secondary btn-sm" :disabled="locked" @click="recheck()">重新核对名单和字段</button>
+      </p>
+      <p v-if="unknownFields.length" class="warn">以下列不在当前常用字段中，将按文本保留，请核对是否改过名称。{{ unknownFields.join('、') }}</p>
       <div v-if="report" role="status" class="note">
         <strong>{{ report }}</strong>
         <div v-for="(e, i) in errors" :key="i" class="warn">{{ e }}</div>
@@ -69,7 +77,7 @@
           </select>
           <button class="btn-secondary btn-sm" :disabled="locked" @click="choose(true)">仅选无冲突项</button>
           <button class="btn-secondary btn-sm" :disabled="locked" @click="choose(false)">全不选</button>
-          <button class="btn-primary push" :disabled="saving || !selected.length" @click="save">
+          <button class="btn-primary push" :disabled="saving || !schema || !selected.length" @click="save">
             {{ saving ? '正在导入…' : pending ? '原批次重试' : '导入所选 ' + selected.length + ' 人' }}
           </button>
         </div>
@@ -105,24 +113,40 @@ import FileDropArea from '../FileDropArea.vue'
 import PageStrip from './PageStrip.vue'
 import { previewRegistration, readRegistrations } from '../../utils/registration.js'
 import { newImportId } from '../../utils/importCsv.js'
-import { extraHeader } from '../../utils/extraFields.js'
+import { downloadImportTemplate, playerImportSnapshot } from '../../services/importTemplates.js'
+import { unmatchedExtras } from '../../utils/importTemplates.js'
 import { stagesFor } from '../../utils/stages.js'
 import { fetchWithAuth } from '../../services/http.js'
 import { getAuthSession } from '../../utils/auth-constants.js'
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
 import { useToast } from '../../composables/useToast.js'
 
-const props = defineProps({ context: { type: Object, required: true } })
+const props = defineProps({
+  context: { type: Object, required: true },
+  offerProject: Boolean
+})
 const emit = defineEmits(['busy', 'imported'])
 const { confirm } = useConfirmDialog()
 const toast = useToast()
 const entries = shallowRef([])
+const schema = shallowRef(null)
+const context = computed(() => schema.value ? { ...props.context, ...schema.value } : props.context)
+const fieldNotice = ref('')
+const downloading = ref(false)
+const unknownFields = computed(() => {
+  if (!schema.value) return []
+  const keys = new Set()
+  for (const { values } of entries.value) {
+    for (const key of Object.keys(values)) if (values[key]) keys.add(key)
+  }
+  return unmatchedExtras([...keys], schema.value.fields)
+})
 const route = useRoute()
 const router = useRouter()
-const project = computed(() => props.context.projectNames.has(route.query.project) ? route.query.project : '')
-const org = computed(() => props.context.orgNames.has(route.query.org) ? route.query.org : '')
+const project = computed(() => context.value.projectNames.has(route.query.project) ? route.query.project : '')
+const org = computed(() => context.value.orgNames.has(route.query.org) ? route.query.org : '')
 const stageChoices = computed(() => {
-  const { projects, players, commonStages } = props.context
+  const { projects, players, commonStages } = context.value
   const choices = stagesFor(projects.find(p => p.id === project.value), commonStages)
   const requested = route.query.stage
   if (requested && !choices.includes(requested) &&
@@ -173,10 +197,13 @@ const filtered = computed(() => !filter.value ? rows.value : rows.value.filter(r
   r[filter.value] && (filter.value === 'error' || !r.error)))
 const visible = computed(() => filtered.value.slice((page.value - 1) * size, page.value * size))
 watch(filter, () => { page.value = 1 })
-watch([entries, project, org, stage, () => props.context], () => {
-  if (pending.value) return
-  const next = previewRegistration(entries.value, props.context, {
-    project: project.value, org: org.value, stage: route.query.stage ? stage.value : undefined
+watch(() => props.context, () => {
+  if (entries.value.length && !locked.value) recheck()
+})
+watch([entries, project, org, stage, schema], () => {
+  if (pending.value || (!schema.value && entries.value.length)) return
+  const next = previewRegistration(entries.value, context.value, {
+    project: route.query.project || '', org: org.value, stage: route.query.stage ? stage.value : undefined
   })
   for (const row of next) if (skipped.has(row.index)) row.checked = false
   rows.value = next
@@ -194,21 +221,26 @@ function choose(enabled) {
   }
 }
 async function downloadTemplate() {
+  if (downloading.value || locked.value) return
+  downloading.value = true
+  try { await downloadImportTemplate('registration', 'xlsx', project.value) }
+  catch (e) { toast.error(e.message) }
+  finally { downloading.value = false }
+}
+
+async function recheck(reason = '名单已更新') {
+  schema.value = null
+  reading.value = true
+  emit('busy', true)
   try {
-    const { utils, writeFile } = await import('xlsx')
-    const book = utils.book_new()
-    const extras = props.context.extraDefaults.map(extraHeader)
-    const columns = ['姓名', '性别', '机构', '所属项目', '赛段', '类别', '级别', '联系电话', '身份证号', '备注', '作品名称', '指导老师', ...extras]
-    const sheet = utils.aoa_to_sheet([columns])
-    sheet['!cols'] = [14, 9, 24, 24, 12, 12, 12, 20, 26, 30, 32, 20, ...extras.map(() => 22)].map(wch => ({ wch }))
-    const textCols = ['H', 'I', ...extras.map((_, i) => utils.encode_col(i + 12))]
-    for (let i = 2; i <= 501; i++) {
-      for (const col of textCols) sheet[col + i] = { t: 's', v: '', z: '@' }
-    }
-    sheet['!ref'] = 'A1:' + utils.encode_col(columns.length - 1) + '501'
-    utils.book_append_sheet(book, sheet, '报名名单')
-    writeFile(book, '选手报名表模板.xlsx')
-  } catch (e) { toast.error(e.message) }
+    schema.value = await playerImportSnapshot()
+    fieldNotice.value = reason + '，已重新预览，请核对后再导入。'
+  } catch (err) {
+    fieldNotice.value = '无法核对名单和字段。' + err.message
+  } finally {
+    reading.value = false
+    emit('busy', false)
+  }
 }
 async function read(e) {
   const files = Array.from(e.target.files)
@@ -221,21 +253,26 @@ async function read(e) {
   skipped.clear()
   warnings.value = []
   entries.value = []
+  fieldNotice.value = ''
+  schema.value = null
   try {
-    const data = await readRegistrations(files)
+    const [data, latest] = await Promise.all([readRegistrations(files), playerImportSnapshot()])
+    schema.value = latest
     entries.value = data.entries
     warnings.value = data.warnings
   } catch (err) { toast.error(err.message) }
   finally { reading.value = false; emit('busy', false) }
 }
 function reset() {
+  fieldNotice.value = ''
+  schema.value = null
   pending.value = null
   entries.value = []
   warnings.value = []
   emit('imported')
 }
 async function save() {
-  if (saving.value || !selected.value.length) return
+  if (saving.value || !schema.value || !selected.value.length) return
   const session = getAuthSession()
   if (!pending.value) {
     const dupes = selected.value.filter(r => r.duplicate).length
@@ -244,7 +281,7 @@ async function save() {
     if (!await confirm({ title: '确认合并名单', message, confirmText: '确认导入' }) || session !== getAuthSession()) return
     pending.value = {
       id: newImportId(), session,
-      body: JSON.stringify({ players: selected.value.map(r => r.player), rosterRevision: props.context.revision })
+      body: JSON.stringify({ players: selected.value.map(r => r.player), rosterRevision: schema.value.rosterRevision, fieldRevision: schema.value.revision })
     }
   }
   if (session !== pending.value.session) return
@@ -258,6 +295,8 @@ async function save() {
     if (session !== getAuthSession()) return
     if (!res.ok || !result.success) {
       if (res.status < 500) pending.value = null
+      if (result.code === 'field_revision_conflict') return await recheck('常用字段已更新')
+      if (result.code === 'roster_revision_conflict') return await recheck('名单、项目、机构或赛段已变化')
       throw new Error(result.message || '导入失败')
     }
     report.value = '已导入 ' + result.imported + ' 人，失败 ' + result.failed + ' 人，跳过 ' + (rows.value.length - selected.value.length) + ' 行'

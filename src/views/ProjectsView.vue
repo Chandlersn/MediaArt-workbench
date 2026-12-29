@@ -99,7 +99,7 @@
 
     <BulkImportModal
       v-model:show="showImportModal"
-      :entity="IMPORT_ENTITY"
+      scope="projects"
       @imported="loadProjectsPaginated"
     />
   </div>
@@ -120,13 +120,6 @@ import CustomSelect from '../components/CustomSelect.vue'
 const projectStore = useProjectStore()
 
 const showImportModal = ref(false)
-// 机构关联不放进导入：名称可能打错/有别名，静默匹配失败会写错关联，导入后手动挂更可靠
-const IMPORT_ENTITY = {
-  label: '项目',
-  endpoint: '/api/import-projects',
-  payloadKey: 'projects',
-  template: '项目名称,项目类型,状态,开始日期,结束日期,负责人,项目描述,预算'
-}
 
 const {
   searchKeyword, filter: filterStatus, rows: filteredProjects, loading, failed, reload: loadProjectsPaginated,

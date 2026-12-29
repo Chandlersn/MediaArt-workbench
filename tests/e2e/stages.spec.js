@@ -66,6 +66,7 @@ test('配置通用和项目专用阶段，检查报名起点、缺件、晋级�
     await page.setViewportSize({ width: 1440, height: 1130 })
     await page.getByPlaceholder('请输入项目名称').fill('青年舞蹈艺术季')
     await choose('类型', '艺术展演')
+    await button('更多设置').click()
     await page.getByPlaceholder('请输入负责人姓名').fill('林青')
     await page.getByPlaceholder('请输入项目描述').fill('各校先提交作品，通过评审后参加联合展演。')
     await button('配置阶段').click()

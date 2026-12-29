@@ -49,7 +49,15 @@ Select 批印坊 next to the date on Home to check the detected version, scan ag
 
 ### Windows desktop
 
-The local build `MediaArt-Workbench-2.24.0-win-x64.exe` lets you [enter an art category](docs/workflows.en.md#registration-and-files) once and reuse it across participants. [Browse the archive](docs/workflows.en.md#archive-management) to upload multiple files, keep both copies of a duplicate filename, locate a search result or undo a deletion.
+The local build `MediaArt-Workbench-2.28.0-win-x64.exe` can [prepare a project review](docs/workflows.en.md#write-a-project-review) from a completed project. Check the figures, add your own lessons and resume longer drafts in the same tab.
+
+The workbench generates [import templates from saved fields](docs/workflows.en.md#import-templates). Download a blank form in Settings (设置 → 导入模板下载) or on a list page. Excel files include choices and entry hints. Preview checks the latest field settings again.
+
+Version 2.26.0 added [project presets](docs/workflows.en.md#project-presets) and a [visual certificate numbering tool](docs/workflows.en.md#certificate-numbering). Choose a competition, class, performance or exhibition to start with matching stages and optional fields. Press `Ctrl+K` and search for 证书编号 to choose a format and check the next three numbers.
+
+Version 2.25.0 added a [guided overview](docs/workflows.en.md#project-setup). Start with a project or an existing registration file, then follow a suggestion based on the selected project.
+
+Version 2.24.0 added [reusable art categories](docs/workflows.en.md#registration-and-files) and [archive tools](docs/workflows.en.md#archive-management) for batch uploads, file search, duplicate filenames and undoing deletions.
 
 Version 2.23.0 introduced [business libraries](docs/workflows.en.md#business-libraries). Group cards by activity, define fields, link records to projects, organizations or participants and export filtered results to Excel. Start a linked review from the dashboard after closing a project.
 
@@ -85,6 +93,10 @@ Open [the local app](http://127.0.0.1:8080) and sign in as `admin` with the pass
 > The desktop and source versions use separate data directories and both default to port 8080. Close one before starting the other.
 
 ## Try the sample
+
+To practice without changing the roster, open **概览 → 上手模式 → 用示例练习查重**. Check the second entry for 李青, read the feedback and click 仅选无冲突项 to reset. The exercise uses fictional data and discards changes when closed.
+
+To test a real import, use a test project.
 
 1. Add an organization under **机构**, then select it when creating a test project under **项目**. Save the [sample CSV](docs/examples/registration.csv). It contains three fictional entries, two for 李青 and one for 陈云.
 2. Select **创建并导入报名** and choose the CSV. Check the project and organization carried over from the form, along with the work titles and instructors in the file.

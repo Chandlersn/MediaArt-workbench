@@ -2,7 +2,7 @@
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import { ref, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 
-const props = defineProps({ selected: { type: Number, default: 0 }, filtered: { type: Number, default: 0 }, total: { type: Number, default: 0 }, disabled: Boolean, printBusy: Boolean, pressReady: Boolean })
+const props = defineProps({ selected: { type: Number, default: 0 }, filtered: { type: Number, default: 0 }, total: { type: Number, default: 0 }, disabled: Boolean, printBusy: Boolean, pressReady: Boolean, canNumber: Boolean })
 const emit = defineEmits(['handoff', 'sync', 'import', 'export-filtered', 'export-batch', 'rules', 'templates', 'history', 'print', 'bulk-edit', 'bulk-delete'])
 const root = ref(null)
 const close = () => root.value?.querySelectorAll('details[open]').forEach(menu => { menu.open = false })
@@ -54,7 +54,7 @@ onDeactivated(close)
     <details class="action-menu" @toggle="menuOpened">
       <summary class="btn-secondary" :aria-disabled="disabled" @click="openMore">更多<WorkspaceIcon name="expand" :size="15" /></summary>
       <div class="menu-items">
-        <button :disabled="disabled" @click="act('rules')">编号规则</button>
+        <button v-if="canNumber" :disabled="disabled" @click="act('rules')">编号规则</button>
         <button v-if="pressReady" :disabled="disabled || !selected || printBusy" @click="act('print')">内置批量打印 <span>{{ selected ? selected + ' 份' : '先勾选' }}</span></button>
         <button :disabled="disabled" @click="act('templates')">{{ pressReady ? '内置模板管理' : '模板管理' }}</button>
         <button :disabled="disabled" @click="act('history')">打印记录</button>

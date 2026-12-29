@@ -35,7 +35,14 @@ def test_documented_methods_reach_a_handler_before_authentication(workflow_api):
     for group in re.split(r'(?=^  /api/)', source, flags=re.MULTILINE)[1:]:
         path = group.split(':', 1)[0].strip()
         for method in re.findall(r'^    (get|post|put|delete|patch):', group, re.MULTILINE):
-            operations.append((method.upper(), path))
+            if '{module}' in path:
+                modules = re.search(r'enum: \[([^\]]+)\]', group)
+                assert modules, path
+                values = [entry.strip() for entry in modules[1].split(',')]
+                assert set(values) == {'players', 'organizations', 'projects'}
+                operations.extend((method.upper(), path.format(module=key)) for key in values)
+            else:
+                operations.append((method.upper(), path))
     assert ('GET', '/api/data/load') in operations and ('POST', '/api/print/handoff') in operations
     for method, path in operations:
         result = workflow_api.response(path, method, authenticated=False)

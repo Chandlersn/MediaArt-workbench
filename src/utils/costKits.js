@@ -83,15 +83,26 @@ function byKey(items, getKey) {
   return grouped
 }
 
+// Kits retain fee descriptions, not catalog IDs. Never assume that a matching
+// active fee supersedes a retired one with the same description.
+const feeKey = item =>
+  JSON.stringify([normalize(item.category || item.name), normalize(item.title || item.name)])
+
+function checkFee(row, expenses) {
+  const matches = expenses.get(feeKey(row)) || []
+  if (matches.some(item => item.archived)) {
+    const reason = matches.some(item => !item.archived) ? '存在同名已停用费用' : '费用已停用'
+    return { warning: reason + '，请核对组合单价后再勾选', archivedFee: true }
+  }
+  if (matches.length === 1 && matches[0].unit && cents(matches[0].unit) !== cents(row.unit))
+    return { warning: '费用报价已变为 ' + money(cents(matches[0].unit)) + '，沿用组合单价' }
+  return { warning: '' }
+}
+
 // Cost templates keep their quoted price. Compare it with today's price only
 // for the same person, role and charge unit, never for a different role.
-function checkProfile(row, kind, profiles, names, expenses) {
-  if (!row.person) {
-    const matches = expenses.get(JSON.stringify([row.category, row.title]))
-    if (matches?.length === 1 && matches[0].unit && cents(matches[0].unit) !== cents(row.unit))
-      return '费用报价已变为 ' + money(cents(matches[0].unit)) + '，沿用组合单价'
-    return ''
-  }
+function checkProfile(row, kind, profiles, names) {
+  if (!row.person) return ''
   const matches = names.get(normalize(row.person)) || []
   const selected = row.personId ? profiles.get(row.personId) : matches[0]
   const ambiguous = !row.personId && matches.length > 1
@@ -155,19 +166,22 @@ export function previewKit(kit, target, catalog, draft) {
   const profiles = new Map(people.map(item => [item.id, item]))
   const names = byKey(people, item => normalize(item.name))
   const expenses = byKey(
-    catalog.filter(item => item.kind === '费用' && !item.archived),
-    item => JSON.stringify([item.category || item.name, item.title || item.name])
+    catalog.filter(item => item.kind === '费用'),
+    feeKey
   )
   const seen = new Set(draft.map(line => rowKey(line, names, target)))
   return kit.lines.map((line, i) => {
     const row = { ...blank(target), ...reusable(line, kit.target, i) }
     if (target !== kit.target) row.chargeUnit = chargeUnitName(line, kit.target)
-    const warning = checkProfile(row, target, profiles, names, expenses)
+    const review =
+      kit.target === '测算' && !row.person
+        ? checkFee(row, expenses)
+        : { warning: checkProfile(row, target, profiles, names) }
     const key = rowKey(row, names, target)
     const duplicate = seen.has(key)
     seen.add(key)
     if (row.qtyBasis) row.qty = ''
     if (row.timesBasis) row.times = ''
-    return { row, warning, duplicate }
+    return { row, ...review, duplicate }
   })
 }

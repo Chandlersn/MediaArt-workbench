@@ -21,8 +21,8 @@
         <div class="overview-hero">
           <div class="overview-hero-icon"><WorkspaceIcon name="check" :size="18" /></div>
           <div class="overview-hero-text">
-            <h3>媒体艺术智能工作台</h3>
-            <p>专为艺术展演组织者打造的全流程管理平台，覆盖从策划到归档的完整工作链路。</p>
+            <h3>第一次使用，从概览开始</h3>
+            <p>打开「概览 → 上手模式」，新建项目或导入报名表。选比赛、培训、演出或展览，可带入对应阶段和选填项。选中已有项目就能看到下一步。切换到「完整概览」可查看个人待办、日程和统计。</p>
           </div>
         </div>
 
@@ -60,7 +60,7 @@
             <div class="step-item">
               <div class="step-num">1</div>
               <div class="step-label">创建项目</div>
-              <div class="step-detail">先建机构，再选「创建并导入报名」</div>
+              <div class="step-detail">选好类型，填写名称。机构可后补</div>
             </div>
             <div class="step-arrow">→</div>
             <div class="step-item">
@@ -82,8 +82,9 @@
             </div>
           </div>
           <p>在首页「项目待办」选项目，直接进入待处理赛段或证书批次。点「核对资料」后才会扫描本地资料。跨项目交付单请在「查看完整批次」中核对。</p>
-          <p>从侧栏「常用」按顺序办赛。切换到「全部」或按 Ctrl+K 可找回其他功能。</p>
+          <p>从侧栏「常用」按顺序办赛。按 Ctrl+K，输入「报销」「签到」「打分」或「找文件」，可直接打开相关功能。</p>
           <p>在首页日期旁点击「批印坊」，查看本机安装状态、版本和路径。安装后点「重新检测」，也可点「选择程序」指定可信的批印坊.exe。测试连接使用临时空目录。手动路径失效时，请重新选择或恢复自动检测。</p>
+          <p>在「证书管理 → 更多 → 编号规则」选样式，核对接下来的 3 个编号。点「自由组合格式」可插入年份、地区和流水号。保存后所有项目新生成的证书使用该规则，已有编号不变。</p>
           <p>装有批印坊时，制证后点击「核对批印坊名单」，核实退赛和缺项后交接。在批印坊选模板、预览样张并打印。资料库占用时可下载 Excel 单表导入。复用名单时自动核对任务记录。也可点「核对批印坊进度」查看整批与部分提交、试打、导出、失败和取消次数。多次提交可能重叠，补打前请先按证书号核对出纸。</p>
           <p>继续使用工作台模板时，在「证书管理」中勾选证书，点击「批量打印」。检测到批印坊后，内置打印入口移到「更多」。</p>
         </div>
@@ -125,7 +126,7 @@
             <div class="feature-desc">项目、机构和选手表单都可以「添加字段」。例如给选手加服装尺码，选择下拉单选，每行填写一个选项。添加后记得保存整张表单。</div>
             <div class="feature-tip">
               <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
-              <span>勾选「设为常用字段」后，同类新表单和导入模板自动带上空白字段。批量导入时也可以自行增加「自定义·学校」这样的列。</span>
+              <span>勾选「设为常用字段」并保存后，新建表单和下一次下载的模板会带上该字段。批量导入时也可以自行增加「自定义·学校」这样的列。</span>
             </div>
           </div>
           <div class="feature-card">
@@ -145,7 +146,7 @@
               <div class="wf-step-dot"></div>
               <div class="wf-step-content">
                 <div class="wf-step-title">新建项目</div>
-                <div class="wf-step-desc">项目管理 → 点击「新建项目」→ 填写信息 → 保存</div>
+                <div class="wf-step-desc">填写名称和类型即可创建。预算、负责人、赛段与自定义字段可在「更多设置」里填写，也能稍后编辑。</div>
               </div>
             </div>
             <div class="wf-step">
@@ -173,7 +174,7 @@
               <div class="wf-step-dot"></div>
               <div class="wf-step-content">
                 <div class="wf-step-title">项目复盘</div>
-                <div class="wf-step-desc">项目已结束或已归档后，有资料编辑权限的成员可在项目看板底部点击「记录复盘」。系统会填好标题并关联当前项目。仅到达结束日期不会自动结项。</div>
+                <div class="wf-step-desc">项目已结束或已归档后，有资料编辑权限的成员可在项目看板底部点击「记录复盘」。系统会关联当前项目，带入概况、执行和交付数据。可直接写经验，点「展开写作」整理长文，或「暂存返回」稍后在同一标签页续写。仅到达结束日期不会自动结项。</div>
               </div>
             </div>
           </div>
@@ -205,7 +206,7 @@
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="upload" :size="18" /> 批量导入</div>
-            <div class="feature-desc">下载模板 → 填写数据 → 上传导入，快速录入大量选手</div>
+            <div class="feature-desc">下载最新 Excel 或 CSV 模板，填好后上传预览。若常用字段有变，请按最新提示重新核对。</div>
             <div class="feature-tip">
               <span class="tip-icon"><WorkspaceIcon name="help" :size="18" /></span>
               <span>导入前请确保模板字段完整，避免导入失败</span>

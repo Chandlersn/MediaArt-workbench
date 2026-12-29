@@ -4,7 +4,7 @@
       <div>
         <h3>自定义字段</h3>
         <p v-if="!rows.length">可补充{{ meta.example }}等信息。</p>
-        <p v-else>随{{ meta.title }}一起保存。常用字段会出现在新建{{ meta.title }}的表单中。</p>
+        <p v-else>随{{ meta.title }}一起保存。常用字段同步到新建表单和导入模板。</p>
       </div>
       <button type="button" class="btn-secondary" :disabled="disabled || rows.length >= 100" @click="open()">
         <WorkspaceIcon name="plus" :size="16" />添加字段
@@ -59,7 +59,7 @@
         </div>
         <label class="pin">
           <input v-model="pinned" type="checkbox" aria-label="设为常用字段">
-          <span>设为常用字段<small>以后新建{{ meta.title }}时自动显示，内容留空。已保存的其他{{ meta.title }}保持原样。</small></span>
+          <span>设为常用字段<small>保存后同步到新建{{ meta.title }}表单和导入模板，只带字段，不带已填内容。已保存的其他{{ meta.title }}保持原样。</small></span>
         </label>
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
       </form>

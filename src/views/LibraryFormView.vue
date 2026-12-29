@@ -6,11 +6,20 @@
           <WorkspaceIcon name="back" :size="16" />{{ id ? '返回详情' : '返回资料库' }}
         </RouterLink>
         <button
+          v-if="ready && !pendingDraft"
+          type="button"
+          class="btn-secondary"
+          :disabled="saving || linking || !draftReady"
+          @click="pause"
+        >
+          暂存返回
+        </button>
+        <button
           v-if="ready"
           class="btn-primary"
           type="submit"
           form="library-entry"
-          :disabled="saving || linking"
+          :disabled="saving || linking || !!pendingDraft || review?.busy || !draftReady"
         >
           <WorkspaceIcon name="done" :size="16" />{{ saving ? '保存中…' : '保存资料' }}
         </button>
@@ -19,11 +28,36 @@
     <div v-if="loading" class="empty-state" role="status">正在读取资料库…</div>
     <div v-else-if="failure" class="empty-state" role="alert">
       <p>{{ failure }}</p>
-      <button class="btn-secondary" @click="load">重新加载</button>
+      <button class="btn-secondary" @click="initialize">重新加载</button>
     </div>
     <p v-else-if="!store.libraries.length" class="empty-state">请先到业务资料库创建一个资料库。</p>
     <form v-else-if="ready" id="library-entry" novalidate @submit.prevent="save">
-      <fieldset :disabled="saving">
+      <div class="rescue" v-if="pendingDraft" role="status">
+        <div>
+          <strong>{{
+            pendingDraft.changed ? '原资料已变更，请先核对旧草稿' : '发现未完成的草稿'
+          }}</strong>
+          <p>
+            {{ pendingDraft.data.form.title || '未命名资料' }} ·
+            {{ new Date(pendingDraft.time).toLocaleString() }}
+          </p>
+        </div>
+        <button type="button" class="btn-secondary" @click="dropDraft">丢弃草稿</button>
+        <button
+          v-if="!pendingDraft.changed"
+          type="button"
+          class="btn-primary"
+          @click="restoreDraft"
+        >
+          恢复草稿
+        </button>
+        <details>
+          <summary>查看或复制草稿文字</summary>
+          <textarea class="form-input" rows="7" readonly aria-label="草稿文字" :value="draftText" />
+        </details>
+      </div>
+      <p v-if="warning" class="error" role="alert">{{ warning }}</p>
+      <fieldset :disabled="saving || !!pendingDraft">
         <div class="form-page-content">
           <div class="head-row">
             <label
@@ -54,67 +88,107 @@
             </label>
           </div>
           <p v-if="!library" role="status">原资料库已不可用，请选择其他资料库。</p>
-          <p v-else-if="library.desc">{{ library.desc }}</p>
+          <p v-else-if="library.desc && !sourceFields.length">{{ library.desc }}</p>
+          <LibraryReview
+            ref="review"
+            v-if="sourceFields.length && draftReady && !pendingDraft"
+            :key="libraryId"
+            :library="library"
+            :links="form.links"
+            :values="fields"
+            :can-link="store.canLink('projects')"
+            :auto="!id && !restored && !assisted[libraryId]"
+            :count="assistedCount"
+            @select="chooseProject"
+            @fill="applyFacts"
+            @inspect="inspectFacts"
+            @undo="removeFacts(libraryId)"
+          />
+          <details
+            v-if="sourceFields.length"
+            class="fact-fields"
+            ref="sourcePanel"
+            :key="'facts-' + libraryId"
+            :open="!!id || !hasProject || !store.canLink('projects')"
+          >
+            <summary>项目记录 · {{ sourceFields.map(f => f.label).join('、') }}</summary>
+            <LibraryWriter
+              v-for="field in sourceFields"
+              :key="field.key"
+              :field="field"
+              :library-id="libraryId"
+              v-model="fields[field.key]"
+              :disabled="saving"
+            />
+          </details>
           <p v-if="pending.length" role="status">
             另有 {{ pending.length }} 个库的内容尚未保存，切回后可继续填写。
           </p>
-          <div v-if="library?.fields.length" :key="libraryId" class="fields">
-            <label
-              v-for="field in library.fields"
-              :key="field.key"
-              :class="{ wide: field.kind === 'textarea' }"
-            >
-              <span>{{ field.label }} <small v-if="field.required">必填</small></span>
-              <textarea
+          <div v-if="manualFields.length" :key="libraryId" class="fields">
+            <template v-for="field in manualFields" :key="field.key">
+              <LibraryWriter
                 v-if="field.kind === 'textarea'"
+                :field="field"
+                :library-id="libraryId"
                 v-model="fields[field.key]"
-                class="form-input"
-                rows="3"
-                :aria-label="field.label"
-                :required="field.required"
+                :disabled="saving"
               />
-              <select
-                v-else-if="field.kind === 'select'"
-                v-model="fields[field.key]"
-                class="form-input"
-                :aria-label="field.label"
-                :required="field.required"
-              >
-                <option value="">请选择</option>
-                <option
-                  v-if="fields[field.key] && !field.options.includes(fields[field.key])"
-                  :value="fields[field.key]"
+              <label v-else>
+                <span>{{ field.label }} <small v-if="field.required">必填</small></span>
+                <select
+                  v-if="field.kind === 'select'"
+                  v-model="fields[field.key]"
+                  class="form-input"
+                  :aria-label="field.label"
+                  :required="field.required"
                 >
-                  {{ fields[field.key] }}（历史选项）
-                </option>
-                <option v-for="option in field.options" :key="option" :value="option">
-                  {{ option }}
-                </option>
-              </select>
-              <input
-                v-else
-                class="form-input"
-                :aria-label="field.label"
-                :required="field.required"
-                :type="inputType(field)"
-                :step="field.kind === 'number' ? 'any' : undefined"
-                :placeholder="field.kind === 'url' ? 'https://' : undefined"
-                :value="fields[field.key]"
-                @input="fields[field.key] = $event.target.value"
-              />
-            </label>
+                  <option value="">请选择</option>
+                  <option
+                    v-if="fields[field.key] && !field.options.includes(fields[field.key])"
+                    :value="fields[field.key]"
+                  >
+                    {{ fields[field.key] }}（历史选项）
+                  </option>
+                  <option v-for="option in field.options" :key="option" :value="option">
+                    {{ option }}
+                  </option>
+                </select>
+                <input
+                  v-else
+                  class="form-input"
+                  :aria-label="field.label"
+                  :required="field.required"
+                  :type="inputType(field)"
+                  :step="field.kind === 'number' ? 'any' : undefined"
+                  :placeholder="field.kind === 'url' ? 'https://' : undefined"
+                  :value="fields[field.key]"
+                  @input="fields[field.key] = $event.target.value"
+                />
+              </label>
+            </template>
           </div>
-          <label
-            >备注<textarea
+          <details class="notes" :open="!!original?.description || !library?.fields.length">
+            <summary>补充备注{{ form.description ? ' · 已填写' : '（选填）' }}</summary>
+            <LibraryWriter
+              :field="{ label: '备注', key: 'note' }"
+              :library-id="libraryId"
               v-model="form.description"
-              aria-label="备注"
-              class="form-input"
-              rows="3"
-              placeholder="补充说明，选填"
+              :disabled="saving"
             />
-          </label>
+          </details>
         </div>
         <aside class="form-page-content">
+          <div class="draft-state" v-if="!pendingDraft">
+            <strong>{{
+              warning
+                ? '本次修改未暂存'
+                : savedAt
+                  ? '草稿已暂存 · ' +
+                    new Date(savedAt).toLocaleTimeString('zh-CN', { hour12: false })
+                  : '自动暂存草稿'
+            }}</strong>
+            <p>同一标签页可刷新续写，退出登录后清除。保存资料后才会收录。</p>
+          </div>
           <h3>收录信息</h3>
           <label>记录人<input v-model="form.author" class="form-input" /></label>
           <label
@@ -123,11 +197,7 @@
           <h3>关联业务</h3>
           <div class="link-chip" v-for="(link, i) in form.links" :key="i">
             <span>{{ linkText(link) }}</span>
-            <button
-              type="button"
-              :aria-label="'移除关联 ' + linkText(link)"
-              @click="form.links.splice(i, 1)"
-            >
+            <button type="button" :aria-label="'移除关联 ' + linkText(link)" @click="removeLink(i)">
               移除
             </button>
           </div>
@@ -188,7 +258,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { useLibraryStore } from '../stores'
@@ -197,6 +267,10 @@ import { useToast } from '../composables/useToast.js'
 import * as dataService from '../services/dataService.js'
 import { validateRecord } from '../utils/businessLibraries.js'
 import { libraryLinks } from '../utils/dataHelpers.js'
+import LibraryWriter from '../components/LibraryWriter.vue'
+import LibraryReview from '../components/LibraryReview.vue'
+import { reviewSource } from '../utils/libraryWriting.js'
+import { useLibraryDraft } from '../composables/useLibraryDraft.js'
 import { getUserInfo } from '../utils/auth-constants.js'
 
 const route = useRoute()
@@ -239,17 +313,22 @@ const snapshot = () =>
   ])
 let initial
 let committed = false
-onBeforeRouteLeave(() => {
-  if (committed) return true
+let paused = false
+async function leave() {
+  if (committed || paused) return true
   if (saving.value) return false
   if (initial === undefined || initial === snapshot()) return true
-  return confirm({
+  const drop = await confirm({
     title: '放弃未保存的资料？',
-    message: '离开后，本次填写的内容和其他资料库中的临时草稿将丢失。',
+    message: '放弃编辑将删除本次草稿。要稍后续写，请继续填写并点「暂存返回」。',
     confirmText: '放弃编辑',
     cancelText: '继续填写'
   })
-})
+  if (drop) finishDraft()
+  return drop
+}
+onBeforeRouteLeave(leave)
+onBeforeRouteUpdate(leave)
 const pending = computed(() =>
   store.libraries.filter(
     lib =>
@@ -268,6 +347,160 @@ function selectLibrary(target) {
   libraryId.value = target
   problem.value = ''
 }
+const sourcePanel = ref(null)
+const review = ref(null)
+const sourceFields = computed(() =>
+  (library.value?.fields || []).filter(f => reviewSource(libraryId.value, f) !== 'manual')
+)
+const manualFields = computed(() =>
+  (library.value?.fields || []).filter(f => reviewSource(libraryId.value, f) === 'manual')
+)
+const assisted = ref({})
+const hasProject = computed(() => form.value.links.some(l => l?.type === 'project'))
+const assistedCount = computed(
+  () =>
+    Object.entries(assisted.value[libraryId.value]?.changes || {}).filter(
+      ([key, value]) => fields.value[key] === value
+    ).length
+)
+function chooseProject(p) {
+  if (saving.value || hasProject.value) return
+  form.value.links.push({ type: 'project', id: p.id, name: p.name })
+  if (!form.value.title.trim()) form.value.title = p.name + ' - ' + library.value.name
+}
+function applyFacts({ id: projectId, changes }) {
+  if (saving.value || !form.value.links.some(l => l?.type === 'project' && l.id === projectId))
+    return
+  const old = assisted.value[libraryId.value]?.changes || {}
+  Object.assign(fields.value, changes)
+  assisted.value[libraryId.value] = { id: projectId, changes: { ...old, ...changes } }
+}
+function removeFacts(libId) {
+  const values = drafts.value.get(libId)
+  const added = assisted.value[libId]
+  if (!values || !added) return
+  for (const [key, text] of Object.entries(added.changes)) {
+    if (values[key] === text) values[key] = ''
+  }
+  // Remember an explicit undo even when changing libraries or resuming the draft.
+  added.changes = {}
+}
+function removeLink(index) {
+  const [link] = form.value.links.splice(index, 1)
+  if (link?.type !== 'project') return
+  for (const [libId, source] of Object.entries(assisted.value)) {
+    if (source.id !== link.id) continue
+    removeFacts(libId)
+    delete assisted.value[libId]
+  }
+  if (!id && store.libraries.some(lib => form.value.title === link.name + ' - ' + lib.name))
+    form.value.title = ''
+}
+async function inspectFacts() {
+  if (!sourcePanel.value) return
+  sourcePanel.value.open = true
+  await nextTick()
+  sourcePanel.value.scrollIntoView({ block: 'nearest' })
+}
+
+const draftReady = ref(false)
+const restored = ref(false)
+const capture = () => ({
+  form: form.value,
+  libraryId: libraryId.value,
+  drafts: [...drafts.value],
+  assisted: assisted.value,
+  definitions: [...drafts.value.keys()].map(key => [
+    key,
+    store.libraries.find(l => l.id === key)?.fields.map(f => [f.key, f.kind])
+  ])
+})
+function resume(data) {
+  if (id && data.libraryId !== original.value.type) return false
+  if (
+    !data.definitions.every(([key, defs]) => {
+      const lib = store.libraries.find(l => l.id === key)
+      return lib && defs.every(([k, kind]) => lib.fields.some(f => f.key === k && f.kind === kind))
+    })
+  )
+    return false
+  if (
+    data.form.links.some(
+      l => l?.type && libraryLinks[l.type] && !store.canLink(libraryLinks[l.type].section)
+    )
+  )
+    return false
+  const recovered = new Map(data.drafts)
+  if (!recovered.has(data.libraryId)) return false
+  for (const [key, values] of recovered) {
+    const lib = store.libraries.find(l => l.id === key)
+    if (!lib || !values || typeof values !== 'object') return false
+    for (const def of lib.fields) if (!Object.hasOwn(values, def.key)) values[def.key] = ''
+  }
+  restored.value = true
+  form.value = data.form
+  drafts.value = recovered
+  assisted.value = data.assisted || {}
+  selectLibrary(data.libraryId)
+  return true
+}
+const {
+  savedAt,
+  warning,
+  pendingDraft,
+  restoreDraft,
+  discardDraft,
+  finishDraft,
+  flushDraft,
+  startDraft
+} = useLibraryDraft({
+  capture,
+  apply: resume,
+  context: [id, query.library || '', query.linkType || '', query.linkId || '']
+})
+const draftText = computed(() => {
+  const data = pendingDraft.value?.data
+  if (!data) return ''
+  return [
+    data.form.title,
+    ...data.drafts.flatMap(([key, values]) => {
+      const lib = store.libraries.find(l => l.id === key)
+      return Object.entries(values)
+        .filter(([, v]) => v)
+        .map(([k, v]) => (lib?.fields.find(f => f.key === k)?.label || k) + '\n' + v)
+    }),
+    data.form.description,
+    data.form.author,
+    data.form.tags
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+})
+async function dropDraft() {
+  if (
+    await confirm({
+      title: '删除这份暂存草稿？',
+      message: '已收录的资料不会改变，未保存的文字将被清除。',
+      confirmText: '确认丢弃'
+    })
+  )
+    discardDraft()
+}
+async function pause() {
+  if (saving.value || !flushDraft()) return
+  paused = true
+  try {
+    toast.success(savedAt.value ? '草稿已暂存，从同一入口可继续填写' : '没有待暂存的修改')
+    await router.push(
+      !id && query.linkType === 'project'
+        ? { path: '/reports', query: { project: query.linkId } }
+        : back.value
+    )
+  } finally {
+    paused = false
+  }
+}
+
 function inputType(field) {
   // Browsers silently hide an invalid date or number after a field type changes.
   const old = original.value?.fields?.[field.key]
@@ -396,7 +629,15 @@ async function showProblem(message) {
   alert.value?.focus()
 }
 async function save() {
-  if (!ready.value || saving.value || linking.value) return
+  if (
+    !ready.value ||
+    !draftReady.value ||
+    saving.value ||
+    linking.value ||
+    review.value?.busy ||
+    pendingDraft.value
+  )
+    return
   problem.value = ''
   if (!library.value) return showProblem('请选择所属资料库')
   const draft = form.value
@@ -423,7 +664,10 @@ async function save() {
     fields: { ...fields.value }
   }
   const issue = validateRecord(payload, library.value, original.value)
-  if (issue) return showProblem(issue)
+  if (issue) {
+    if (sourceFields.value.some(field => issue.startsWith(field.label))) await inspectFacts()
+    return showProblem(issue)
+  }
   saving.value = true
   const path = route.fullPath
   try {
@@ -441,6 +685,7 @@ async function save() {
     if (route.fullPath !== path || !store.canEdit) return
     const saved = await store.saveItem(payload)
     committed = true
+    finishDraft()
     toast.success('资料已保存')
     if (route.fullPath === path)
       await router.replace({ name: 'LibraryRecord', params: { id: saved.id } })
@@ -450,10 +695,54 @@ async function save() {
     saving.value = false
   }
 }
-onMounted(load)
+async function initialize() {
+  await load()
+  if (ready.value) {
+    startDraft(original.value ? JSON.stringify(original.value) : '')
+    draftReady.value = true
+  }
+}
+onMounted(initialize)
 </script>
 
 <style scoped>
+.rescue,
+.draft-state {
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--accent-light);
+  font-size: 13px;
+}
+.draft-state strong {
+  color: var(--accent);
+}
+.draft-state p {
+  margin-top: 6px;
+}
+.rescue {
+  margin: 0 0 16px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rescue div {
+  margin-right: auto;
+}
+.rescue details {
+  flex-basis: 100%;
+}
+.fact-fields,
+.notes {
+  font-size: 13px;
+  min-width: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.fact-fields[open] :deep(.writer),
+.notes[open] :deep(.writer) {
+  margin-top: 12px;
+}
 .library-form {
   overflow-wrap: anywhere;
 }
@@ -544,7 +833,7 @@ summary {
 }
 @media (max-width: 840px) {
   fieldset {
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 580px) {

@@ -28,11 +28,32 @@
 
         <div class="settings-section">
           <h3>导入模板下载</h3>
-          <p class="section-desc">下载标准模板，按格式填写后导入</p>
+          <p class="section-desc">
+            每次下载都读取最新保存的常用字段。Excel 带下拉选项和填写提示，CSV 仅含表头。
+          </p>
           <div class="template-downloads">
-            <a href="templates/选手导入模板.csv" download class="btn-secondary btn-sm">选手导入模板</a>
-            <a href="templates/机构导入模板.csv" download class="btn-secondary btn-sm">机构导入模板</a>
+            <div v-for="(label, kind) in importLabels" :key="kind" class="template-item">
+              <strong>{{ label }}{{ kind === 'registration' ? '' : '导入' }}模板</strong>
+              <button
+                class="btn-secondary btn-sm"
+                :disabled="downloading"
+                :aria-label="label + ' Excel 模板'"
+                @click="download(kind, 'xlsx')"
+              >
+                Excel
+              </button>
+              <button
+                v-if="kind !== 'registration'"
+                class="btn-secondary btn-sm"
+                :disabled="downloading"
+                :aria-label="label + '导入模板'"
+                @click="download(kind, 'csv')"
+              >
+                CSV
+              </button>
+            </div>
           </div>
+          <p v-if="downloadError" role="alert" class="template-error">{{ downloadError }}</p>
         </div>
 
         <div class="settings-section">
@@ -71,6 +92,24 @@ import TempCleanup from '../components/settings/TempCleanup.vue'
 import StorageDirectory from '../components/settings/StorageDirectory.vue'
 import ResourceCategories from '../components/settings/ResourceCategories.vue'
 
+import { ref } from 'vue'
+import { downloadImportTemplate } from '../services/importTemplates.js'
+import { importLabels } from '../utils/importTemplates.js'
+
+const downloading = ref(false)
+const downloadError = ref('')
+async function download(kind, format) {
+  if (downloading.value) return
+  downloading.value = true
+  downloadError.value = ''
+  try {
+    await downloadImportTemplate(kind, format)
+  } catch (e) {
+    downloadError.value = e.message
+  } finally {
+    downloading.value = false
+  }
+}
 const appVersion = __APP_VERSION__
 </script>
 
@@ -82,15 +121,32 @@ const appVersion = __APP_VERSION__
 
 .settings-container {
   display: grid;
-  min-width:0;
-  grid-template-columns:minmax(0, 1fr);
-  gap:var(--desk-gap);
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--desk-gap);
 }
 
 .template-downloads {
-  flex-wrap:wrap;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
   gap: 12px;
+}
+.template-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  gap: 8px;
+}
+.template-item strong {
+  font-size: 14px;
+  margin-right: auto;
+}
+.template-error {
+  color: var(--danger);
+  font-size: 13px;
 }
 
 .about-info {
@@ -156,7 +212,9 @@ const appVersion = __APP_VERSION__
   color: var(--text-secondary);
 }
 
-.settings-page :deep(.settings-section) { margin:0; }
+.settings-page :deep(.settings-section) {
+  margin: 0;
+}
 
 .settings-page :deep(.section-desc) {
   font-size: 13px;
@@ -201,10 +259,14 @@ const appVersion = __APP_VERSION__
   font-size: 13px;
 }
 
-[data-theme="dark"] .settings-page :deep(.btn-icon-danger:hover) {
+[data-theme='dark'] .settings-page :deep(.btn-icon-danger:hover) {
   background: rgba(239, 68, 68, 0.15);
 }
 
-[data-theme="dark"] .settings-page :deep(.btn-danger) { background: var(--danger); }
-[data-theme="dark"] .settings-page :deep(.btn-danger:hover) { background: var(--danger-hover); }
+[data-theme='dark'] .settings-page :deep(.btn-danger) {
+  background: var(--danger);
+}
+[data-theme='dark'] .settings-page :deep(.btn-danger:hover) {
+  background: var(--danger-hover);
+}
 </style>

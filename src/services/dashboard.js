@@ -3,7 +3,7 @@ import { getAccessToken } from './auth.js'
 
 let pending = null
 
-// 首次引导和概览可以共享同一登录会话的在途请求，每次重新打开概览仍会刷新。
+// 同一登录会话共享在途请求，每次重新打开概览仍会刷新。
 export function loadDashboard() {
   const token = getAccessToken()
   if (pending && pending.token === token) return pending.promise

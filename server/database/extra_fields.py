@@ -88,9 +88,9 @@ def save_defaults(conn, section, data):
                  (section, json.dumps(data, ensure_ascii=False)))
 
 
-def import_columns(db, section):
+def import_columns(section, defaults):
     """Only explicitly prefixed columns are additional fields. Resolve types once per file."""
-    definitions = {_label_key(f['name']): f for f in load_defaults(db, section)['fields']}
+    definitions = {_label_key(f['name']): f for f in defaults['fields']}
     prefix = '自定义·'
 
     def read(row, record):

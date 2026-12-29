@@ -15,7 +15,8 @@
         <CertificateActions :selected="selectedCount" :filtered="filtered.length" :total="visibleCertificates.length"
           :press-ready="pressReady" @handoff="handoff = true"
           :disabled="!!quickDraft || saving" :print-busy="openingPrint || printing"
-          @sync="toggleSync" @import="triggerFile" @rules="showRules = !showRules"
+          @sync="openSync" @import="triggerFile" @rules="openRules"
+          :can-number="canEditCertificates && certStore.loaded && !syncing && !certStore.loading"
           @templates="router.push('/templates')" @history="router.push('/print')" @print="openPrint"
           @bulk-edit="openBulkEdit" @bulk-delete="bulkDelete"
           @export-filtered="exportLedger(filtered, '导出当前筛选结果')" @export-batch="exportLedger(visibleCertificates, '导出当前整个批次')" />
@@ -41,24 +42,20 @@
 
     <!-- 自动关联：从已有选手/机构数据生成证书 -->
     <div v-if="showSync" class="panel" :inert="!!quickDraft">
-      <div class="panel-title">从选手与机构数据自动生成证书（自动关联）</div>
+      <div class="panel-title">从选手名单生成证书</div>
       <div class="panel-desc">
-        选择赛事项目与赛事阶段后，系统会读取已录入的「选手」「机构」数据，为每位选手自动建立一张证书，
-        自动带出姓名、选送机构、组别；赛事阶段、奖项、作品名称等可在下方明细中补填。
-        可选择项目阶段或临时输入证书阶段。名称含「国赛」或「全国展演」时用国赛编号模板，其余用省赛模板。
-        已关联同一选手、同一赛事阶段的证书<b>只刷新身份字段</b>，保留原批次与手工填写内容；
-        只有新增证书才建立新批次，再次同步已有选手不会产生空批次。
+        新证书会自动编号并放入新批次。报名项目和阶段匹配时，自动补齐空白的作品名称和指导老师。已有证书保留原编号、批次和已填内容，更新姓名、机构和组别。
       </div>
       <div class="panel-actions">
         <label class="field">
-          赛事项目
+          关联项目
           <CustomSelect aria-label="同步项目" v-model="syncProjectId" :disabled="syncing" style="width: 260px">
             <option value="">（不限项目，按全部选手）</option>
             <option v-for="p in projectOptions" :key="p.id" :value="p.id">{{ p.name }}</option>
           </CustomSelect>
         </label>
         <label class="field">
-          赛事阶段
+          证书阶段
           <CertificateStageSelect label="同步阶段" v-model="syncRound" :names="certificateStages(syncProjectId)"
             :disabled="syncing" style="width: 180px" />
         </label>
@@ -70,51 +67,28 @@
         </button>
         <span v-if="!loadingRoster" class="muted">本次同步 {{ syncCount }} 人，选手库共 {{ playerCount }} 人</span>
       </div>
+      <div class="number-summary" v-if="certStore.loaded">
+        <span v-if="syncNumber.error" class="number-error">{{ syncNumber.error }}</span>
+        <span v-else>下一张新证书的编号 <strong>{{ syncNumber.samples[0] }}</strong></span>
+        <button v-if="canEditCertificates" class="btn-secondary btn-sm" :disabled="syncing" @click="openRules">
+          <WorkspaceIcon name="sliders" :size="15" />调整编号规则
+        </button>
+      </div>
     </div>
 
-    <!-- 编号规则：可配置编号模板（变量化），换项目/换赛事阶段均可复用 -->
-    <div v-if="showRules" class="panel" :inert="!!quickDraft">
-      <div class="panel-title">证书编号规则（可复用模板）</div>
-      <div class="panel-desc">
-        用占位变量编排编号格式，导入或同步时按模板自动生成。可用变量：
-        <code>{province}</code> 省份、<code>{code}</code> 编号前缀、<code>{year}</code> 年份、
-        <code>{seq}</code> 序号、<code>{seq:N}</code> 补零到 N 位（如 <code>{seq:4}</code>）。
-        省赛与国赛分别配置；下方默认值决定生成时的省份/前缀/年份。
+    <div v-if="syncReview.length" class="panel" role="alert">
+      <div class="panel-head">
+        <strong>已跳过 {{ syncReview.length }} 人，请核对原证书的项目和阶段</strong>
+        <button class="btn-text" @click="syncReview = []">收起提示</button>
       </div>
-      <div class="rules-grid">
-        <label class="field col">
-          省赛模板
-          <input v-model="tplProvince" class="form-input mono" placeholder="【{province}】{code}{year}{seq:4}" />
-        </label>
-        <label class="field col">
-          国赛模板
-          <input v-model="tplNational" class="form-input mono" placeholder="Q{seq}" />
-        </label>
-        <label class="field">
-          默认省份
-          <input v-model="defProvince" class="form-input" style="width:90px" placeholder="川" />
-        </label>
-        <label class="field">
-          默认编号前缀
-          <input v-model="defCode" class="form-input mono" style="width:150px" placeholder="CNRCSOV" />
-        </label>
-        <label class="field">
-          默认年份
-          <input v-model.number="defYear" type="number" class="form-input" style="width:100px" />
-        </label>
-      </div>
-      <div class="rules-preview">
-        <span class="muted">预览：</span>
-        <span class="pill mono">省赛 {{ previewProvince }}</span>
-        <span class="pill mono">国赛 {{ previewNational }}</span>
-      </div>
-      <div class="panel-actions">
-        <button class="btn-primary" :disabled="savingRules" @click="saveRules">
-          {{ savingRules ? '保存中…' : '保存规则' }}
-        </button>
-        <span class="warn-text">保存后立即生效，并随数据持久化；切换项目时直接改这里即可复用。</span>
-      </div>
+      <ul class="sync-review">
+        <li v-for="(item, index) in syncReview" :key="index">{{ item.name }} · {{ item.reason }}</li>
+      </ul>
     </div>
+
+    <CertificateNumberRules v-if="showRules && canEditCertificates" :settings="certStore.certSettings"
+      :used="usedNumbers" :initial-scope="numberScope(showSync ? syncRound : filterRound)"
+      :persist="saveRules" @close="showRules = false" />
 
     <!-- 导入预览 -->
     <div v-if="preview" class="panel" :inert="!!quickDraft">
@@ -534,11 +508,15 @@ import { useCertificatePrintWorkflow } from '../composables/useCertificatePrintW
 import { useCertificatePrintHistory } from '../composables/useCertificatePrintHistory.js'
 import { useCertificateQuickEdit } from '../composables/useCertificateQuickEdit'
 import PrintPressHandoff from '../components/PrintPressHandoff.vue'
+import CertificateNumberRules from '../components/CertificateNumberRules.vue'
+import { numberScope, numberRule, sampleNumbers } from '../utils/certificateNumbers.js'
 import CertificateActions from '../components/CertificateActions.vue'
 import CertificatePrintPreview from '../components/CertificatePrintPreview.vue'
 import { useCertificateLedger, useCertificateSelection } from '../composables/useCertificateLedger.js'
 import { useCertificateIntake } from '../composables/useCertificateIntake.js'
 import CertificateStageSelect from '../components/CertificateStageSelect.vue'
+import { sceneFor } from '../utils/projectScenes.js'
+import { ROUND_ORDER } from '../utils/certificateLedger.js'
 import { stagesFor, withHistory } from '../utils/stages.js'
 import { validatePrint, generatePrint, archivePrint, openHtmlWindow, fetchPrintLogs, fetchFieldCatalog } from '../services/print'
 import * as dataService from '../services/dataService'
@@ -580,7 +558,7 @@ function certificateStages(projectId) {
   ])
 }
 const {
-  fileInput, preview, importing, syncing, importProjectId, showSync, syncProjectId, syncRound, playerCount, matchStage, syncCount,
+  fileInput, preview, importing, syncing, importProjectId, showSync, syncReview, syncProjectId, syncRound, playerCount, matchStage, syncCount,
   triggerFile, cancelImport, onFileChange, isFileDragOver, onPageDragEnter, onPageDragOver, onPageDragLeave,
   onPageDrop, loadingRoster, confirmImport, toggleSync, runSync, exportLedger
 } = useCertificateIntake({
@@ -588,20 +566,32 @@ const {
 })
 onBeforeUnmount(cancelImport)
 
-// 编号规则编辑（绑定到 certSettings 的模板与默认值）
-const tplProvince = ref('')
-const tplNational = ref('')
-const defProvince = ref('')
-const defCode = ref('')
-const defYear = ref(new Date().getFullYear())
-const savingRules = ref(false)
-
-const previewProvince = computed(() => {
-  try { return certStore.formatCertNumber('省级展演', 1, { province: defProvince.value || '川', code: defCode.value || 'CNRCSOV', year: defYear.value || new Date().getFullYear() }) } catch (e) { return '（模板无效）' }
+const usedNumbers = computed(() => new Set(certificates.value.map(row => row.certNumber)))
+const syncNumber = computed(() =>
+  sampleNumbers(numberRule(certStore.certSettings, numberScope(syncRound.value)), usedNumbers.value, 1)
+)
+function openRules() {
+  if (canEditCertificates.value && certStore.loaded && !syncing.value && !quickDraft.value) showRules.value = true
+}
+async function saveRules(patch) {
+  await certStore.updateTemplateSettings(patch)
+  success('编号规则已保存，已有证书编号保持不变')
+}
+// For a project created from a training, performance or exhibition card, use
+// the matching closing stage. Preserve manual selections within the same project.
+watch(syncProjectId, id => {
+  const project = projectStore.getProjectById(id)
+  const scene = sceneFor(project?.type)
+  const closing = scene && scene.type !== '比赛活动' && scene.stages.at(-1)
+  syncRound.value = closing && project.stageNames?.includes(closing) ? closing : ROUND_ORDER[0]
 })
-const previewNational = computed(() => {
-  try { return certStore.formatCertNumber('全国展演', 1, { province: defProvince.value || '川', code: defCode.value || 'CNRCSOV', year: defYear.value || new Date().getFullYear() }) } catch (e) { return '（模板无效）' }
-})
+function openSync() {
+  if (!showSync.value && ctxProjectId.value) {
+    if (!projectStore.getProjectById(ctxProjectId.value)) return warning('请先选择可用的项目')
+    syncProjectId.value = ctxProjectId.value
+  }
+  return toggleSync()
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -622,14 +612,23 @@ function resetFilters() {
 const stats = computed(() => certStore.getCertStats({}, candidates.value))
 
 const applyRouteQuery = async () => {
-  if (route.path !== '/certificates') { handoff.value = false; return }
+  if (route.path !== '/certificates') { handoff.value = false; showRules.value = false; syncReview.value = []; return }
   const q = route.query || {}
+  if (String(q.projectId || '') !== ctxProjectId.value) syncReview.value = []
+  if (showSync.value && String(q.projectId || '') !== ctxProjectId.value) showSync.value = false
   setQuery(q)
   if (q.sessionId && certStore.loaded && q.sessionId !== activeSessionId.value) {
     await switchSession(String(q.sessionId))
   }
   if (route.query !== q) return
   currentPage.value = 1
+  if (q.numbering === '1' && certStore.loaded && canEditCertificates.value) {
+    openRules()
+    const query = { ...q }
+    delete query.numbering
+    router.replace({ path: '/certificates', query })
+    return
+  }
   if (q.handoff === '1' && q.sessionId && certStore.loaded && q.sessionId === activeSessionId.value && !quickDraft.value) {
     selectedKeys.value = new Set()
     handoff.value = true
@@ -844,31 +843,6 @@ const removeSession = async (s) => {
   }
 }
 
-// 保存编号规则（模板 + 默认省/前缀/年）
-const saveRules = async () => {
-  savingRules.value = true
-  try {
-    await certStore.updateTemplateSettings({
-      templates: { province: tplProvince.value, national: tplNational.value },
-      defaults: { province: defProvince.value, code: defCode.value, year: defYear.value }
-    })
-    success('编号规则已保存')
-    showRules.value = false
-  } catch (err) {
-    toastError('保存规则失败：' + (err.message || err))
-  } finally {
-    savingRules.value = false
-  }
-}
-
-const syncRulesFromStore = () => {
-  tplProvince.value = certStore.templates.province
-  tplNational.value = certStore.templates.national
-  defProvince.value = certStore.defaults.province
-  defCode.value = certStore.defaults.code
-  defYear.value = certStore.defaults.year
-}
-
 // Only request Chart.js for a populated ledger. Never paint an obsolete or detached canvas.
 const renderCharts = async ([summary, award, org], previous, onCleanup) => {
   if (!summary.total || !award || !org) return destroyCharts()
@@ -938,7 +912,6 @@ const loadLedger = async () => {
     toastError('证书数据加载失败，请刷新后重试')
     return
   }
-  syncRulesFromStore()
   await applyRouteQuery()
   await Promise.all([loadFieldCatalog(), loadPrintIndex()])
 }
@@ -982,6 +955,7 @@ watch(() => route.query, () => applyRouteQuery())
 .panel { background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 20px; }
 .panel-title { font-size: 15px; font-weight: 600; color: var(--text-primary); margin-bottom: 8px; }
 .panel-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.7; margin-bottom: 12px; }
+.sync-review { max-height: 11em; margin: 8px 0 0; padding-left: 20px; overflow: auto; overflow-wrap: anywhere; color: var(--text-secondary); line-height: 1.7; }
 .panel-head { display: flex; justify-content: space-between; align-items: center; }
 .panel-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .field { font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 8px; }
@@ -1125,12 +1099,7 @@ watch(() => route.query, () => applyRouteQuery())
 .print-check-error, .print-issue-error { color: var(--danger); }
 .print-check-ok { color: var(--success, #26734d); }
 
-/* 编号规则面板 */
-.rules-grid { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; margin: 12px 0; }
-.rules-grid .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-secondary); }
-.rules-grid .col { flex: 1 1 260px; }
-.rules-grid .mono { font-family: ui-monospace, monospace; }
-.rules-preview { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
-.rules-preview .pill { background: var(--bg-primary); border: 1px solid var(--border); border-radius: 12px; padding: 2px 10px; font-size: 12px; }
-.rules-preview .mono { font-family: ui-monospace, monospace; }
+.number-summary { margin-top: 14px; padding: 10px 14px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; background: var(--accent-light); border-radius: 9px; font-size: 13px; overflow-wrap: anywhere; }
+.number-summary strong { color: var(--accent); margin-left: 6px; }
+.number-error { color: var(--danger); }
 </style>

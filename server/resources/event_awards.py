@@ -65,7 +65,14 @@ def _numbers(settings, cert_round, used):
     national = '国赛' in cert_round or '全国展演' in cert_round
     templates = settings.get('templates') or {}
     defaults = settings.get('defaults') or {}
-    _check(isinstance(templates, dict) and isinstance(defaults, dict), '证书编号设置有误')
+    numbering = settings.get('numbering') or {}
+    _check(all(isinstance(v, dict) for v in (templates, defaults, numbering)), '证书编号设置有误')
+    rule = numbering.get('national' if national else 'province', {})
+    _check(isinstance(rule, dict), '证书编号设置有误')
+    start, step = rule.get('start', 1), rule.get('step', 1)
+    _check(type(start) is int and 0 <= start <= 9007199254740991 and
+           type(step) is int and 1 <= step <= 9007199254740991, '请检查流水号起始值和每次增加的数')
+    defaults = {**defaults, **rule}
     template = ((templates.get('national') or 'Q{seq}') if national
                 else (templates.get('province') or '【{province}】{code}{year}{seq:4}'))
     _check(isinstance(template, str) and len(template) <= 240, '编号模板无效，请在证书管理中检查')
@@ -84,22 +91,28 @@ def _numbers(settings, cert_round, used):
     def render(seq):
         return ''.join(str(seq).zfill(p) if isinstance(p, int) else p for p in parts)
 
-    seq = 0
-    # A suffix can itself contain digits. Only count the actual sequence field.
-    if len(parts) == 3:
-        prefix, _, suffix = parts
-        for number in used:
-            if number.startswith(prefix) and number.endswith(suffix):
-                raw = number[len(prefix):len(number) - len(suffix)]
-                if re.fullmatch(r'[0-9]{1,20}', raw) and render(int(raw)) == number:
-                    seq = max(seq, int(raw))
+    seq = start
+    # As in certificateNumbers.js, repeated fields render the same sequence
+    # with their own padding. Validate the entire number, including suffixes.
+    prefix, width = parts[:2]
+    first_widths = {}
+    for digits in range(1, 21):
+        size = sum(max(p, digits) if isinstance(p, int) else len(p) for p in parts)
+        first_widths[size] = max(width, digits)
+    for number in used:
+        size = first_widths.get(len(number))
+        if not size or not number.startswith(prefix) or not number.endswith(parts[-1]):
+            continue
+        raw = number[len(prefix):len(prefix) + size]
+        if re.fullmatch(r'[0-9]+', raw) and render(int(raw)) == number:
+            seq = max(seq, int(raw) + step)
     while True:
-        seq += 1
         number = render(seq)
         _check(len(number) <= 256 and seq <= 9007199254740991, '序号过长，请调整编号模板')
         if number not in used:
             used.add(number)
             yield number
+        seq += step
 
 
 def _existing(conn, run, cert_round):

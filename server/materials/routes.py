@@ -39,7 +39,9 @@ import mimetypes
 from typing import Dict, Any, List, Optional
 
 from server.database.store import data_store
-from server.database.extra_fields import import_columns
+from server.database.db import SnapshotConflictError
+from server.database.extra_fields import import_columns, load_defaults
+from server.database.player_roster import import_roster
 from server.database.stages import import_stage_defaults, valid_stage
 from server.resources.file_names import _content_disposition, valid_entity_name
 from server.resources.locations import get_archives_dir
@@ -60,6 +62,16 @@ _SUB = {'project': '01_项目资料', 'org': '03_合作机构', 'player': '02_�
 
 def _ok(body: Any, status: int = 200) -> Dict[str, Any]:
     return {'status': status, 'body': body, 'headers': dict(JSON_HEADERS)}
+
+
+def _import_columns(section, payload):
+    """Check the same definitions we will apply, inside the batch write transaction."""
+    defaults = load_defaults(data_store.db, section)
+    if 'fieldRevision' in payload:
+        current = data_store._snapshot_revisions({section: defaults})[section]
+        if payload['fieldRevision'] != current:
+            raise SnapshotConflictError([section])
+    return import_columns(section, defaults)
 
 
 def _registration_fields(row, project_id, stage):
@@ -214,7 +226,11 @@ class MaterialsRouter:
                 module = norm.split('import-', 1)[1]
                 if not has_permission(request_context['user'].get('role', 'viewer'), module, 'edit'):
                     return _ok({'success': False, 'message': '无权导入该模块'}, 403)
-                return self._run_import(request_context, imports[norm])
+                try:
+                    return self._run_import(request_context, imports[norm])
+                except SnapshotConflictError:
+                    return _ok({'success': False, 'code': 'field_revision_conflict',
+                                'message': '常用字段已更新，请重新预览并核对后再导入'}, 409)
 
             return _ok({'success': False, 'error': 'Method Not Allowed'}, 405)
         except Exception as e:
@@ -438,12 +454,15 @@ class MaterialsRouter:
         from server.utils.validators import validate_person_fields
         body = request_context.get('body', b'')
         payload = json.loads(body) if body else {}
+        extra = _import_columns('playerFieldDefaults', payload)
         if 'rosterRevision' in payload:
-            current = data_store.load_all_data({'players'})['_revisions']['players']
-            if payload['rosterRevision'] != current:
-                return _ok({'success': False, 'message': '名单已变化，请刷新并重新预览'}, 409)
+            revision = payload['rosterRevision']
+            current = (import_roster(data_store) if isinstance(revision, str) and revision.startswith('import:')
+                       else data_store.load_all_data({'players'})['_revisions']['players'])
+            if revision != current:
+                return _ok({'success': False, 'code': 'roster_revision_conflict',
+                            'message': '名单、项目、机构或赛段已变化，请重新预览'}, 409)
         rows = payload.get('players') or []
-        extra = import_columns(data_store.db, 'playerFieldDefaults')
         default_stage = import_stage_defaults(data_store.db)
         imported = 0
         failed = 0
@@ -458,8 +477,8 @@ class MaterialsRouter:
                 failed += 1
                 errors.append(f"第 {i + 1} 行缺少姓名")
                 continue
-            phone_val = (row.get('phone') or row.get('电话') or '').strip()
-            idcard_val = (row.get('idCard') or row.get('身份证') or '').strip()
+            phone_val = (row.get('phone') or row.get('联系电话') or row.get('电话') or '').strip()
+            idcard_val = (row.get('idCard') or row.get('身份证') or row.get('身份证号') or '').strip()
             err = validate_person_fields({'phone': phone_val, 'idCard': idcard_val})
             if err:
                 failed += 1
@@ -470,7 +489,7 @@ class MaterialsRouter:
                 'name': name,
                 'gender': row.get('gender') or row.get('性别') or '',
                 'category': ' '.join(str(row.get('category') or row.get('艺术类别') or row.get('类别') or '').split()),
-                'level': row.get('level') or row.get('级别') or '',
+                'level': row.get('level') or row.get('专业等级') or row.get('级别') or '',
                 'phone': phone_val,
                 'note': row.get('note') or row.get('备注') or '',
             }
@@ -515,7 +534,7 @@ class MaterialsRouter:
         body = request_context.get('body', b'')
         payload = json.loads(body) if body else {}
         rows = payload.get('organizations') or []
-        extra = import_columns(data_store.db, 'organizationFieldDefaults')
+        extra = _import_columns('organizationFieldDefaults', payload)
 
         existing_names = {(o.get('name') or '').strip() for o in data_store.db.fetchall('SELECT name FROM organizations')}
 
@@ -565,7 +584,7 @@ class MaterialsRouter:
         body = request_context.get('body', b'')
         payload = json.loads(body) if body else {}
         rows = payload.get('projects') or []
-        extra = import_columns(data_store.db, 'projectFieldDefaults')
+        extra = _import_columns('projectFieldDefaults', payload)
 
         existing_names = {(p.get('name') or '').strip() for p in data_store.db.fetchall('SELECT name FROM projects')}
 

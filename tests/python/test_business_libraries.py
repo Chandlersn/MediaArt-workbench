@@ -163,6 +163,24 @@ def test_invalid_library_definitions_and_unknown_buckets_roll_back(workflow_api)
     assert api.snapshot()['_revisions'] == before['_revisions']
 
 
+def test_library_writing_settings_round_trip_and_reject_unexpected_sources(workflow_api):
+    api = workflow_api
+    notes = dict(key='notes', label='执行摘要', kind='textarea', required=False,
+                 hint='仅记录事实', outline='准备\n\n执行', reviewSource='activity')
+
+    def snapshot(field):
+        return dict(libraries=[dict(LIBRARY, fields=[field])], lib_venues=[])
+
+    api.save(knowledge=snapshot(notes))
+    saved = api.snapshot()
+    assert saved['knowledge']['libraries'] == [dict(LIBRARY, fields=[notes])]
+    assert saved['knowledge']['lib_venues'] == []
+    for change in [dict(hint=5), dict(outline='甲' * 4001), dict(hint='乙' * 241),
+                   dict(kind='text'), dict(reviewSource='finance'), dict(reviewSource=[])]:
+        api.json('/api/data/import', 'POST', {'data': {'knowledge': snapshot(dict(notes, **change))}}, status=400)
+    assert api.snapshot()['_revisions'] == saved['_revisions']
+
+
 def test_dynamic_field_values_are_checked_on_create_and_change(workflow_api):
     api = workflow_api
     fields = [FIELD] + [dict(key=kind, label=kind, kind=kind, required=False)

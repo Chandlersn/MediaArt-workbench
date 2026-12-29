@@ -1,5 +1,7 @@
 import { blank, cents } from './costs.js'
 
+const feeField = field => field === 'category' || field === 'title'
+
 export function clearPerson(line) {
   delete line.personId
   delete line.personLabel
@@ -17,8 +19,11 @@ export function releasePick(line, field) {
   if (!links) return
   delete links[field]
   for (const [key, link] of Object.entries(links)) {
+    // Both fee lookups identify the same quote, even when the other box supplied it.
     const changedBasis =
-      ['title', 'chargeUnit'].includes(field) && link.source === 'person' && key === 'unit'
+      key === 'unit' &&
+      ((feeField(field) && feeField(link.source)) ||
+        (['title', 'chargeUnit'].includes(field) && link.source === 'person'))
     if (link.source !== field && !changedBasis) continue
     if (line[key] === link.value) {
       if (link.before === undefined) delete line[key]
@@ -35,6 +40,17 @@ export function pickCost(line, field, option, kind, shared = {}) {
   const item = option.item
   if (!item) return
   const defaults = blank(kind)
+  if (kind === '测算' && item.kind === '费用' && feeField(field)) {
+    // Another catalog pick can replace a previous selection, never a typed label.
+    const other = field === 'category' ? 'title' : 'category'
+    const picked = line.supplied?.[other]
+    if (picked?.source === other && line[other] === picked.value) {
+      line[other] = defaults[other]
+      delete line.supplied[other]
+    }
+    line.supplied ??= {}
+    line.supplied[field] = { source: field, value: option.label }
+  }
   function supply(key, value) {
     if (key === field || !value || shared[key] || shared[key] === 0 || line[key] === value) return
     const current = line[key]

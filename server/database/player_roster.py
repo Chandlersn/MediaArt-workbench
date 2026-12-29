@@ -5,7 +5,8 @@ import json
 import unicodedata
 
 from server.database.db import SnapshotConflictError
-from server.database.stages import decode_stages
+from server.database.extra_fields import load_defaults
+from server.database.stages import decode_stages, general_stages
 
 
 def _row_version(row):
@@ -65,6 +66,48 @@ def _art_categories(conn):
     return sorted(names.values())
 
 
+def _project_choice(row):
+    item = {'id': row['id'], 'name': row['name']}
+    if names := decode_stages(row['stage_names']):
+        item['stageNames'] = names
+    return item
+
+
+def import_roster(store, visible=None):
+    """Return a read-only preview. Without visible sections, only recompute its version."""
+    with store.db.transaction() as conn:
+        stages = general_stages(store.db)
+        digest = hashlib.sha256(repr(stages).encode('utf-8'))
+        data = {'players': [], 'projects': [], 'organizations': [], 'commonStages': stages}
+        # The same snapshot covers name resolution, first stages and duplicate detection.
+        # Avoid expanding JSON histories and sending contact details or personal notes.
+        for table, query in (
+            ('projects', 'SELECT id,name,stage_names FROM projects ORDER BY created_at DESC,id'),
+            ('organizations', 'SELECT id,name FROM organizations ORDER BY created_at DESC,id'),
+            ('players', 'SELECT * FROM players ORDER BY id'),
+        ):
+            digest.update(table.encode('ascii'))
+            for row in conn.execute(query):
+                digest.update(_row_version(row).encode('ascii'))
+                if visible is None or (table != 'players' and table not in visible):
+                    continue
+                if table == 'players':
+                    item = {'name': row['name'], 'projectId': row['project_id'], 'orgId': row['org_id'],
+                            'stage': row['stage']}
+                    if row['id_card']:
+                        item['idCard'] = row['id_card']
+                else:
+                    item = _project_choice(row) if table == 'projects' else dict(row)
+                data[table].append(item)
+        revision = 'import:' + digest.hexdigest()
+        if visible is None:
+            return revision
+        section = 'playerFieldDefaults'
+        defaults = load_defaults(store.db, section)
+        return {**data, 'rosterRevision': revision, 'fields': defaults['fields'],
+                'revision': store._snapshot_revisions({section: defaults})[section]}
+
+
 def player_view(store, visible, choices_only, can_delete, player_id=None):
     with store.db.transaction() as conn:
         data = {table: [] for table in ('projects', 'organizations')}
@@ -79,10 +122,7 @@ def player_view(store, visible, choices_only, can_delete, player_id=None):
             if table in visible:
                 if choices_only and table == 'projects':
                     for row in conn.execute('SELECT id,name,stage_names FROM projects ORDER BY created_at DESC'):
-                        item = {'id': row['id'], 'name': row['name']}
-                        if names := decode_stages(row['stage_names']):
-                            item['stageNames'] = names
-                        data[table].append(item)
+                        data[table].append(_project_choice(row))
                 else:
                     data[table] = [dict(row) for row in conn.execute(
                         f'SELECT id, name FROM {table} ORDER BY created_at DESC')]

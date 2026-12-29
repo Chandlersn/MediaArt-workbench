@@ -125,7 +125,8 @@ const preview = computed(() => previewKit(selected.value, props.kind, props.cata
 const dynamic = computed(() => preview.value.some(({ row }) => row.qtyBasis || row.timesBasis))
 const duplicates = computed(() => preview.value.filter(item => item.duplicate).length)
 function included(i) {
-  return overrides.value.get(i) ?? !preview.value[i].duplicate
+  const { duplicate, archivedFee } = preview.value[i]
+  return overrides.value.get(i) ?? !(duplicate || archivedFee)
 }
 const chosen = computed(() => preview.value.filter((_, i) => included(i)))
 function toggleRow(i) {

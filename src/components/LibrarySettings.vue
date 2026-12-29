@@ -148,6 +148,26 @@
             rows="3"
             required
           />
+          <details v-if="f.kind === 'textarea'" class="writing">
+            <summary>填写提示与提纲 · {{ reviewSources[reviewSource(draft.id, f)] }}</summary>
+            <label>新建时带入
+              <select class="form-input" :aria-label="'内容来源 ' + (i + 1)"
+                :value="reviewSource(draft.id, f)" @change="f.reviewSource = $event.target.value">
+                <option v-for="(name, key) in reviewSources" :key="key" :value="key">{{ name }}</option>
+              </select>
+            </label>
+            <small>选择项目数据后，关联已结项的项目即可带入看板摘要，只补空白处。</small>
+            <label>填写提示
+              <input class="form-input" :aria-label="'填写提示 ' + (i + 1)" maxlength="240"
+                :value="writingOptions(draft.id, f).hint" @input="f.hint = $event.target.value"
+                placeholder="例如，建议记录这次的难点和下次做法" />
+            </label>
+            <label>常用提纲
+              <textarea class="form-input" :aria-label="'常用提纲 ' + (i + 1)" rows="4"
+                :value="writingOptions(draft.id, f).outline" @input="f.outline = $event.target.value"
+                maxlength="4000" placeholder="一行一个小标题，写资料时可一键插入" />
+            </label>
+          </details>
         </div>
       </div>
     </form>
@@ -181,6 +201,7 @@ import { ref, computed, nextTick } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useLibraryStore } from '../stores'
 import { makeFieldKey, validateLibrary } from '../utils/businessLibraries.js'
+import { reviewSources, reviewSource, writingOptions } from '../utils/libraryWriting.js'
 import { useConfirmDialog } from '../composables/useConfirmDialog.js'
 import Modal from './Modal.vue'
 import WorkspaceIcon from './WorkspaceIcon.vue'
@@ -269,6 +290,11 @@ function remove(i) {
   draft.value.fields.splice(i, 1)
 }
 function copy() {
+  if (draft.value.id === 'lib_reviews') {
+    for (const field of draft.value.fields) {
+      if (field.kind === 'textarea') Object.assign(field, writingOptions(draft.value.id, field), { reviewSource: reviewSource(draft.value.id, field) })
+    }
+  }
   delete draft.value.id
   delete draft.value.position
   draft.value.name = draft.value.name.slice(0, 35) + ' 副本'
@@ -309,6 +335,11 @@ async function save() {
           .map(s => s.trim())
           .filter(Boolean)
       else delete def.options
+      if (def.kind !== 'textarea') {
+        delete def.reviewSource
+        delete def.hint
+        delete def.outline
+      }
       return def
     })
   }
@@ -457,6 +488,16 @@ label {
 .field-actions {
   justify-content: flex-end;
 }
+.writing {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.writing summary { cursor: pointer; color: var(--accent); }
+.writing label { display: grid; gap: 6px; margin-top: 12px; }
+.writing[open] { padding: 12px; background: var(--bg-secondary); border-radius: 10px; }
+.writing small { display: block; line-height: 1.6; margin-top: 6px; }
 .field-actions label {
   display: flex;
   align-items: center;

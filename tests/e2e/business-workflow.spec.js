@@ -48,16 +48,21 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     await page.getByPlaceholder('请输入密码', { exact: true }).fill('Browser-test-only-2026!')
     await page.locator('.login-modal').getByRole('button', { name: '登录', exact: true }).click()
     await expect(page.locator('.user-info').getByRole('button', { name: '退出' })).toBeVisible()
-    await page.getByRole('button', { name: '开始使用' }).click()
+    const guide = page.getByRole('region', { name: '上手指引' })
+    await expect(guide).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await guide.getByRole('link', { name: /^新建项目/ }).click()
+    await expect(page).toHaveURL(/#\/projects\/new\?next=guide$/)
   })
 
   await test.step('新建项目、机构、选手并验证关联持久化', async () => {
-    await page.goto('/#/projects/new')
     await page.getByPlaceholder('请输入项目名称').fill('浏览器验收项目')
     await choose(page, group(page, '项目类型'), '艺术展演')
     await saveAndWait(page, page.getByRole('button', { name: '创建项目', exact: true }))
-    await expect(page).toHaveURL(/#\/projects$/)
+    await expect(page).toHaveURL(/#\/\?project=/)
     projectId = (await snapshot(page)).projects.find(row => row.name === '浏览器验收项目').id
+    await expect(page.getByLabel('当前办赛项目')).toHaveValue(projectId)
+    await expect(page.getByRole('link', { name: '手动添加选手' })).toHaveAttribute('href', '#/players/new?project=' + projectId)
 
     await page.goto('/#/organizations/new')
     await page.getByPlaceholder('请输入机构名称').fill('浏览器验收机构')

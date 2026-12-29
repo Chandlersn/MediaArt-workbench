@@ -58,20 +58,31 @@ export function getAuthSession() {
 }
 
 export const COST_DRAFT_PREFIX = 'workbench_cost_draft_v1:'
-function clearCostDrafts() {
+export const LIBRARY_DRAFT_PREFIX = 'workbench_library_draft_v1:'
+function clearTabDrafts(keepCurrent = false) {
   try {
+    const keep = keepCurrent && LIBRARY_DRAFT_PREFIX + getAuthSession() + ':'
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i)
-      if (key?.startsWith(COST_DRAFT_PREFIX)) sessionStorage.removeItem(key)
+      if (key?.startsWith(LIBRARY_DRAFT_PREFIX) && (!keep || !key.startsWith(keep)))
+        sessionStorage.removeItem(key)
+      if (!keepCurrent && key?.startsWith(COST_DRAFT_PREFIX)) sessionStorage.removeItem(key)
     }
   } catch {
     // Authentication must still work with per-tab storage disabled.
   }
 }
 
+// A login in another tab changes localStorage, but cannot clear this tab's sessionStorage.
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', event => {
+    if ([STORAGE_KEYS.SESSION, STORAGE_KEYS.USER_INFO, null].includes(event.key)) clearTabDrafts(true)
+  })
+}
+
 export function saveAuthData(accessToken, refreshToken, expiresIn, user, renewing = false) {
   if (!renewing) {
-    clearCostDrafts()
+    clearTabDrafts()
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16))).join('-')
     localStorage.setItem(STORAGE_KEYS.SESSION, id)
   }
@@ -90,7 +101,7 @@ export function saveAuthData(accessToken, refreshToken, expiresIn, user, renewin
 
 // 清除认证数据
 export function clearAuthData() {
-  clearCostDrafts()
+  clearTabDrafts()
   localStorage.removeItem(STORAGE_KEYS.SESSION)
   localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
   localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)

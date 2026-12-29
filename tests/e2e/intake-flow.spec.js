@@ -68,6 +68,9 @@ test('从创建项目导入报名，按成功导入的项目和赛段核对资�
     await expect(page.getByLabel('默认项目')).toHaveValue(projectId)
     await expect(page.getByLabel('默认赛段')).toHaveValue('决赛')
     await expect(skipped).not.toBeChecked()
+    // A complete row for another project still requires explicit review.
+    await expect(page.getByLabel('导入 李青')).not.toBeChecked()
+    await page.getByLabel('导入 李青').check()
     await button('导入所选 2 人').click()
     await confirm()
     await expect(page.getByText('已导入 2 人，失败 0 人，跳过 1 行')).toBeVisible()

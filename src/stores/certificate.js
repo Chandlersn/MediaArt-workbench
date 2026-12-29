@@ -1,11 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref, shallowRef, computed } from 'vue'
 import * as dataService from '../services/dataService.js'
+import * as numbers from '../utils/certificateNumbers.js'
+import * as certificateSync from '../utils/certificateSync.js'
 import { useAuditLogStore } from './auditLog'
 
 /** 默认编号模板与默认值（换项目/换赛事阶段可复用，存于 certSettings） */
 const DEFAULT_SETTINGS = () => ({
   activeSessionId: '',
+  numbering: {},
   sessionMeta: {}, // { [sessionId]: { name, createdAt, kind } }
   templates: {
     // 省赛：可放 {province}{code}{year}{seq}{seq:N} 变量
@@ -38,6 +41,7 @@ const normalizeSettings = (s) => {
   const base = DEFAULT_SETTINGS()
   if (!s || typeof s !== 'object') return base
   return {
+    numbering: s.numbering || {},
     activeSessionId: s.activeSessionId || '',
     sessionMeta: (s.sessionMeta && typeof s.sessionMeta === 'object') ? s.sessionMeta : {},
     templates: {
@@ -53,35 +57,6 @@ const normalizeSettings = (s) => {
 }
 
 const genSessionId = () => 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7)
-
-const isNational = (round) => {
-  const r = round || ''
-  return r === '全国展演' || r.includes('国赛') || r.includes('全国展演')
-}
-
-const validateNumberTemplate = (template) => {
-  if (typeof template !== 'string' || !/\{seq(?::\d+)?\}/.test(template)) {
-    throw new Error('编号模板必须包含 {seq} 或 {seq:N} 序号变量')
-  }
-  for (const match of template.matchAll(/\{seq:(\d+)\}/g)) {
-    const width = Number(match[1])
-    if (width < 1 || width > 20) throw new Error('序号补零位数必须在 1 到 20 之间')
-  }
-}
-
-/** 把编号模板渲染为字符串：{province}{code}{year}{seq}{seq:N} */
-const renderTemplate = (tpl, vars) => {
-  return String(tpl).replace(/\{(\w+)(?::(\d+))?\}/g, (m, name, pad) => {
-    if (name === 'seq') {
-      const s = String(vars.seq ?? '')
-      return pad ? s.padStart(Number(pad), '0') : s
-    }
-    if (name === 'province') return String(vars.province ?? '')
-    if (name === 'code') return String(vars.code ?? '')
-    if (name === 'year') return String(vars.year ?? '')
-    return m // 未知占位符原样保留
-  })
-}
 
 export const useCertificateStore = defineStore('certificate', () => {
   // 证书按不可变快照发布。修改时替换数组及改动的行，保留旧快照供失败回滚。
@@ -409,14 +384,20 @@ export const useCertificateStore = defineStore('certificate', () => {
   })
   const updateTemplateSettings = (patch) => transaction(async () => {
     await ensureLoaded()
-    if (patch.templates) {
-      const templates = { ...certSettings.value.templates, ...patch.templates }
-      Object.values(templates).forEach(validateNumberTemplate)
-      certSettings.value.templates = templates
+    const settings = {
+      ...certSettings.value,
+      templates: { ...certSettings.value.templates, ...patch.templates },
+      defaults: { ...certSettings.value.defaults, ...patch.defaults },
+      numbering: { ...certSettings.value.numbering, ...patch.numbering }
     }
-    if (patch.defaults) certSettings.value.defaults = { ...certSettings.value.defaults, ...patch.defaults }
+    for (const scope of ['province', 'national']) {
+      if (patch.templates?.[scope] !== undefined || patch.numbering?.[scope] || patch.defaults) {
+        numbers.validateRule(numbers.numberRule(settings, scope))
+      }
+    }
+    certSettings.value = settings
     await persistSections(['certSettings'])
-  })
+  }, { keepOriginal: true })
   // 单条 upsert（手动修正）
   const saveCert = (certData) => transaction(async () => {
     await ensureLoaded()
@@ -538,57 +519,22 @@ export const useCertificateStore = defineStore('certificate', () => {
   })
   // ===== 自动关联：新增证书归入新会话，已有证书在原会话内更新 =====
 
-  /**
-   * 依据当前已有证书，计算某赛事阶段的下一个序号
-   * 通过编号模板反推前缀（模板中 {seq} 之前的部分），再取该前缀之后数字的最大值。
-   */
-  const nextSequence = (round, list, opts = {}) => {
-    const tpl = isNational(round) ? certSettings.value.templates.national : certSettings.value.templates.province
-    const vars = {
-      province: opts.province ?? certSettings.value.defaults.province,
-      code: opts.code ?? certSettings.value.defaults.code,
-      year: opts.year ?? certSettings.value.defaults.year,
-      seq: ''
-    }
-    const prefix = renderTemplate(tpl, vars)
-    let max = 0
-    for (const c of (list || [])) {
-      if ((c.certRound || '') !== round) continue
-      const cn = String(c.certNumber || '')
-      if (prefix && cn.startsWith(prefix)) {
-        const digits = cn.slice(prefix.length).replace(/\D/g, '')
-        if (digits) max = Math.max(max, Number(digits))
-      }
-    }
-    return max
+  const ruleForRound = (round, opts = {}) => {
+    const rule = numbers.numberRule(certSettings.value, numbers.numberScope(round))
+    for (const field of ['province', 'code', 'year']) rule[field] = opts[field] ?? rule[field]
+    return rule
   }
-
-  /**
-   * 生成符合编号模板的证书编号
-   * @param {string} round 证书阶段，按 isNational 选择编号模板
-   * @param {number} seq 序号
-   * @param {object} opts { province, code, year }
-   */
-  const formatCertNumber = (round, seq, opts = {}) => {
-    const tpl = isNational(round) ? certSettings.value.templates.national : certSettings.value.templates.province
-    const vars = {
-      province: opts.province ?? certSettings.value.defaults.province,
-      code: opts.code ?? certSettings.value.defaults.code,
-      year: opts.year ?? certSettings.value.defaults.year,
-      seq
-    }
-    return renderTemplate(tpl, vars)
-  }
+  const formatCertNumber = (round, seq, opts) => numbers.formatNumber(ruleForRound(round, opts), seq)
 
   /**
    * 从选手库同步生成证书（自动关联的核心）
-   * 沿用已有实体信息；已存在的「选手+赛事阶段」只刷新身份字段。
+   * 唯一匹配「选手+项目+证书阶段」后刷新身份并补空白的报名信息。
    * 只有新增证书时才创建新会话；已有证书保留编号、手工字段及原会话。
    *
    * @param {Array} playerList 选手数据
    * @param {Array} orgList 机构数据
    * @param {object} opts { projectId, certRound, assignNumbers, province, code, year }
-   * @returns {Promise<{created:number, updated:number, skipped:number}>}
+   * @returns {Promise<{created:number, updated:number, skipped:number, review?:Array}>}
    */
   const syncFromPlayers = (playerList = [], orgList = [], opts = {}) => transaction(async () => {
     await ensureLoaded()
@@ -596,15 +542,7 @@ export const useCertificateStore = defineStore('certificate', () => {
     error.value = null
     try {
       const round = opts.certRound || '省级展演'
-      if (opts.assignNumbers) {
-        validateNumberTemplate(isNational(round) ? certSettings.value.templates.national : certSettings.value.templates.province)
-      }
       const projectId = opts.projectId || ''
-      const genOpts = {
-        province: opts.province ?? certSettings.value.defaults.province,
-        code: opts.code ?? certSettings.value.defaults.code,
-        year: opts.year ?? certSettings.value.defaults.year
-      }
       const orgNameById = new Map()
       for (const o of orgList) {
         if (o && o.id) orgNameById.set(o.id, o.name || '')
@@ -613,16 +551,10 @@ export const useCertificateStore = defineStore('certificate', () => {
       const targets = playerList.filter(p => p && (p.name || '').trim() && (!projectId || p.projectId === projectId))
       if (!targets.length) return { created: 0, updated: 0, skipped: 0 }
       const pool = certificates.value.slice()
-      const used = new Set()
-      const indexByPlayer = new Map()
-      // 历史无赛段的证书仍可匹配。跨批次重复时只修改原先 find 命中的第一条。
-      for (const [index, c] of pool.entries()) {
-        if (opts.assignNumbers) used.add(c.certNumber)
-        if ((!c.certRound || c.certRound === round) && !indexByPlayer.has(c.playerId)) {
-          indexByPlayer.set(c.playerId, index)
-        }
-      }
-      let seq = opts.assignNumbers ? nextSequence(round, pool, genOpts) : 0
+      const used = new Set(opts.assignNumbers ? pool.map(c => c.certNumber) : [])
+      const matchCertificate = certificateSync.indexCertificates(pool, round)
+      const review = []
+      const takeNumber = opts.assignNumbers ? numbers.sequenceFromLedger(ruleForRound(round, opts), used).take : null
       let created = 0
       let updated = 0
       let skipped = 0
@@ -632,18 +564,23 @@ export const useCertificateStore = defineStore('certificate', () => {
       const sessionName = `从选手同步 · ${round}`
 
       for (const p of targets) {
+        const { index, reason } = matchCertificate(p)
+        if (reason) {
+          review.push({ name: p.name, reason })
+          skipped++
+          continue
+        }
         const orgName = orgNameById.get(p.orgId) || p.orgName || ''
-        const index = indexByPlayer.get(p.id)
         if (index !== undefined) {
           const existing = pool[index]
           pool[index] = {
             ...existing,
+            ...certificateSync.registrationFields(p, round, existing),
             playerName: p.name || existing.playerName,
             orgName: orgName || existing.orgName,
             orgId: p.orgId || existing.orgId,
             groupName: p.category || existing.groupName,
             receivingOrg: existing.receivingOrg || orgName,
-            projectId: existing.projectId || p.projectId || projectId,
             updatedAt: now
           }
           updatedSessions.add(existing.sessionId || LEGACY_SESSION)
@@ -651,16 +588,7 @@ export const useCertificateStore = defineStore('certificate', () => {
           continue
         }
         if (!opts.assignNumbers) { skipped++; continue }
-        let certNumber = ''
-        let attempts = 0
-        do {
-          seq++
-          attempts++
-          if (!Number.isSafeInteger(seq) || attempts > used.size + 1) {
-            throw new Error('无法生成唯一证书编号，请检查编号模板和已有编号')
-          }
-          certNumber = formatCertNumber(round, seq, genOpts)
-        } while (used.has(certNumber))
+        const certNumber = takeNumber()
         used.add(certNumber)
 
         pool.push({
@@ -680,6 +608,7 @@ export const useCertificateStore = defineStore('certificate', () => {
           promotion: '',
           packed: '待核对',
           missingWorkName: 1,
+          ...certificateSync.registrationFields(p, round),
           isWithdrawn: 0,
           receivingOrg: orgName,
           sourceSheet: '',
@@ -690,7 +619,9 @@ export const useCertificateStore = defineStore('certificate', () => {
         created++
       }
 
-      if (!created && !updated) return { created, updated, skipped }
+      const result = { created, updated, skipped }
+      if (review.length) result.review = review
+      if (!created && !updated) return result
       certificates.value = pool
       if (created) {
         certSettings.value.sessionMeta = {
@@ -718,7 +649,7 @@ export const useCertificateStore = defineStore('certificate', () => {
         console.warn('记录审计日志失败:', e)
       }
 
-      return { created, updated, skipped }
+      return result
     } catch (e) {
       console.error('从选手库同步证书失败:', e)
       error.value = e.message
@@ -751,7 +682,6 @@ export const useCertificateStore = defineStore('certificate', () => {
     saveSettings,
     updateTemplateSettings,
     formatCertNumber,
-    nextSequence,
     saveCert,
     updateCert,
     deleteCert,

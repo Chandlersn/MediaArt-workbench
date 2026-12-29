@@ -18,12 +18,13 @@ describe('智能报名表', () => {
     const scoped = previewRegistration(data.rows, both, { ...defaults, project: 'p' })
     assert.deepEqual(scoped.map(r => [r.player.project_id, r.player.org_id, r.player.stage, r.review, r.checked]), [
       ['p', 'o1', '决赛', false, true], ['p', 'o1', '决赛', false, true],
-      ['p2', '', '初赛', true, false], ['p2', 'o2', '省赛', false, true], ['p2', '', '复赛', true, false]
+      ['p2', '', '初赛', true, false], ['p2', 'o2', '省赛', true, false], ['p2', '', '复赛', true, false]
     ])
     assert.ok(scoped.every(r => !r.error))
     const [inferred] = previewRegistration([{ ...data.rows[4], sheet: '青禾' }], both, { ...defaults, project: 'p' })
     assert.equal(inferred.player.org_id, 'o2')
-    assert.equal(inferred.checked, true)
+    assert.equal(inferred.review, true)
+    assert.equal(inferred.checked, false)
     const mixed = previewRegistration(data.rows, both, defaults)
     assert.ok(mixed.every(r => !r.review && r.checked))
     assert.equal(mixed[2].player.org_id, 'o1')

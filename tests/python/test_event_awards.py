@@ -153,6 +153,48 @@ def test_score_cutoffs_existing_certificates_and_change_between_preview_and_save
     assert len(api.snapshot()['certificates']) == 2
 
 
+def test_number_settings_match_sync_and_keep_the_original_ledger(workflow_api):
+    api = workflow_api
+    state, _ = scored(api)
+    settings = {'templates': {'national': '{code}-{year}-{seq:4}-8', 'province': 'P{seq}'},
+                'numbering': {'national': {'code': 'YS', 'year': '2028', 'start': 5, 'step': 2},
+                              'province': {'start': 50, 'step': 5}}}
+    previous = {'sessionId': 'old', 'certNumber': 'YS-2028-0010-8', 'playerName': '上届',
+                'certRound': '其他阶段'}
+    api.save(certSettings=settings, certificates=[previous])
+    preview = request_awards(api, state, POINTS)
+    assert [r['certNumber'] for r in preview['rows']] == ['YS-2028-0012-8', 'YS-2028-0014-8', 'YS-2028-0016-8']
+    assert request_awards(api, state)['rows'][0]['certNumber'] == 'P50'
+    settings['numbering']['national']['step'] = 0
+    api.save(certSettings=settings)
+    request_awards(api, state, POINTS, status=400)
+    settings['numbering']['national']['step'] = 3
+    api.save(certSettings=settings)
+    request_awards(api, state, POINTS, issue=preview, status=409)
+    new = request_awards(api, state, POINTS)
+    assert request_awards(api, state, POINTS, issue=new)['created'] == 3
+    assert {r['certNumber'] for r in api.snapshot()['certificates']} == {
+        'YS-2028-0010-8', 'YS-2028-0013-8', 'YS-2028-0016-8', 'YS-2028-0019-8'}
+
+
+def test_repeat_sequence_continues_after_highest_exact_number_in_other_batches(workflow_api):
+    api = workflow_api
+    state, _ = scored(api)
+    settings = {'templates': {'national': 'A{seq:2}{seq:4}8', 'province': 'A{seq:2}-{seq:4}'},
+                'numbering': {'national': {'step': 2}}}
+    previous = [{'sessionId': 'old', 'certNumber': n}
+                for n in ['A99909998', 'A99910008', 'A09-0009', 'A99-0009']]
+    api.save(certSettings=settings, certificates=previous)
+    regular = request_awards(api, state)
+    assert regular['rows'][0]['certNumber'] == 'A10-0010'
+    preview = request_awards(api, state, POINTS)
+    expected = ['A100110018', 'A100310038', 'A100510058']
+    assert [r['certNumber'] for r in preview['rows']] == expected
+    request_awards(api, state, POINTS, issue=preview)
+    assert {r['certNumber'] for r in api.snapshot()['certificates']} == {
+        *expected, *(r['certNumber'] for r in previous)}
+
+
 def test_unscored_unverified_and_ineligible_do_not_issue(workflow_api):
     api = workflow_api
     state = schedule(api)

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { ref } from 'vue'
-import { blank, byPerson } from '../../src/utils/costs.js'
+import { amount, blank, byPerson } from '../../src/utils/costs.js'
 import { catalogOptions, captureCatalog, mergeCatalog } from '../../src/utils/costCatalog.js'
 import { pickCost, releasePick, pickSharedPerson } from '../../src/utils/costPick.js'
 import { rankCosts } from '../../src/utils/costSearch.js'
@@ -114,6 +114,45 @@ describe('人才与费用库', () => {
     pickCost(manual, 'person', options.people[0], '工资')
     assert.equal(manual.unit, 350)
     assert.equal(manual.title, '会务')
+  })
+  it('replaces a suggested estimate price across category and title picks in either direction', () => {
+    const meal = { id: 'meal', kind: '费用', name: '工作餐', category: '餐饮费', unit: 35 }
+    const water = { ...meal, id: 'water', name: '饮用水', unit: 2 }
+    const { fees, titles } = catalogOptions([meal, water, fee], [], 'P', '测算')
+    const line = { ...blank('测算'), qty: 20 }
+    pickCost(line, 'category', fees[0], '测算')
+    assert.equal(amount(line), 70000)
+    line.title = '饮用'
+    releasePick(line, 'title')
+    assert.equal(line.unit, '')
+    pickCost(line, 'title', titles[1], '测算')
+    assert.equal(line.title, '饮用水')
+    assert.equal(amount(line), 4000)
+    pickCost(line, 'category', fees[2], '测算')
+    assert.equal(line.title, fee.title)
+    assert.equal(line.category, fee.category)
+    assert.equal(line.unit, fee.unit)
+    pickCost(line, 'title', titles[0], '测算')
+    assert.equal(line.category, meal.category)
+    assert.equal(amount(line), 70000)
+    pickCost(line, 'category', { label: '无报价' }, '测算')
+    assert.equal(line.unit, '')
+  })
+  it('retains hand-entered labels and prices, even when a typed price matches the old quote', () => {
+    const line = { ...blank('测算'), category: '自填分类' }
+    pickCost(line, 'title', options.titles[0], '测算')
+    assert.equal(line.category, '自填分类')
+    assert.equal(line.unit, 800)
+    releasePick(line, 'unit')
+    const other = { ...fee, id: 'sound', title: '音响', unit: 250 }
+    const { fees, titles } = catalogOptions([other], [], 'P', '测算')
+    pickCost(line, 'category', fees[0], '测算')
+    assert.equal(line.title, '音响')
+    assert.equal(line.unit, 800)
+    line.unit = 300
+    pickCost(line, 'title', titles[0], '测算')
+    assert.equal(line.unit, 300)
+    assert.ok(!line.supplied?.unit)
   })
   it('uses the selected shared identity only for empty rows and distinguishes identical names', async () => {
     const shared = {}

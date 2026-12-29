@@ -1,3 +1,6 @@
+import { inspectBatch, preparePlayers } from '../../src/utils/importTemplates.js'
+import { getAuthSession } from '../../src/utils/auth-constants.js'
+import { submitBatch } from '../../src/services/importTemplates.js'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { ref, computed, reactive, watch, shallowRef, toRaw } from 'vue'
@@ -51,24 +54,18 @@ function materialsWorkflow(playerOverrides = {}) {
   return { state, io, dataService, store, resolve: module.resolvePlayerMaterialStatus }
 }
 
-function listView({ store, dataService, io }) {
+function listView({ store, dataService }) {
   let mount
   let unmount
   const env = {
     ref, computed, watch, shallowRef, toRaw, dataService, useRoute: () => ({ query: {} }),
     artCategories, categoryKey, cleanCategory,
     usePlayerStore: () => store, useToast: () => ({ error: assert.fail }), useConfirmDialog: () => ({}),
-    fetchWithAuth: async (url, options) => {
-      const { players } = JSON.parse(options.body)
-      io.requests.push({ url, players })
-      return { json: async () => ({ success: true, imported: players.length, failed: 0 }) }
-    },
     onMounted: fn => { mount = fn }, onBeforeUnmount: fn => { unmount = fn }
   }
   const script = read('src/views/PlayersView.vue').match(/<script setup>([\s\S]*?)<\/script>/)[1]
   const view = new Function(...Object.keys(env), `${strip(script)}
-    return {allPlayers,filteredPlayers,searchKeyword,filterCategory,missingMaterialsTotal,getOrgName,getProjectName,
-      executeImport,importPreview,importResult};`)(...Object.values(env))
+    return {allPlayers,filteredPlayers,searchKeyword,filterCategory,missingMaterialsTotal,getOrgName,getProjectName};`)(...Object.values(env))
   return { ...view, mount, unmount }
 }
 
@@ -267,27 +264,38 @@ describe('Player material workflow', () => {
     const { state, io } = workflow
     state.organizations = [{ id: 'org', name: '机构' }]
     state.projects = [{ id: 'p', name: '项目' }, { id: 'p2', name: '同名' }, { id: 'p3', name: '同名' }]
-    const view = listView(workflow)
-    await view.mount()
-    view.importPreview.value = [
-      { 姓名: 'A', 所属项目: '项目', 所属机构: '机构', 艺术类别: '美术', 专业等级: '三级', 联系电话: '123', 当前阶段: '决赛' },
-      { 姓名: 'B', 所属项目: '同名' },
-      { 姓名: 'C', 所属机构: '未知机构' },
-      { 姓名: 'D', project_id: 'p3', org_id: 'org', 类别: '音乐', 级别: '五级', 电话: '456', 阶段: '初赛' }
-    ]
-    await view.executeImport()
-    assert.equal(io.requests.length, 1)
-    const [a, d] = io.requests[0].players
-    assert.deepEqual([a.category, a.level, a.phone, a.stage, a.project_id, a.org_id], ['美术', '三级', '123', '决赛', 'p', 'org'])
-    assert.deepEqual([d.category, d.level, d.phone, d.stage, d.project_id, d.org_id], ['音乐', '五级', '456', '初赛', 'p3', 'org'])
-    assert.equal(view.importResult.value.imported, 2)
-    assert.equal(view.importResult.value.failed, 2)
-    assert.match(view.importResult.value.errors[0], /第 3 行.*同名/)
-    assert.match(view.importResult.value.errors[1], /第 4 行.*未知机构/)
-    view.importPreview.value = [{ 姓名: 'B', 所属项目: '同名' }]
-    await view.executeImport()
-    assert.equal(view.importResult.value.failed, 1)
-    assert.equal(io.requests.length, 1)
+    const send = async (url, options) => {
+      const { players } = JSON.parse(options.body)
+      io.requests.push({ url, players })
+      return { json: async () => ({ success: true, imported: players.length, failed: 0 }) }
+    }
+    const oldStorage = globalThis.localStorage
+    globalThis.localStorage = { getItem: () => null }
+    try {
+      const submit = rows => {
+        const records = rows.map(row => inspectBatch('players', {headers:Object.keys(row), rows:[row]}, []).records[0])
+        return submitBatch({ ...preparePlayers(records, state), scope: 'players', issues: [], session: getAuthSession() }, send)
+      }
+      const result = await submit([
+        { 姓名: 'A', 所属项目: '项目', 所属机构: '机构', 艺术类别: '美术', 专业等级: '三级', 联系电话: '13800000001', 当前阶段: '决赛' },
+        { 姓名: 'B', 所属项目: '同名' },
+        { 姓名: 'C', 所属机构: '未知机构' },
+        { 姓名: 'D', project_id: 'p3', org_id: 'org', 类别: '音乐', 级别: '五级', 电话: '13800000002', 阶段: '初赛' }
+      ])
+      assert.equal(io.requests.length, 1)
+      const [a, d] = io.requests[0].players
+      assert.deepEqual([a.category, a.level, a.phone, a.stage, a.project_id, a.org_id], ['美术', '三级', '13800000001', '决赛', 'p', 'org'])
+      assert.deepEqual([d.category, d.level, d.phone, d.stage, d.project_id, d.org_id], ['音乐', '五级', '13800000002', '初赛', 'p3', 'org'])
+      assert.equal(result.imported, 2)
+      assert.equal(result.failed, 2)
+      assert.match(result.errors[0], /第 3 行.*同名/)
+      assert.match(result.errors[1], /第 4 行.*未知机构/)
+      assert.equal((await submit([{ 姓名: 'B', 所属项目: '同名' }])).failed, 1)
+      assert.equal(io.requests.length, 1)
+    } finally {
+      if (oldStorage === undefined) delete globalThis.localStorage
+      else globalThis.localStorage = oldStorage
+    }
   })
 
   it('isolates per-player errors and never misassigns incomplete or failed batches', async () => {

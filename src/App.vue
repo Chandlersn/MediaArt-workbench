@@ -6,7 +6,7 @@
       @notifications="toggleNotifications" @login="showLogin = true" @logout="handleLogout" />
     <main class="main-content" :inert="drawer && !isPublicRoute">
       <router-view v-slot="{ Component }">
-        <component v-if="loggedIn || !route.meta.requiresAuth" :is="Component" :key="sessionId + route.path" />
+        <component v-if="loggedIn || !route.meta.requiresAuth" :is="Component" :key="sessionId + (route.name === 'LibraryNew' ? route.fullPath : route.path)" />
       </router-view>
     </main>
 
@@ -24,8 +24,6 @@
 
     <ExternalTools v-if="hasConnector" :key="sessionId" :enabled="loggedIn && !isPublicRoute" />
     <LoginModal v-if="!isPublicRoute" v-model="showLogin" @login-success="handleLoginSuccess" />
-    <!-- 安装后首次使用的一次性引导（仅全新部署且未看过时出现，不属于任何页面内容） -->
-    <OnboardingGuide v-if="!isPublicRoute" :active="loggedIn" />
     <Toast />
     <ConfirmDialog />
     <Message />
@@ -51,7 +49,6 @@ import { ref, onMounted, onUnmounted, computed, provide, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import ExternalTools from './components/ExternalTools.vue'
 import LoginModal from './components/LoginModal.vue'
-import OnboardingGuide from './components/OnboardingGuide.vue'
 import Toast from './components/Toast.vue'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import Message from './components/Message.vue'
@@ -163,6 +160,10 @@ const handleLoginSuccess = (user) => {
 
 const currentDateStr = ref('')
 provide('workspaceDate', currentDateStr)
+// Only the active page can supply a verified project to the shell.
+const workspaceProject = ref('')
+provide('workspaceProject', workspaceProject)
+watch([sessionId, () => route.path], () => { workspaceProject.value = '' }, { flush: 'sync' })
 
 const updateCurrentDate = () => {
   const now = new Date()

@@ -18,6 +18,7 @@ export function useCertificateIntake({
   const syncing = ref(false)
   const importProjectId = ref('')
   const showSync = ref(false)
+  const syncReview = shallowRef([])
   const syncProjectId = ref('')
   const syncRound = ref(ROUND_ORDER[0])
   const matchStage = ref(false)
@@ -143,6 +144,7 @@ export function useCertificateIntake({
   const toggleSync = async () => {
     showSync.value = !showSync.value
     if (!showSync.value) return
+    syncReview.value = []
     try {
       await loadRoster()
     } catch (err) {
@@ -168,7 +170,9 @@ export function useCertificateIntake({
         certRound: syncRound.value,
         assignNumbers: true
       })
-      if (!res.created && !res.updated) warning('所选项目没有可同步的选手，证书数据未变更')
+      syncReview.value = res.review || []
+      if (syncReview.value.length) warning(`新增 ${res.created} 条，更新 ${res.updated} 条，另有 ${syncReview.value.length} 人需核对`)
+      else if (!res.created && !res.updated) warning('所选项目没有可同步的选手，证书数据未变更')
       else success(`同步完成：新增 ${res.created} 条，更新 ${res.updated} 条${res.created ? '；新增证书位于新批次，已有证书保留原批次' : '；已显示更新所在批次'}`)
       showSync.value = false
     } catch (err) {
@@ -200,7 +204,7 @@ export function useCertificateIntake({
   }
 
   return {
-    fileInput, preview, importing, syncing, importProjectId, showSync, syncProjectId, syncRound, playerCount, matchStage, syncCount,
+    fileInput, preview, importing, syncing, importProjectId, showSync, syncReview, syncProjectId, syncRound, playerCount, matchStage, syncCount,
     triggerFile, cancelImport, onFileChange, isFileDragOver, onPageDragEnter, onPageDragOver, onPageDragLeave,
     onPageDrop, loadingRoster, confirmImport, toggleSync, runSync, exportLedger
   }

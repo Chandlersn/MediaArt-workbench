@@ -100,64 +100,7 @@
       <button class="btn-secondary" @click="clearSelection">取消选择</button>
     </div>
 
-    <div v-if="showImportModal" class="modal-overlay" @click.self="closeImportModal">
-      <div class="modal-content" style="max-width: 600px;">
-        <div class="modal-header">
-          <h3>批量导入选手</h3>
-          <button class="modal-close" @click="closeImportModal" :disabled="importing">&times;</button>
-        </div>
-        <div class="modal-body">
-          <div v-if="importStep === 1">
-            <p style="margin-bottom: 12px;">第一步：下载导入模板</p>
-            <p class="muted">模板包含常用字段，也可自行增加「自定义·字段名」列。</p>
-            <button class="btn-secondary" @click="downloadTemplate">下载CSV模板</button>
-          </div>
-          <div v-if="importStep === 2">
-            <p style="margin-bottom: 12px;">第二步：选择CSV文件</p>
-            <FileDropArea accept=".csv" :file-name="importFile?.name" @change="handleImportFileSelect" />
-            <div style="margin-top: 16px; display: flex; gap: 8px;">
-              <button class="btn-secondary" @click="importStep = 1">上一步</button>
-              <button class="btn-primary" @click="previewImport" :disabled="!importFile">预览</button>
-            </div>
-          </div>
-          <div v-if="importStep === 3">
-            <p style="margin-bottom: 12px;">第三步：预览数据（前5行）</p>
-            <div v-if="importPreview.length > 0" class="preview-table-wrap">
-              <table class="preview-table">
-                <thead>
-                  <tr>
-                    <th v-for="h in importHeaders" :key="h">{{ h }}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(row, i) in importPreview.slice(0, 5)" :key="i">
-                    <td v-for="h in importHeaders" :key="h">{{ row[h] }}</td>
-                  </tr>
-                </tbody>
-              </table>
-              <p style="font-size: 13px; color: var(--text-secondary); margin-top: 8px;">
-                共 {{ importPreview.length }} 条数据
-              </p>
-            </div>
-            <div style="margin-top: 16px; display: flex; gap: 8px;">
-              <button class="btn-secondary" @click="importStep = 2" :disabled="importing">上一步</button>
-              <button class="btn-primary" @click="executeImport" :disabled="importing">{{ importing ? '导入中…' : '确认导入' }}</button>
-            </div>
-          </div>
-          <div v-if="importStep === 4">
-            <p style="margin-bottom: 12px;">导入结果</p>
-            <p>成功导入：{{ importResult.imported }} 条</p>
-            <p v-if="importResult.failed > 0" style="color: var(--danger-color);">失败：{{ importResult.failed }} 条</p>
-            <ul v-if="importResult.errors?.length" style="font-size: 13px; color: var(--danger-color);">
-              <li v-for="(err, i) in importResult.errors" :key="i">{{ err }}</li>
-            </ul>
-            <div style="margin-top: 16px;">
-              <button class="btn-primary" @click="closeImportModal">完成</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
+    <BulkImportModal v-model:show="showImportModal" scope="players" :project-id="projectFilter" @imported="loadPlayers" />
   </div>
 </template>
 
@@ -166,16 +109,12 @@ import PageHeader from '../components/PageHeader.vue'
 import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, shallowRef, computed, toRaw, onMounted, onBeforeUnmount, watch } from 'vue'
-import { parseCsv, newImportId } from '../utils/importCsv.js'
+import BulkImportModal from '../components/BulkImportModal.vue'
 import { artCategories, categoryKey, cleanCategory } from '../utils/artCategories.js'
-import { csvTemplate } from '../utils/extraFields.js'
-import { loadDefaultFields } from '../composables/useExtraFields.js'
 import { usePlayerStore } from '../stores'
 import * as dataService from '../services/dataService.js'
 import Pagination from '../components/Pagination.vue'
-import { fetchWithAuth } from '../services/http.js'
 import CustomSelect from '../components/CustomSelect.vue'
-import FileDropArea from '../components/FileDropArea.vue'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
 import { useToast } from '../composables/useToast'
 
@@ -202,13 +141,6 @@ const loadError = ref('')
 const canDelete = ref(false)
 let compact = false
 const showImportModal = ref(false)
-const importStep = ref(1)
-const importing = ref(false)
-let importId
-const importFile = ref(null)
-const importPreview = shallowRef([])
-const importHeaders = ref([])
-const importResult = ref({ imported: 0, failed: 0, errors: [] })
 const selectedIds = ref(new Set())
 
 const route = useRoute()
@@ -331,122 +263,6 @@ watch([projectFilter, missingStage, missingOrg], () => {
 watch([searchKeyword, filterCategory, stageFilter], () => {
   currentPage.value = 1
 })
-
-const downloadTemplate = async () => {
-  let headers
-  try {
-    headers = csvTemplate('姓名,性别,艺术类别,专业等级,联系电话,身份证,所属项目,所属机构,当前阶段,备注', await loadDefaultFields('players'))
-  } catch (e) { return error(e.message) }
-  const blob = new Blob([`\uFEFF${headers}`], { type: 'text/csv;charset=utf-8;' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = '选手导入模板.csv'
-  a.click()
-  URL.revokeObjectURL(url)
-  importStep.value = 2
-}
-
-const handleImportFileSelect = (e) => {
-  importFile.value = e.target.files[0]
-}
-
-const previewImport = () => {
-  if (!importFile.value) return
-  const reader = new FileReader()
-  reader.onload = (e) => {
-    try {
-      const { headers, rows } = parseCsv(e.target.result)
-      importHeaders.value = headers
-      importPreview.value = rows
-      importId = newImportId()
-      importStep.value = 3
-    } catch (e) {
-      error(e.message)
-    }
-  }
-  reader.onerror = () => error('文件读取失败，请重新选择')
-  reader.readAsText(importFile.value, 'utf-8')
-}
-
-// 模板使用项目和机构名称，导入接口接收外键。只接受唯一匹配，避免同名时误关联。
-const idsByName = names => {
-  const ids = new Map()
-  for (const [id, name] of names) {
-    const key = String(name || '').trim()
-    if (key) ids.set(key, ids.has(key) ? null : id)
-  }
-  return ids
-}
-
-const prepareImport = rows => {
-  const projects = idsByName(projectNames.value)
-  const organizations = idsByName(orgNames.value)
-  const players = []
-  const errors = []
-  rows.forEach((row, index) => {
-    const projectId = row.project_id || projects.get(row.所属项目)
-    const orgId = row.org_id || organizations.get(row.所属机构)
-    if ((row.所属项目 && !projectId) || (row.所属机构 && !orgId)) {
-      const field = row.所属项目 && !projectId ? '所属项目' : '所属机构'
-      errors.push(`第 ${index + 2} 行：${field}“${row[field]}”不存在或重名，请核对后重试`)
-      return
-    }
-    players.push({
-      ...row,
-      category: cleanCategory(row.category) || cleanCategory(row.艺术类别) || cleanCategory(row.类别),
-      level: row.level || row.专业等级 || row.级别,
-      phone: row.phone || row.联系电话 || row.电话,
-      stage: row.stage || row.当前阶段 || row.阶段 || row.赛段,
-      project_id: projectId,
-      org_id: orgId
-    })
-  })
-  return { players, errors }
-}
-
-const executeImport = async () => {
-  if (importing.value) return
-  importing.value = true
-  try {
-    const { players, errors } = prepareImport(importPreview.value)
-    if (!players.length) {
-      importResult.value = { imported: 0, failed: errors.length, errors }
-      importStep.value = 4
-      return
-    }
-    const response = await fetchWithAuth('/api/import-players', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Import-Id': importId },
-      body: JSON.stringify({ players })
-    })
-    const result = await response.json()
-    if (!result.success) throw new Error(result.message || '导入失败')
-    importResult.value = {
-      ...result, failed: (result.failed || 0) + errors.length, errors: errors.concat(result.errors || [])
-    }
-    importStep.value = 4
-    if (result.imported > 0) {
-      await loadPlayers()
-    }
-  } catch (e) {
-    console.error('导入失败:', e)
-    importResult.value = { imported: 0, failed: importPreview.value.length, errors: [e.message] }
-    importStep.value = 4
-  } finally {
-    importing.value = false
-  }
-}
-
-const closeImportModal = () => {
-  if (importing.value) return
-  showImportModal.value = false
-  importStep.value = 1
-  importFile.value = null
-  importPreview.value = []
-  importHeaders.value = []
-  importResult.value = { imported: 0, failed: 0, errors: [] }
-}
 
 const isAllSelected = computed(() => {
   const pageIds = filteredPlayers.value.map(p => p.id)
@@ -588,71 +404,4 @@ const batchDelete = async () => {
 }
 .alert-content { display:flex; gap:8px; align-items:center; font-weight:500; }
 
-.modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
-
-.modal-content {
-  background: var(--bg-secondary);
-  border-radius: 12px;
-  width: 90%;
-  overflow: hidden;
-}
-
-.modal-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--border-color);
-}
-
-.modal-header h3 {
-  margin: 0;
-  font-size: 18px;
-}
-
-.modal-close {
-  background: none;
-  border: none;
-  font-size: 24px;
-  cursor: pointer;
-  color: var(--text-secondary);
-}
-
-.modal-body {
-  padding: 20px;
-}
-
-.preview-table-wrap {
-  overflow-x: auto;
-}
-
-.preview-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.preview-table th,
-.preview-table td {
-  padding: 8px 10px;
-  border: 1px solid var(--border-color);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.preview-table th {
-  background: var(--bg-tertiary);
-  font-weight: 600;
-}
 </style>

@@ -397,6 +397,72 @@ test('项目测算转报销，工资批量结算，撤销付款后核对流水�
   }
 })
 
+test('改选费用同步参考单价，保留手填单价，停用费用需手动勾选才加入组合', async ({
+  page,
+  request
+}) => {
+  const { snapshot, original, reset, button, click, input, dialog, errors } = await setup(
+    page,
+    request
+  )
+  const option = name =>
+    page.getByRole('listbox', { name: '匹配建议' }).getByRole('option', { name })
+  const meal = { id: 'meal', kind: '费用', name: '工作餐', category: '餐饮费', unit: 35 }
+  const kit = {
+    id: 'old-menu',
+    kind: '组合',
+    target: '测算',
+    name: '往届餐饮',
+    lines: [{ title: '茶歇', category: '餐饮费', qty: 20, times: 1, unit: 10 }]
+  }
+  try {
+    await reset({
+      projects: [...original.projects, { id: 'fees', name: '费用核对' }],
+      finances: [],
+      costCatalog: {
+        items: [
+          meal,
+          { ...meal, id: 'water', name: '饮用水', unit: 2 },
+          { ...meal, id: 'snack', name: '茶歇', unit: 10, archived: true },
+          kit
+        ]
+      }
+    })
+    await page.goto('/#/finance/costs?project=fees')
+    await click('＋ 测算')
+    await input('人数 / 数量', '20')
+    await input('费用分类', '工作餐')
+    await option(/工作餐/).click()
+    await expect(dialog.getByLabel('单价（元）')).toHaveValue('35')
+    await input('费用摘要', '饮用水')
+    await option(/饮用水/).click()
+    await expect(dialog.getByLabel('单价（元）')).toHaveValue('2')
+    await expect(dialog).toContainText('1 项 · ¥40.00')
+    await click('快速录入')
+    await dialog.getByLabel('第 1 行单价').fill('3')
+    await dialog.getByLabel('第 1 行费用分类').fill('工作餐')
+    await option(/工作餐/).click()
+    await expect(dialog.getByLabel('第 1 行费用摘要')).toHaveValue('工作餐')
+    await expect(dialog.getByLabel('第 1 行单价')).toHaveValue('3')
+    await dialog.getByText('常用组合', { exact: true }).click()
+    await dialog.getByLabel('选择常用组合').selectOption(kit.id)
+    await expect(dialog).toContainText('费用已停用')
+    const useRow = dialog.getByLabel('使用组合第 1 行')
+    await expect(useRow).not.toBeChecked()
+    await expect(button('加入草稿（0 条）')).toBeDisabled()
+    await useRow.check()
+    await expect(button('加入草稿（1 条）')).toBeEnabled()
+    expect((await snapshot()).finances).toHaveLength(0)
+    expect(errors).toEqual([])
+  } finally {
+    await reset({
+      projects: original.projects,
+      finances: original.finances,
+      costCatalog: original.costCatalog || { items: [] }
+    })
+  }
+})
+
 test('人才与费用库跨项目复用、同名分开结算及停用保留历史', async ({ page, request }, info) => {
   const { snapshot, original, reset, button, click, input, dialog, save, errors } = await setup(
     page,

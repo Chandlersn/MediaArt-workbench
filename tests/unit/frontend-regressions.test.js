@@ -1,3 +1,6 @@
+import * as scenes from '../../src/utils/projectScenes.js'
+import * as numbers from '../../src/utils/certificateNumbers.js'
+import * as certificateSync from '../../src/utils/certificateSync.js'
 import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import { ref, shallowRef, computed, watch, reactive } from 'vue'
@@ -63,14 +66,14 @@ function fixture(initial = {}) {
 }
 
 function loadStore(file, name, service) {
-  const factory = new Function('defineStore', 'ref', 'shallowRef', 'computed', 'dataService', 'useAuditLogStore', 'get', 'console', 'libraryUtils',
+  const factory = new Function('defineStore', 'ref', 'shallowRef', 'computed', 'dataService', 'useAuditLogStore', 'get', 'console', 'libraryUtils', 'numbers', 'certificateSync',
     `${stripImports(read(`src/stores/${file}.js`))}\nreturn ${name};`)
   const get = async path => {
     if (path !== '/api/permissions/me') return {}
     if (service.failPermissions) throw new Error('permissions unavailable')
     return { success: true, permissions: service.permissions }
   }
-  return factory(defineStore, ref, shallowRef, computed, service, () => ({ addLog: async () => {} }), get, quietConsole, libraryUtils)()
+  return factory(defineStore, ref, shallowRef, computed, service, () => ({ addLog: async () => {} }), get, quietConsole, libraryUtils, numbers, certificateSync)()
 }
 
 const storeCases = [
@@ -156,7 +159,7 @@ describe('Frontend data-loss regressions', () => {
     const store = loadStore('certificate', 'useCertificateStore', service)
     await store.loadCertificates()
     const before = clone(store.certSettings)
-    await assert.rejects(store.updateTemplateSettings({ templates: { province: 'FIXED' } }), /seq/)
+    await assert.rejects(store.updateTemplateSettings({ templates: { province: 'FIXED' } }), /流水号/)
     assert.deepEqual(clone(store.certSettings), before)
     assert.equal(service.saves, 0)
   })
@@ -165,7 +168,7 @@ describe('Frontend data-loss regressions', () => {
     setActivePinia(createPinia())
     const { service, state } = fixture({ certSettings: { templates: { province: 'FIXED', national: 'Q{seq}' } } })
     const store = loadStore('certificate', 'useCertificateStore', service)
-    await assert.rejects(store.syncFromPlayers([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], [], { assignNumbers: true }), /seq/)
+    await assert.rejects(store.syncFromPlayers([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], [], { assignNumbers: true }), /流水号/)
     assert.equal(service.saves, 0)
     assert.equal(state.certificates.length, 1)
   })
@@ -322,12 +325,12 @@ describe('Frontend data-loss regressions', () => {
   it('failed certificate synchronization restores existing identities and does not consume numbers', async () => {
     setActivePinia(createPinia())
     const { service, state } = fixture({
-      certificates: [{ certNumber: 'P0001', sessionId: 's1', playerId: 'a', playerName: 'Original', certRound: 'province' }],
+      certificates: [{ certNumber: 'P0001', sessionId: 's1', playerId: 'a', projectId: 'p1', playerName: 'Original', certRound: 'province' }],
       certSettings: { templates: { province: 'P{seq:4}', national: 'Q{seq}' } }
     })
     const certificate = loadStore('certificate', 'useCertificateStore', service)
     await certificate.loadCertificates()
-    const players = [{ id: 'a', name: 'Edited' }, { id: 'b', name: 'New player' }]
+    const players = [{ id: 'a', name: 'Edited', projectId: 'p1' }, { id: 'b', name: 'New player' }]
     service.failSave = true
     await assert.rejects(certificate.syncFromPlayers(players, [], { assignNumbers: true, certRound: 'province' }), /save unavailable/)
     assert.equal(certificate.certificates.length, 1)
@@ -372,7 +375,7 @@ function loadForm(file, stores, params = {}) {
   const messages = []
   const toast = { success() {}, warning() {}, error: message => messages.push(message) }
   const env = {
-    ref, computed, watch, useExtraFields: stores.useExtraFields, dataService: stores.dataService, stageError, stagesFor, withHistory,
+    ...scenes, ref, computed, watch, useExtraFields: stores.useExtraFields, dataService: stores.dataService, stageError, stagesFor, withHistory,
     onMounted: fn => { mounted = fn },
     useRouter: () => ({ push() {}, options: {history: {state: {}}} }),
     today, categories, artCategories, resolveCategory, getAuthSession: () => 'test-session',

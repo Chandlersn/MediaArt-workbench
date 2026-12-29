@@ -8,13 +8,28 @@ This guide follows an arts competition through a preliminary round and a final, 
 
 ## Project setup
 
-1. Create an event under Projects (项目). Enter the dates and the person in charge. Add the organizations sending participants, then specify the required files for each round under 资料配置.
-2. Use the project checklist (检查清单) to track preparations. The daily planner (每日工作中心) on the home page sorts your tasks by due date and shows project milestones and sessions for the next 14 days.
+Choose **上手模式** on the overview (概览). To try duplicate detection, select 用示例练习查重. The three practice rows come from the bundled sample file and are never saved to the roster.
+
+1. For your first project, enter a name and select a type. The organization is optional. Expand 更多设置 for the budget, dates, organizer, rounds and custom fields. If you have an Excel or CSV file, choose 已有报名表 followed by 创建并导入报名. The import page selects the new project and any single organization you picked.
+2. Select a project to see a suggested next step. Open 查看进度与全部待办 for other tasks. Switch to 完整概览 to see personal tasks, metrics and the next 14 days of events. The app remembers your choice on this device for the current account.
 3. Administrators can adjust role permissions under 用户管理. To view an event, staff need permission to view projects, participants and organizations. To record changes, they also need permission to edit projects and participants.
 
-Press `Ctrl+K` or `Command+K` to search by project, participant name or certificate number. Use the arrow keys to select a result, `Enter` to open it and `Esc` to close search. You can filter by module, type, associated record and date. Use the top bar to switch themes or collapse the sidebar. The app respects your system’s reduced motion setting.
+Press `Ctrl+K` or `Command+K` to search by task (导入名单, 签到, 打分, 报销 or 复盘), project, participant name or certificate number. Use the arrow keys to select a result, `Enter` to open it and `Esc` to close search. Filters narrow the results to business records. Clear the filters to see task shortcuts again.
 
 New users start in 常用. Follow the four numbered steps for registration, event operations, certificates and delivery. Existing users who finished onboarding keep the full menu (全部). Switch views at the top of the sidebar.
+
+### Project presets
+
+Pick an activity under 新建项目 and enter its name. Use 填写选填项 to add details. The cost editor offers categories for each activity. Selecting a project never creates expenses.
+
+| Activity | Stages | Optional details | Suggested costs |
+| --- | --- | --- | --- |
+| 举办比赛 · Competition | Preliminary, semifinal, final | Venue, division, registration deadline | Judges, prizes |
+| 开展培训 · Training | Enrollment, classes, completion | Instructor, venue, class hours | Teaching, materials |
+| 组织演出 · Performance | Rehearsal, dress rehearsal, show | Venue, show count, rehearsal date | Performers, lighting and sound |
+| 举办展览 · Exhibition | Submissions, installation, opening | Venue, curator, booth count | Installation, transport |
+
+Switch presets or use 取消套用 to remove suggestions. Your custom stages and completed fields stay in place. To start with shared defaults, choose the project type from the dropdown without selecting a preset. Existing project stages and fields stay unchanged. Guided mode adapts shortcuts and suggestions to the activity.
 
 ## Business libraries
 
@@ -28,6 +43,14 @@ Open **业务资料库** under **常用 → 基础资料** or **全部 → 资�
 Finance cards use finance permissions. Open the relevant card to search and maintain the people, expenses and vendors used in cost entry.
 
 **Upgrade**　Earlier records appear in **历史资料**. Old links redirect to the new screens. Browsing does not rewrite records. The new structure is persisted on the first successful save. Back up the database and upgrade all clients using it before making changes.
+
+### Write a project review
+
+1. Choose **记录复盘** on a completed project’s report, or select a completed project when adding a record in **业务资料库 → 项目复盘**.
+2. Expand **项目记录** to check dates, attendance, scores and certificate delivery totals. The review uses available aggregates and excludes personal lists and financial figures. **补齐空白项** fills empty sections. **撤回带入** removes only unchanged suggestions.
+3. Paste notes or insert an outline in **经验与改进**. Open **展开写作** for a larger editor. Return to the form and click **保存资料** to file the record.
+4. **暂存返回** keeps a draft for the current tab and login. Return through the same entry point to resume it. Save before closing the tab or signing out. If the record has changed, copy the text from the draft and reconcile it manually.
+5. Under **资料库设置**, each multiline field supports a writing hint, an optional outline and a source for project totals. Save these settings to reuse them across new entries.
 
 ## Project costs and payments
 
@@ -71,8 +94,8 @@ Open **运营管理 → 成本与结算 → 人才与费用库**. Create profile
 2. For a different sequence, open the project form and choose **配置阶段**, then **应用到项目**. Save the project. Choose **沿用通用阶段** to follow the shared list again.
 3. New entrants and blank registration cells start at the first stage for their project. Explicit stage names in spreadsheets take priority. For a one-off stage, choose **自定义阶段** on the entrant form. Filter the roster by stage to review the results.
 4. Stages with identical names share document requirements. Promotion suggests the next stage and waits for confirmation. At the last stage there is no automatic suggestion.
-5. In **证书管理 → 从选手同步**, choose a project and a certificate stage. To issue certificates only to entrants currently in that stage, tick **仅同步当前阶段与证书阶段相同的选手** and check the count. The default includes the whole project. You can also enter a one-off stage for event awards or a single certificate.
-6. Stage names containing 国赛 or 全国展演 use the national numbering template. Other names use the provincial template. Check the rules before issuing certificates. When custom stages are present, the grouped Excel ledger includes **③ 赛事阶段统计** with counts by stage, organization and award.
+5. In **证书管理 → 从选手同步**, choose a project and a certificate stage. To issue certificates only to entrants currently in that stage, tick **仅同步当前阶段与证书阶段相同的选手** and check the count. The default includes the whole project. Synchronization checks the participant, project and certificate stage together and skips ambiguous matches. Matching registration details can fill missing work titles and instructors while preserving manual entries and award decisions. You can also enter a one-off stage for event awards or a single certificate.
+6. Stage names containing 国赛 or 全国展演 use the national numbering template. Other names use the regular numbering rule. Check the rules before issuing certificates. When custom stages are present, the grouped Excel ledger includes **③ 赛事阶段统计** with counts by stage, organization and award.
 
 Each list supports up to 50 distinct, archive-compatible names of up to 50 characters. Changing a list preserves existing entrants, files, scores, schedules and certificates. After renaming a stage, configure the requirements for its new name separately.
 
@@ -82,7 +105,17 @@ On a project, organization or entrant form, choose **添加字段** (Add field).
 
 For example, add a venue to a project, a billing name to an organization or a costume size to an entrant. Select **设为常用字段** to reuse the definition and choices on new records of the same kind. Values start blank. You can add a saved field to an older record or remove it and stop reusing it. Other saved records keep their original fields and values.
 
-CSV and registration Excel templates include reusable fields. To add your own column, keep the prefix as in `自定义·School`. Use ISO dates such as `2026-12-28`, the exact choice label, or 是 / 否 for yes/no. Unrecognized prefixed columns are imported as text. Blank cells are skipped. Select individual columns in CSV export or use a full backup to preserve field types, choices and reusable definitions.
+### Import templates
+
+1. Select 设为常用字段 and save the entire project, organization or participant record. New templates follow the saved field names, order, types and choices. Record-specific fields and filled values stay out of the template.
+2. Download Excel or CSV in 设置 → 导入模板下载 or under 批量导入 on a list page. For multiple registration sheets, use 报名与资料. Selecting a project there provides that project's stage choices. Files already downloaded do not change.
+3. Keep the first row of headings. You may reorder columns. Excel includes hints, dropdowns and text formatting in the first 500 data rows. CSV contains only headings. Open phone, ID and code columns as text to keep long numbers and leading zeros. Use dates such as `2028-05-01`, the exact choice label, or 是 / 否 for yes/no.
+4. Check unrecognized columns and row errors during preview. Prefix additional columns with `自定义·`, as in `自定义·School`. If a reusable field was renamed, the old heading triggers a warning and retains the value as text. Update the heading to the new name to keep the field type.
+5. A field change after preview stops the entire batch before any rows are written. List imports keep your file so you can preview it again. Registration sheets are checked again automatically. Review the new results before confirming.
+
+Use a full backup to retain field types, choices and reusable definitions on another machine.
+
+Both participant import screens use the selected project and its first stage for missing values. Check suspected duplicates and rows assigned to a different project before selecting them. Changes to the roster, projects, organizations or stage settings require a fresh preview.
 
 ## Project tasks
 
@@ -141,6 +174,14 @@ Record the reply and a follow-up date to see a reminder on your home page. Each 
 - **Export saved results** to get group rankings and advancement status. The separate running order and check-in sheet omits scores, phone numbers and ID numbers. Both exports use saved data.
 
 If another window saves changes first, the app may reject your submission. Keep a copy of your draft before refreshing and reviewing the changes.
+
+## Certificate numbering
+
+1. Press `Ctrl+K` and search for 证书编号, open 证书管理 → 更多 → 编号规则, or select 调整编号规则 next to the sample in the roster sync panel.
+2. Edit the two rules independently. Stage names containing 国赛 or 全国展演 use the national rule. All others use 常规阶段. Saving applies to future certificates across all projects during roster sync and award issuance. Existing certificates and imported ledgers retain their numbers.
+3. Choose 按年编号, enter prefix `YS`, year `2028`, start 1, minimum width 4 and increment 1. With an empty ledger the next three numbers are `YS-2028-0001`, `YS-2028-0002` and `YS-2028-0003`. Check them before clicking 保存规则.
+4. The app checks all batches for the highest matching number. With `YS-2028-0010` on record and an increment of 2, the next number is `YS-2028-0012`. You can choose a higher starting number. Previewing does not reserve numbers.
+5. Under 自由组合格式, type literal text and place the cursor where you want a value. Use the buttons to insert a region, prefix, year or sequence. 恢复已保存的样式和设置 resets the current rule. 取消 discards both drafts.
 
 ## Awards and printing
 

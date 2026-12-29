@@ -1,5 +1,6 @@
 import { phone, idCard } from './formValidator.js'
-import { parseCsv } from './importCsv.js'
+import { openImportWorkbook } from './importSheet.js'
+import { parseCsv, decodeCsv } from './importCsv.js'
 import { extraPrefix, fieldError, fieldKey } from './extraFields.js'
 import { stagesFor, stageError } from './stages.js'
 
@@ -7,12 +8,14 @@ const aliases = {
   name: '姓名 选手姓名 参赛选手姓名 学员姓名 学生姓名 参赛者姓名 参赛人 姓名全称 名字 姓名必填 name',
   gender: '性别 男女 gender',
   category: '类别 艺术类别 专业 参赛类别 参赛专业 科目 参赛科目 category',
-  level: '级别 等级 组别 参赛组别 分组 level',
+  level: '级别 专业等级 等级 组别 参赛组别 分组 level',
   phone: '电话 联系电话 手机 手机号 手机号码 联系方式 家长电话 家长手机号 家长联系电话 phone',
   idCard: '身份证 身份证号 身份证号码 证件号 证件号码 idcard',
   org: '机构 机构名称 所属机构 培训机构 单位 所属单位 学校 学校名称 选送单位 报送机构 代表队 org',
   project: '项目 项目名称 所属项目 赛事 赛事名称 活动名称 project',
-  stage: '阶段 赛段 赛程 参赛阶段 stage',
+  project_id: 'project_id projectId',
+  org_id: 'org_id orgId',
+  stage: '阶段 当前阶段 赛段 赛程 参赛阶段 stage',
   workName: '作品名称 作品名 workName',
   instructor: '指导教师 指导老师 instructor',
   note: '备注 说明 note'
@@ -22,6 +25,16 @@ const clean = value => String(value ?? '').trim()
 const exceedsAwardLimit = value => value.length > 400 || (value.length > 200 && [...value].length > 200)
 const normal = value => clean(value).normalize('NFKC').replace(/[\s*：:()【】]/gu, '').toLowerCase()
 const columns = new Map(Object.entries(aliases).flatMap(([field, words]) => words.split(' ').map(w => [normal(w), field])))
+
+// List imports have already checked duplicate headers and custom field definitions.
+export function registrationValues(record) {
+  const values = {}
+  for (const [key, value] of Object.entries(record)) {
+    if (key.startsWith(extraPrefix)) values[key] = value
+    else if (columns.has(normal(key))) values[columns.get(normal(key))] = clean(value)
+  }
+  return values
+}
 
 export function readSheet(matrix, fileName, sheet = '') {
   const source = [fileName, sheet].filter(Boolean).join(' / ')
@@ -66,27 +79,13 @@ export async function readRegistrations(files) {
       if (file.size > 16 * 1024 * 1024) throw new Error('单表超过 16 MB，请拆分')
       const bytes = await file.arrayBuffer()
       if (/\.csv$/i.test(file.name)) {
-        let text
-        try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
-        catch { text = new TextDecoder('gb18030', { fatal: true }).decode(bytes) }
+        const text = decodeCsv(bytes)
         collect(file.name, '', () => parseCsv(text, { matrix: true }))
       } else if (/\.xlsx?$/i.test(file.name)) {
-        const { read, utils } = await import('xlsx')
-        const book = read(bytes, { type: 'array', cellFormula: false, cellHTML: false, sheetRows: 50001 })
-        book.SheetNames.forEach((name, i) => {
-          if (book.Workbook?.Sheets?.[i]?.Hidden) {
-            warnings.push(file.name + ' / ' + name + ' · 已跳过隐藏工作表')
-            return
-          }
-          collect(file.name, name, () => {
-            const sheet = book.Sheets[name]
-            const range = utils.decode_range(sheet['!fullref'] || sheet['!ref'] || 'A1')
-            if (range.e.r >= 50000 || range.e.c >= 256 || (range.e.r + 1) * (range.e.c + 1) > 2000000) {
-              throw new Error('表格范围过大，请拆分或清除多余空行和空列')
-            }
-            return utils.sheet_to_json(sheet, { header: 1, raw: true, defval: '', blankrows: true, range: 0 })
-          })
-        })
+        for (const sheet of await openImportWorkbook(bytes)) {
+          if (sheet.hidden) warnings.push(file.name + ' / ' + sheet.name + ' · 已跳过隐藏工作表')
+          else collect(file.name, sheet.name, sheet.read)
+        }
       } else throw new Error('仅支持 Excel 和 CSV')
     } catch (e) { warnings.push(file.name + ' · ' + e.message) }
   }
@@ -95,11 +94,16 @@ export async function readRegistrations(files) {
 
 function lookup(list) {
   const index = new Map()
+  const ids = new Map()
   for (const item of list) {
     const key = normal(item.name)
     index.set(key, index.has(key) ? null : item.id)
+    ids.set(String(item.id), key)
   }
-  return index
+  return (name, id) => {
+    if (!id) return index.get(normal(name))
+    return ids.has(id) && (!name || ids.get(id) === normal(name)) ? id : undefined
+  }
 }
 
 export function previewRegistration(entries, context, defaults = {}) {
@@ -112,7 +116,7 @@ export function previewRegistration(entries, context, defaults = {}) {
   const seen = new Set(context.players.map(p => identity(p.name, p.orgId, p.projectId)))
   const cards = new Set(context.players.filter(p => p.idCard).map(p => identity(p.idCard, '', p.projectId)))
   return entries.map(({ values, source, sheet, base }, index) => {
-    const { org, project, workName = '', instructor = '', ...player } = values
+    const { org, project, org_id: orgId, project_id: projectId, workName = '', instructor = '', ...player } = values
     const issues = []
     const extras = []
     for (const key of Object.keys(player)) {
@@ -127,15 +131,15 @@ export function previewRegistration(entries, context, defaults = {}) {
     if (extras.length > 100) issues.push('自定义字段最多 100 个')
     if (!player.name) issues.push('缺少姓名')
     else if (/[<>:"/\\|?*\p{Cc}]|\.\.|\.$/u.test(player.name)) issues.push('姓名包含归档不支持的字符')
-    player.project_id = project ? projects.get(normal(project)) : defaults.project || ''
+    player.project_id = project || projectId ? projects(project, projectId) : defaults.project || ''
     const otherProject = Boolean(defaults.project && player.project_id && player.project_id !== defaults.project)
-    const inferred = [...new Set([sheet, base].map(s => orgs.get(normal(s))).filter(v => v !== undefined))]
-    if (org) player.org_id = orgs.get(normal(org))
+    const inferred = [...new Set([sheet, base].filter(Boolean).map(s => orgs(s)).filter(v => v !== undefined))]
+    if (org || orgId) player.org_id = orgs(org, orgId)
     else if (inferred.length > 1 || inferred.includes(null)) issues.push('表名对应多个机构')
     else player.org_id = inferred[0] || (!otherProject && defaults.org) || ''
-    if (org && !player.org_id) issues.push('机构不存在或重名 · ' + org)
-    if (project && !player.project_id) issues.push('项目不存在或重名 · ' + project)
-    const review = otherProject && (!player.stage || Boolean(defaults.org && !player.org_id))
+    if ((org || orgId) && !player.org_id) issues.push('机构不存在、重名或编号不符 · ' + (org || orgId))
+    if ((project || projectId) && !player.project_id) issues.push('项目不存在、重名或编号不符 · ' + (project || projectId))
+    if (player.project_id && !starts.has(player.project_id)) issues.push('默认项目已不可用，请重新选择')
     if (!player.stage && defaults.stage === '' && !otherProject) {
       player.stage = ''
       issues.push('请选择默认赛段')
@@ -158,6 +162,6 @@ export function previewRegistration(entries, context, defaults = {}) {
       seen.add(key)
       if (card) cards.add(card)
     }
-    return { index, source, player, extras, error: issues.join('，'), duplicate, review, checked: !issues.length && !duplicate && !review }
+    return { index, source, player, extras, error: issues.join('，'), duplicate, review: otherProject, checked: !issues.length && !duplicate && !otherProject }
   })
 }

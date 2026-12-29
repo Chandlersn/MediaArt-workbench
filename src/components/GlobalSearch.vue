@@ -1,11 +1,15 @@
 <script setup>
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, inject, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import { destinations } from '../utils/navigation.js'
+import { taskLinks } from '../utils/taskSearch.js'
+import { useUserStore } from '../stores/user.js'
 import { get } from '../services/http.js'
 
 const router = useRouter()
+const user = useUserStore()
+const project = inject('workspaceProject', ref(''))
 const input = ref(null)
 const panel = ref(null)
 const selected = ref(-1)
@@ -41,12 +45,13 @@ const empty = computed(() => !keyword.value.trim() && !hasAnyFilter())
 const links = computed(() => {
   if (empty.value) return destinations.filter(item => ['/projects', '/players', '/events', '/delivery', '/print', '/settings'].includes(item.route))
   if (hasAnyFilter() || !keyword.value.trim()) return []
-  return destinations.filter(item => item.title.includes(keyword.value.trim()))
+  const pages = destinations.filter(item => item.title.includes(keyword.value.trim()))
+  const tasks = taskLinks(keyword.value, user.can, project.value, router.currentRoute.value)
+  return [...pages, ...tasks.filter(task => !pages.some(page => page.route === task.route.split('?')[0]))]
 })
 const items = computed(() => {
-  if (loading.value) return []
   const rows = [...links.value]
-  if (!empty.value) {
+  if (!empty.value && !loading.value) {
     for (const [type, list] of Object.entries(results.value)) {
       rows.push(...list.slice(0, 6).map(item => ({ ...item, section: TYPE_LABELS[type] || type })))
     }
@@ -60,7 +65,7 @@ function resetResults() {
   selected.value = -1
   error.value = ''
 }
-const search = async () => {
+const search = (delay = false) => {
   clearTimeout(timer)
   const id = ++sequence
   const q = keyword.value.trim()
@@ -71,6 +76,11 @@ const search = async () => {
     return
   }
   loading.value = true
+  if (delay === true) timer = setTimeout(() => loadRecords(id, q), 180)
+  else loadRecords(id, q)
+}
+
+async function loadRecords(id, q) {
   try {
     const params = new URLSearchParams()
     if (q) params.set('q', q)
@@ -95,14 +105,10 @@ const search = async () => {
   }
 }
 
-const onInput = () => {
-  sequence++
-  clearTimeout(timer)
-  open.value = true
-  selected.value = -1
-  if (empty.value) return search()
-  loading.value = true
-  timer = setTimeout(search, 180)
+const onInput = () => search(true)
+function onFocus() {
+  if (!user.permissions) user.loadPermissions()
+  onInput()
 }
 
 const toggleModule = (m) => {
@@ -148,7 +154,8 @@ const go = (item) => {
 }
 
 const onClickOutside = (e) => {
-  if (!e.target.closest('.global-search')) close()
+  // The clicked control can disappear during this event (e.g. reset filters).
+  if (!e.composedPath().includes(input.value?.parentElement)) close()
 }
 
 const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
@@ -156,7 +163,9 @@ const escapeHtml = (s) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;
 function resetFilters() {
   modules.value = [...ALL_MODULES]
   typeFilter.value = entityFilter.value = dateFrom.value = dateTo.value = ''
-  search()
+  // Focusing the input schedules the same query via onFocus.
+  if (document.activeElement === input.value) search()
+  else input.value?.focus()
 }
 function shortcut(event) {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey ||
@@ -204,16 +213,16 @@ onUnmounted(() => {
 <template>
   <div class="global-search" @keydown="keyboard" @focusout="focusLeft">
     <WorkspaceIcon name="search" class="gs-lens" />
-    <input ref="input" v-model="keyword" type="text" class="gs-input" autocomplete="off" placeholder="搜索项目、选手、证书…"
+    <input ref="input" v-model="keyword" type="text" class="gs-input" autocomplete="off" placeholder="搜功能或资料，试试「报销」"
       aria-label="全局搜索" role="combobox" aria-autocomplete="list" :aria-expanded="open" aria-controls="gs-options"
-      :aria-activedescendant="selected >= 0 ? 'gs-option-' + selected : undefined" @input="onInput" @focus="onInput" />
+      :aria-activedescendant="selected >= 0 ? 'gs-option-' + selected : undefined" @input="onInput" @focus="onFocus" />
     <kbd v-if="!open && !keyword">Ctrl K</kbd>
     <button v-else-if="keyword" aria-label="清空搜索" class="gs-clear" @click="keyword = ''; input.focus(); onInput()">
       <WorkspaceIcon name="close" :size="16" />
     </button>
     <div v-if="open" ref="panel" class="gs-panel">
       <div class="gs-heading">
-        <strong>{{ empty ? '快捷前往' : '搜索结果 · ' + (total + links.length) }}</strong>
+        <strong>{{ empty ? '快捷前往' : loading ? '搜索结果' : '搜索结果 · ' + (total + links.length) }}</strong>
         <button v-if="hasAnyFilter()" @click="resetFilters">重置筛选</button>
         <button :aria-expanded="filterOpen" @click="filterOpen = !filterOpen">
           <WorkspaceIcon name="sliders" :size="15" />{{ filterOpen ? '收起筛选' : hasAnyFilter() ? '已筛选' : '筛选' }}
@@ -240,9 +249,6 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <div v-if="loading" class="gs-empty" role="status">搜索中…</div>
-      <div v-else-if="error" class="gs-empty" role="alert">{{ error }} <button @click="search">重试</button></div>
-      <div v-else-if="!items.length" class="gs-empty">{{ modules.length ? '未找到相关结果' : '请选择搜索范围' }}</div>
       <div id="gs-options" role="listbox" aria-label="搜索结果">
         <div v-for="(item, index) in items" :id="'gs-option-' + index" :key="item.section + item.route + index"
           class="gs-item" role="option" :aria-selected="selected === index" :class="{ 'gs-chosen': selected === index }"
@@ -253,6 +259,9 @@ onUnmounted(() => {
           <span class="gs-meta">{{ item.section }} {{ item.kind === 'file' && item.size ? formatSize(item.size) : '' }}</span>
         </div>
       </div>
+      <div v-if="loading" class="gs-empty" role="status">正在查找资料…</div>
+      <div v-else-if="error" class="gs-empty" role="alert">{{ error }} <button @click="search()">重试</button></div>
+      <div v-else-if="!items.length" class="gs-empty">{{ modules.length ? '未找到相关结果' : '请选择搜索范围' }}</div>
       <div class="gs-help">↑ ↓ 选择 &nbsp; Enter 打开 &nbsp; Esc 关闭</div>
     </div>
   </div>

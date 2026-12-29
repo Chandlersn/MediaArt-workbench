@@ -13,6 +13,7 @@ LEGACY_BUCKETS = (*LEGACY_TYPES, *ALIASES)
 SETTINGS_KEY = 'knowledgeLibraries'
 _LIBRARY_KEYS = {'id', 'name', 'group', 'icon', 'color', 'desc', 'position', 'fields'}
 _FIELD_KEYS = {'key', 'label', 'kind', 'required'}
+_WRITING_KEYS = {'hint', 'outline', 'reviewSource'}
 _FIELD_KINDS = ('text', 'number', 'date', 'textarea', 'select', 'url')
 
 
@@ -31,7 +32,7 @@ def _check_fields(fields):
         raise ValueError('每个业务资料库最多设置 50 个字段')
     keys, labels = set(), set()
     for field in fields:
-        if not isinstance(field, dict) or set(field) - {'options'} != _FIELD_KEYS:
+        if not isinstance(field, dict) or set(field) - {'options'} - _WRITING_KEYS != _FIELD_KEYS:
             raise ValueError('资料库字段定义不完整或包含未知属性')
         key = field['key']
         if not isinstance(key, str) or not re.fullmatch('[a-zA-Z][a-zA-Z0-9_]{0,63}', key):
@@ -43,6 +44,12 @@ def _check_fields(fields):
         labels.add(label)
         if field['kind'] not in _FIELD_KINDS or not isinstance(field['required'], bool):
             raise ValueError('资料库字段类型或必填设置无效')
+        if _WRITING_KEYS.intersection(field):
+            if (field['kind'] != 'textarea' or
+                    field.get('reviewSource', 'manual') not in ('manual', 'overview', 'activity', 'outcome')):
+                raise ValueError('多行文字的内容来源无效')
+            _name(field.get('hint', ''), 240, optional=True)
+            _name(field.get('outline', ''), 4000, optional=True)
         options = field.get('options', [])
         if (not isinstance(options, list) or (field['kind'] == 'select' and not options)
                 or any(not isinstance(item, str) or not item.strip() for item in options)):

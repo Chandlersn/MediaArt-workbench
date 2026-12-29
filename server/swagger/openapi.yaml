@@ -5,7 +5,7 @@ info:
     工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
     登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
     角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
-  version: 2.24.0
+  version: 2.28.0
 
 servers:
   - url: http://localhost:8080
@@ -448,6 +448,66 @@ paths:
                   playerEdit:
                     type: boolean
                     description: 读取选手段或 playerChoices 单条选手时，指示是否支持单条编辑
+
+  /api/import-{module}:
+    post:
+      tags: [数据管理]
+      summary: 批量导入选手、机构或项目
+      description: |
+        需要对应模块编辑权限。请求体中的数组键和路径 module 一致。
+        预览时读取 /api/data/load 响应 data._revisions 中对应的
+        playerFieldDefaults、organizationFieldDefaults 或 projectFieldDefaults，
+        将该版本作为 fieldRevision 提交。旧客户端可省略该字段。
+        预览选手时通过 /api/data/load?sections=config,organizations,playerFieldDefaults,players,projects&view=playerImport
+        获取字段、查重用名单和默认赛段等信息。提交时将 data.revision 作为 fieldRevision，
+        data.rosterRevision 作为 rosterRevision。需要选手查看和编辑权限。
+        同一账号用相同导入编号重试已成功的请求时，保留原请求体以复用回执。
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: module
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [players, organizations, projects]
+        - name: X-Import-Id
+          in: header
+          schema:
+            type: string
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              oneOf:
+                - required: [players]
+                - required: [organizations]
+                - required: [projects]
+              properties:
+                fieldRevision:
+                  type: string
+                rosterRevision:
+                  type: string
+                  description: 两种选手导入入口预览时使用的名单和项目配置版本
+                players:
+                  type: array
+                  items: { type: object }
+                organizations:
+                  type: array
+                  items: { type: object }
+                projects:
+                  type: array
+                  items: { type: object }
+      responses:
+        '200':
+          description: 导入数量、失败数量和逐行错误
+        '403':
+          description: 无权导入该模块
+        '409':
+          description: 常用字段已更新时返回 field_revision_conflict。名单或项目配置变化时返回 roster_revision_conflict。导入编号对应内容不同时也需重新预览。
 
   /api/data/project-tasks:
     get:

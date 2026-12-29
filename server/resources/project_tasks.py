@@ -14,7 +14,7 @@ def project_tasks(ctx):
     requested = _qp(ctx, 'projectId')
     with data_store.db.transaction() as conn:
         projects = [dict(row) for row in conn.execute("""
-            SELECT id, name, status, start_date AS startDate
+            SELECT id, name, type, status, start_date AS startDate
             FROM projects
             ORDER BY CASE status WHEN '进行中' THEN 0 WHEN '筹备中' THEN 1 ELSE 2 END,
                      updated_at DESC, rowid DESC""")]

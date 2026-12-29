@@ -1,4 +1,5 @@
 import { categories, cents, money, chargeUnitName } from './costs.js'
+import { sceneFor } from './projectScenes.js'
 
 export const chargeUnits = Object.freeze(['天', '场', '小时', '次', '件', '条', '晚', '项'])
 
@@ -130,7 +131,7 @@ export function captureCatalog(stored, rows) {
   return added.length ? [...stored, ...added] : stored
 }
 
-export function catalogOptions(items, records, project, kind) {
+export function catalogOptions(items, records, project, kind, projectType) {
   const people = [],
     identities = [],
     vendors = [],
@@ -138,6 +139,7 @@ export function catalogOptions(items, records, project, kind) {
     titles = []
   const categoriesInUse = new Set(),
     hidden = new Set(),
+    unavailable = new Set(),
     labels = new Set()
   const hits = new Map(),
     seenTitles = new Map()
@@ -224,6 +226,7 @@ export function catalogOptions(items, records, project, kind) {
     if (item.archived) {
       if (item.kind === '费用') {
         hidden.add(name)
+        if (category) unavailable.add(category)
         labels.add(feeKey(item))
       }
       continue
@@ -267,25 +270,32 @@ export function catalogOptions(items, records, project, kind) {
     if (item.kind === '商户') vendors.push(option(item, name, [category, title]))
     if (item.kind !== '费用') continue
     const value = category || name
+    // A managed fee called “讲师费” may already file under a different category.
+    if (value !== name) unavailable.add(name)
     categoriesInUse.add(value)
     fees.push(option(item, value, [name, title, vendor, price]))
     const summary = title || name
     titles.push(option(item, summary, [name, value, vendor, price]))
     labels.add(JSON.stringify([summary, value]))
   }
-  for (const name of categories) {
-    if (!categoriesInUse.has(name) && !hidden.has(name))
-      fees.push({
-        id: `base:${name}`,
-        label: name,
-        keywords: name,
-        detail: '常用分类',
-        priority: 0
-      })
+  const scene = sceneFor(projectType)
+  const suggestions = kind === '工资' ? scene?.wages : scene?.fees
+  const sceneFees = (suggestions || []).filter(name => !hidden.has(name) && !unavailable.has(name))
+  // Equal-priority suggestions keep source order, following the user's own entries.
+  for (const name of [...sceneFees, ...categories]) {
+    if (categoriesInUse.has(name) || hidden.has(name)) continue
+    categoriesInUse.add(name)
+    fees.push({
+      id: `base:${name}`,
+      label: name,
+      keywords: name,
+      detail: sceneFees.includes(name) ? projectType + '常用' : '常用分类',
+      priority: 0
+    })
   }
   for (const [key, item] of seenTitles) {
     if (!labels.has(key) && !hidden.has(item.category))
       titles.push(option(item, item.title, [item.category]))
   }
-  return { people, identities, fees, vendors, titles }
+  return { people, identities, fees, vendors, titles, sceneFees }
 }

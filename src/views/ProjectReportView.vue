@@ -49,7 +49,7 @@
       <section v-if="canReview" class="retrospective" aria-labelledby="retrospective-title">
         <div>
           <h3 id="retrospective-title"><WorkspaceIcon name="book" :size="18" />项目复盘</h3>
-          <p>把值得复用的做法和改进建议收录到业务资料库，自动关联本项目。</p>
+          <p>从看板带入项目概况、执行和交付数据，补充经验与改进即可收录。</p>
         </div>
         <button class="btn-secondary" :disabled="busy" @click="startReview">记录复盘</button>
       </section>
@@ -65,7 +65,7 @@
 
 <script setup>
 import PageHeader from '../components/PageHeader.vue'
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../services/http.js'
 import { useToast } from '../composables/useToast.js'
@@ -81,6 +81,10 @@ const toast = useToast()
 const requested = computed(() => String(route.query.project || ''))
 const projects = shallowRef([])
 const project = shallowRef(null)
+const workspaceProject = inject('workspaceProject')
+watch(project, current => {
+  if (route.name === 'ProjectReport') workspaceProject.value = current?.id || ''
+})
 const report = shallowRef(null)
 const loading = ref(false)
 const exporting = ref(false)

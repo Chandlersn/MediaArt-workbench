@@ -11,7 +11,8 @@ def test_choose_running_project_without_falling_back_from_stale_or_exposing_fina
     api.json(DESK, authenticated=False, status=401)
     api.json(SCAN, authenticated=False, status=401)
     assert api.json(DESK)['report'] is None
-    api.save(projects=[{'id': 'p', 'name': '同名', 'status': '进行中'}, {'id': 'q', 'name': '同名', 'status': '筹备中'}],
+    api.save(projects=[{'id': 'p', 'name': '同名', 'type': '培训活动', 'status': '进行中'},
+                       {'id': 'q', 'name': '同名', 'type': '艺术展演', 'status': '筹备中'}],
              players=[{'id': 's', 'name': '私密姓名', 'projectId': 'p', 'stage': '初赛'},
                       {'id': 't', 'name': '其他姓名', 'projectId': 'q', 'stage': '初赛'}],
              certificates=[{'sessionId': 's', 'certNumber': '001', 'projectId': 'p', 'orgName': '甲'},
@@ -19,6 +20,7 @@ def test_choose_running_project_without_falling_back_from_stale_or_exposing_fina
                            {'sessionId': 's', 'certNumber': '003', 'projectId': 'p', 'award': '退赛'}])
     data = api.json(DESK)
     assert data['projectId'] == 'p' and data['canImport']
+    assert [(p['id'], p['type']) for p in data['projects']] == [('p', '培训活动'), ('q', '艺术展演')]
     assert '私密姓名' not in str(data) and 'finance' not in data['report']
     report = data['report']
     assert report['participation']['registered'] == report['unassigned'] == 1

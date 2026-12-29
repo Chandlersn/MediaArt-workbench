@@ -15,7 +15,7 @@
     <p v-if="error" role="alert" class="warn">{{ error }}，请刷新名单。</p>
     <p v-if="loading" role="status">正在加载名单和资料要求…</p>
     <section v-if="context" class="intake-card">
-      <RegistrationPanel v-show="active === 'registration'" :context="context"
+      <RegistrationPanel v-show="active === 'registration'" :context="context" :offer-project="offerProject"
         @busy="setBusy" @imported="load" />
       <FileOrganizer v-show="active === 'files'" :context="context" @busy="setBusy" />
       <ReminderPanel v-if="active === 'reminders' && !loading" :key="route.fullPath" :context="context" />
@@ -25,13 +25,13 @@
 <script setup>
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import PageHeader from '../components/PageHeader.vue'
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from 'vue-router'
 import * as dataService from '../services/dataService.js'
-import { loadDefaultFields } from '../composables/useExtraFields.js'
 import { stagesFor, withHistory } from '../utils/stages.js'
 import { get } from '../services/http.js'
 import { usePlayerStore } from '../stores/player.js'
+import { useUserStore } from '../stores/user.js'
 import { useToast } from '../composables/useToast.js'
 import RegistrationPanel from '../components/intake/RegistrationPanel.vue'
 import FileOrganizer from '../components/intake/FileOrganizer.vue'
@@ -46,6 +46,15 @@ const busy = ref(false)
 function setBusy(value) { busy.value = value }
 const error = ref('')
 const store = usePlayerStore()
+const users = useUserStore()
+// A missing or permission-filtered projects section also reads as [].
+const firstProject = computed(() => active.value === 'registration' && !loading.value && !error.value &&
+  context.value?.permissions.canImport && context.value.projectsVisible && context.value.projects.length === 0)
+watch(firstProject, eligible => {
+  if (eligible && !users.permissions) users.loadPermissions()
+})
+const offerProject = computed(() => firstProject.value && users.can('projects', 'view') &&
+  users.can('projects', 'edit') && users.can('players', 'view') && users.can('players', 'edit'))
 const toast = useToast()
 function canLeave() {
   if (busy.value) toast.warning('正在处理文件，请等本次请求结束后再离开')
@@ -58,8 +67,8 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [ok, permissions, extraDefaults] = await Promise.all([
-      store.loadPlayers(), get('/api/data/workday'), loadDefaultFields('players')
+    const [ok, permissions] = await Promise.all([
+      store.loadPlayers(), get('/api/data/workday')
     ])
     if (!ok || !dataService.isLoaded('players')) throw new Error(store.error || '无法读取选手')
     const organizations = dataService.getData('organizations')
@@ -70,10 +79,10 @@ async function load() {
     const stageMaterials = config.stageMaterials || {}
     const commonStages = stagesFor(null, config.stages)
     context.value = {
-      players, organizations, projects, permissions, stageMaterials, types, extraDefaults,
+      players, organizations, projects, permissions, stageMaterials, types,
+      projectsVisible: dataService.isLoaded('projects') && !!dataService.getRevision('projects'),
       orgNames: new Map(organizations.map(v => [v.id, v.name])),
       projectNames: new Map(projects.map(v => [v.id, v.name])),
-      revision: dataService.getRevision('players'),
       commonStages,
       stages: withHistory(commonStages, [...projects.flatMap(p => p.stageNames || []),
         ...Object.keys(stageMaterials), ...players.map(v => v.stage)])

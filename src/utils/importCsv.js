@@ -1,3 +1,8 @@
+export function decodeCsv(bytes) {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+  catch { return new TextDecoder('gb18030', { fatal: true }).decode(bytes) }
+}
+
 // 按逻辑记录解析。双引号内的逗号、换行与转义引号都属于同一个字段。
 export function parseCsv(text, { matrix = false } = {}) {
   const source = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')

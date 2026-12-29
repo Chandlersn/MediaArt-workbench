@@ -5,7 +5,7 @@ from typing import Any, Dict
 from server.database.db import SnapshotConflictError
 from server.database.extra_fields import DEFAULT_SECTIONS
 from server.database.libraries import LEGACY_BUCKETS
-from server.database.player_roster import player_view, delete_players
+from server.database.player_roster import player_view, delete_players, import_roster
 from server.database.row_commands import create_player, edit_certificate, edit_player
 from server.resources.http import _json_body, _ok, _qp
 
@@ -148,13 +148,15 @@ class BusinessData:
         role = request_context.get('user', {}).get('role', 'viewer')
         view = _qp(request_context, 'view')
         if view:
-            if view not in ('roster', 'playerChoices'):
+            if view not in ('roster', 'playerChoices', 'playerImport'):
                 return _ok({'success': False, 'message': '未知的选手视图'}, 400)
             if denied := self.deny(request_context, 'players', 'view'):
                 return denied
             choices = view == 'playerChoices'
             expected = {'projects', 'organizations'}
-            if not choices:
+            if view == 'playerImport':
+                expected |= {'players', 'config', 'playerFieldDefaults'}
+            elif not choices:
                 expected |= {'players', 'config', 'materialTypes'}
             if sections != expected:
                 return _ok({'success': False, 'message': '选手视图与数据段不匹配'}, 400)
@@ -167,6 +169,11 @@ class BusinessData:
                     return _ok({'success': False, 'message': '选手编号或视图无效'}, 400)
                 if denied := self.deny(request_context, 'players', 'edit'):
                     return denied
+            if view == 'playerImport':
+                if denied := self.deny(request_context, 'players', 'edit'):
+                    return denied
+                return _ok({'success': True, 'view': view, 'data': import_roster(self.store, visible)},
+                           headers={'Cache-Control': 'no-store'})
             data = player_view(self.store, visible, choices, can_delete, player_id)
             if data is None:
                 return _ok({'success': False, 'message': '选手不存在，请返回列表'}, 404)

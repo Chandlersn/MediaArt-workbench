@@ -27,7 +27,9 @@
           <input type="date" v-model="date" class="form-input" required :max="today()" />
         </label>
         <label
-          >赛事阶段（选填）
+          >{{
+            selectedProject?.type && selectedProject.type !== '比赛活动' ? '项目' : '赛事'
+          }}阶段（选填）
           <input
             class="form-input"
             v-model.trim="stage"
@@ -349,6 +351,20 @@
               }}{{ !row.qty || !row.times ? '无可用数据，请改填' : '，保存时固定数值' }}</small
             >
           </div>
+          <div v-if="!seed && lines.length === 1 && lookup.sceneFees.length" class="basis">
+            <span>{{ selectedProject.type }}常用分类</span>
+            <button
+              v-for="name in lookup.sceneFees"
+              :key="name"
+              type="button"
+              :aria-pressed="row.category === name"
+              @click="
+                line.category !== name && pickCost(line, 'category', { label: name }, kind, shared)
+              "
+            >
+              {{ name }}
+            </button>
+          </div>
           <div class="fields">
             <label
               >费用分类<CostLookup
@@ -614,14 +630,16 @@ watch(stage, () => {
   for (const line of lines.value)
     if (line.qtyBasis && !line.stage && line.qtyBasis !== '全项目有效证书') line.qty = ''
 })
-const choices = computed(() =>
-  stagesFor(
-    props.projects.find(p => p.id === project.value),
-    props.common
-  )
-)
+const selectedProject = computed(() => props.projects.find(p => p.id === project.value))
+const choices = computed(() => stagesFor(selectedProject.value, props.common))
 const lookup = computed(() =>
-  catalogOptions(props.catalog, store.financeRecords, project.value, kind)
+  catalogOptions(
+    props.catalog,
+    store.financeRecords,
+    project.value,
+    kind,
+    selectedProject.value?.type
+  )
 )
 const sameNames = computed(() => {
   const seen = new Set(),
@@ -929,7 +947,10 @@ function add() {
   lines.value.push(
     keyed({
       ...blank(kind),
-      category: last.supplied?.category ? blank(kind).category : last.category,
+      category:
+        last.supplied?.category && last.supplied.category.source !== 'category'
+          ? blank(kind).category
+          : last.category,
       person: kind === '报销' ? last.person : '',
       ...(kind === '报销' && last.personId
         ? { personId: last.personId, personLabel: last.personLabel || '' }

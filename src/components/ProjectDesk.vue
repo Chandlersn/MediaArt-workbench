@@ -1,7 +1,7 @@
 <template>
   <section class="project-desk" aria-labelledby="queue-title" :aria-busy="loading">
     <header>
-      <h3 id="queue-title">项目待办</h3>
+      <h3 id="queue-title">{{guided ? '当前项目' : '项目待办'}}</h3>
       <select v-if="projects.length" :value="project" aria-label="当前办赛项目"
         @change="selectProject($event.target.value)">
         <option v-if="!project" disabled value="">请选择项目</option>
@@ -16,6 +16,13 @@
     <p v-else-if="loading" role="status">正在读取项目进度…</p>
     <p v-else-if="data?.unavailable" role="alert">原项目已不可用，请重新选择项目。</p>
     <template v-else-if="report">
+      <ProjectNextStep v-if="guided" :project="project" :type="selected?.type" :status="status"
+        :report="report" :tasks="tasks" :can-import="data.canImport" />
+      <button v-if="guided" class="link details-toggle" :aria-expanded="details" @click="details = !details">
+        {{details ? '收起项目待办' : '查看进度与全部待办'}}
+        <WorkspaceIcon :name="details ? 'expand' : 'next'" :size="14" />
+      </button>
+      <template v-if="!guided || details">
       <div class="snapshot" aria-live="polite">
         <span v-if="report.participation">已报名 {{ report.participation.registered }} 人</span>
         <span>有效证书 {{ report.certificates.active }} 份</span>
@@ -46,10 +53,12 @@
           </button>
         </footer>
       </template>
-      <p v-else-if="report.participation?.registered === 0 && data.canImport">
+      <p v-else-if="!guided && !finishedProject(status) && report.participation?.registered === 0 && !report.certificates.active && data.canImport">
         这个项目还没有选手。<RouterLink :to="{ path: '/intake', query: { project } }">导入报名表</RouterLink>
+        或 <RouterLink :to="{ path: '/players/new', query: { project } }">手动添加选手</RouterLink>
       </p>
       <p v-else>当前可查看的项目数据中暂无待办。</p>
+      </template>
     </template>
     <p v-else>暂无可用项目。</p>
   </section>
@@ -63,7 +72,10 @@ import { getAuthSession } from '../utils/auth-constants.js'
 import { projectTasks } from '../utils/projectDesk.js'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import ProjectRiskCheck from './ProjectRiskCheck.vue'
+import ProjectNextStep from './ProjectNextStep.vue'
+import { finishedProject, singleStage } from '../utils/homeGuide.js'
 
+defineProps({guided:Boolean})
 const emit = defineEmits(['scope'])
 const route = useRoute()
 const router = useRouter()
@@ -79,11 +91,14 @@ const scanError = ref('')
 const materials = ref(null)
 const filter = ref('全部')
 const expanded = ref(false)
+const details = ref(false)
 const limit = 4
 let generation = 0
 
 const report = computed(() => data.value?.report)
 const project = computed(() => report.value ? data.value.projectId : '')
+const selected = computed(() => projects.value.find(row => row.id === project.value))
+const status = computed(() => selected.value?.status)
 const duplicateNames = computed(() => {
   const seen = new Set()
   const duplicates = new Set()
@@ -113,7 +128,7 @@ function selectProject(id) {
 async function load(id) {
   const ticket = ++generation
   loading.value = true
-  scanning.value = expanded.value = false
+  scanning.value = expanded.value = details.value = false
   filter.value = '全部'
   requested.value = id
   data.value = materials.value = null
@@ -128,7 +143,15 @@ async function load(id) {
     if (project.value) {
       requested.value = project.value
       remember(project.value)
-      emit('scope', project.value)
+      const participation = report.value.participation
+      emit('scope', project.value, {
+        type: selected.value?.type,
+        stage: singleStage(participation),
+        closed: finishedProject(status.value),
+        canImport: result.canImport,
+        hasPlayers: participation?.registered > 0,
+        hasCertificates: report.value.certificates.active > 0
+      })
     }
   } catch {
     if (ticket === generation) error.value = '项目待办读取失败，请刷新重试。'
@@ -155,7 +178,9 @@ async function check() {
     if (ticket === generation) scanning.value = false
   }
 }
-watch(() => route.query.project, id => load(typeof id === 'string' && id ? id : remembered()), { immediate: true })
+watch(() => route.query.project, id => {
+  if (route.path === '/') load(typeof id === 'string' && id ? id : remembered())
+}, { immediate: true })
 onBeforeUnmount(() => { generation++ })
 </script>
 
@@ -168,6 +193,7 @@ select { max-width:min(100%,420px); padding:7px 36px 7px 10px; font:inherit; col
 p,.snapshot,footer,.categories { margin:12px 0 0; font-size:13px; color:var(--text-secondary); }
 footer { justify-content:space-between; font-size:12px; }
 button.link,.categories button { border:none; background:none; padding:0; font:inherit; cursor:pointer; }
+button.details-toggle {display:inline-flex;align-items:center;gap:5px;font-size:13px;margin-top:14px;padding-block:4px}
 .link:disabled { opacity:.65; cursor:wait; }
 a,.link,.go { color:var(--accent); text-decoration:none; }
 .categories { gap:6px; }
