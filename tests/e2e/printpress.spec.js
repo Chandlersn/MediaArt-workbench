@@ -16,7 +16,7 @@ test('批印坊只取本批的有效证书，复核变化并支持占用时单�
   }
   const cert = (certNumber, playerName, workName, award) => ({
     certNumber, sessionId: 'winter', playerName, workName, award, orgName: '青禾艺术',
-    groupName: '少年组', certRound: '省级展演', instructor: '陈老师'
+    groupName: '少年组', category: '钢琴', level: '八级', projectName: '冬季展演', certRound: '省级展演', instructor: '陈老师'
   })
   const sample = {
     certSettings: { sessionMeta: { winter: { name: '冬季展演 · 省赛' }, spring: { name: '春季展演' } } },
@@ -84,10 +84,12 @@ test('批印坊只取本批的有效证书，复核变化并支持占用时单�
     expect(book.SheetNames).toEqual(['证书名单'])
     const sheet = book.Sheets['证书名单']
     const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' })
-    expect(rows[0]).toEqual(['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构'])
+    expect(rows[0]).toEqual(['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构', '艺术类别', '专业等级', '项目名称'])
     expect(rows.slice(1)).toEqual(await page.evaluate(() => window.transfers[0].rows))
     const i = rows.findIndex(row => row[0] === '0001')
     expect(i).toBeGreaterThan(0)
+    expect(rows[i].slice(8)).toEqual(['钢琴', '八级', '冬季展演'])
+    expect(rows[i][2]).toBe('少年组')
     expect(sheet['F' + (i + 1)]).toMatchObject({ t: 's', v: '=新作品' })
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
@@ -119,7 +121,8 @@ test('批印坊只取本批的有效证书，复核变化并支持占用时单�
     for (let i = 5; i <= 11; i++) sample.certificates.push(cert(String(i).padStart(4, '0'), '测试' + i, '春雨', '银奖'))
     await save(sample)
     await page.reload()
-    await expect(button('批量打印')).toBeVisible()
+    await expect(button('交给批印坊')).toBeVisible()
+    await expect(button('批量打印')).toHaveCount(0)
     const exportMenu = page.locator('summary').filter({ hasText: '导出台账' })
     await expect(exportMenu).toHaveAttribute('aria-disabled', 'false')
     await exportMenu.click()

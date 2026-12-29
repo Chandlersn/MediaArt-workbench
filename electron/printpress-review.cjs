@@ -1,11 +1,11 @@
 // Interpret PrintPress CLI results locally. Only aggregate counts and safe display
 // fields cross IPC. A recorded submission never confirms output or delivery.
-const columns = ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构']
+const columns = ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构', '艺术类别', '专业等级', '项目名称']
 const idOk = value => typeof value === 'string' && /^[a-zA-Z0-9][\w.-]{0,159}$/.test(value)
 
-function sameRows(dataset, rows) {
+function sameRows(dataset, rows, headers = columns) {
   return Array.isArray(dataset?.rows) && dataset.rows.length === rows.length &&
-    rows.every((row, i) => columns.every((key, j) => String(dataset.rows[i]?.[key] ?? '') === row[j]))
+    rows.every((row, i) => headers.every((key, j) => String(dataset.rows[i]?.[key] ?? '') === row[j]))
 }
 
 const templateLimit = 3

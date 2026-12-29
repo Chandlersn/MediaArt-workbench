@@ -3,6 +3,7 @@
     <PageHeader title="项目看板">
       <template v-if="report" #description><WorkspaceIcon name="clock" :size="14" />更新于 {{ reportTime(report.generatedAt) }}</template>
       <template #actions>
+        <RouterLink v-if="project" class="btn-secondary" :to="{ path: '/sheets', query: { project: project.id } }"><WorkspaceIcon name="layout" :size="16" />物料清单</RouterLink>
         <button class="btn-secondary" :disabled="busy" @click="load">
           <WorkspaceIcon name="refresh" :size="16" :class="{ spinning: loading }" />刷新
         </button>
@@ -51,7 +52,10 @@
           <h3 id="retrospective-title"><WorkspaceIcon name="book" :size="18" />项目复盘</h3>
           <p>从看板带入项目概况、执行和交付数据，补充经验与改进即可收录。</p>
         </div>
-        <button class="btn-secondary" :disabled="busy" @click="startReview">记录复盘</button>
+        <div class="review-actions">
+          <button class="btn-secondary" :disabled="busy" @click="startReview">记录复盘</button>
+          <AgentEntryButton v-if="!busy" library-id="lib_reviews" library-name="项目复盘" :project-id="project.id" />
+        </div>
       </section>
     </template>
     <div v-else-if="loading" role="status" class="notice">正在汇总项目数据…</div>
@@ -72,6 +76,7 @@ import { useToast } from '../composables/useToast.js'
 import { libraryEntryRoute } from '../utils/dataHelpers.js'
 import { projectBrief, reportTime, exportProjectReport } from '../utils/projectReport.js'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import AgentEntryButton from '../components/AgentEntryButton.vue'
 import ReportProgress from '../components/reports/ReportProgress.vue'
 import ReportTable from '../components/reports/ReportTable.vue'
 
@@ -207,7 +212,8 @@ onBeforeUnmount(() => { sequence++ })
 .retrospective h3 { display:flex; align-items:center; gap:8px; margin:0; font-size:16px; }
 .retrospective svg { color:var(--accent); }
 .retrospective p { margin:6px 0 0; line-height:1.6; }
-.retrospective button { margin-left:auto; flex-shrink:0; }
+.review-actions { margin-left:auto; display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.review-actions button { flex-shrink:0; }
 .spinning { animation:spin 1s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media(max-width:650px) {
@@ -218,6 +224,6 @@ onBeforeUnmount(() => { sequence++ })
   .actions button { flex:1 1 auto; padding:9px 7px; font-size:13px; gap:5px; }
   .dates { font-size:12px; gap:4px; }
   .retrospective { padding:14px; flex-direction:column; align-items:stretch; }
-  .retrospective button { margin:0; }
+  .review-actions { margin:0; justify-content:flex-start; }
 }
 </style>

@@ -64,7 +64,7 @@ describe('智能报名表', () => {
     assert.equal(rows[2].checked, true)
   })
 
-  it('previews the README sample with two selected entries and one duplicate', async () => {
+  it('keeps category, level and group distinct when checking the README sample for duplicates', async () => {
     const data = await readFile(new URL('../../docs/examples/registration.csv', import.meta.url))
     const file = { name: 'registration.csv', size: data.length, arrayBuffer: async () => Uint8Array.from(data).buffer }
     const { entries, warnings } = await readRegistrations([file])
@@ -74,7 +74,13 @@ describe('智能报名表', () => {
       ['李青', true, false], ['李青', false, true], ['陈云', true, false]
     ])
     assert.ok(rows.every(r => !r.error && r.player.project_id === 'p' && r.player.org_id === 'o2' && r.player.stage === '初赛'))
+    for (const { player, extras } of rows) {
+      assert.equal(player.category, '钢琴')
+      assert.equal(player.level, '八级')
+      assert.deepEqual(extras, [['参赛组别', '少年组']])
+    }
     assert.deepEqual(rows[0].player.customFields, { workName: '晨光', instructor: '王老师' })
+    assert.deepEqual(rows[2].player.customFields, { workName: '春雨', instructor: '刘老师' })
   })
 
   it('finds headers and source lines and separates conflicting and invalid rows', () => {

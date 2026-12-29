@@ -8,9 +8,9 @@
  *   ① 打包总览            —— 12 列，每家收件机构一行 + 「合计」行
  *   ② 各校区奖项统计      —— 15 列，收件机构×选送校区 拆解省赛/国赛奖项 + 「合计」行
  *   ③ 赛事阶段统计        —— 存在其他阶段时，按阶段、收件机构、选送机构、奖项分组
- *   ④ 作品名称待补清单    —— 9 列，缺作品名的证书列表（用于补录）
+ *   ④ 作品名称待补清单    —— 缺作品名的证书列表（用于补录）
  *   NN-收件机构           —— 每个收件机构一张分表：
- *        第1行 标题（合并 A:L）、第2行 统计副标题（合并 A:L）
+ *        第1行 标题、第2行 统计副标题，均按明细表头宽度合并
  *        一、按选送校区小计（同包裹内请按此分叠）
  *        二、逐人明细清单（按 赛事阶段 → 证书编号 升序 排序）
  *
@@ -18,7 +18,8 @@
  *       国赛为 特金/金/银/铜/退赛 + 小计。导出严格保持该列布局。
  */
 import * as XLSX from 'xlsx'
-import { ROUND_ORDER } from '../utils/certificateLedger.js'
+import { excelLiteral as literal } from '../utils/certificateFields.js'
+import { DETAIL_COLUMNS, ROUND_ORDER } from '../utils/certificateLedger.js'
 
 /** 赛事阶段排序：参照台账中明细按该顺序排列（省赛在前，国赛在后） */
 export { ROUND_ORDER }
@@ -84,7 +85,7 @@ function buildOrgSheet(orgName, certs) {
     const name = cert.certRound || '未分类'
     rounds.set(name, (rounds.get(name) || 0) + 1)
   }
-  const breakdown = [...rounds].map(([name, count]) => name + ' ' + count).join(' + ')
+  const breakdown = [...rounds].map(([name, count]) => `${name} ${count}`).join(' + ')
   const awards = awardCounts(certs)
 
   // 校区拆解
@@ -125,21 +126,11 @@ function buildOrgSheet(orgName, certs) {
 
   const titleTwoRow = rows.length
   rows.push(['二、逐人明细清单（按 赛事阶段 → 证书编号 升序 排序）'])
-  rows.push(['序号', '赛事阶段', '证书编号', '选手姓名', '组别', '奖项', '作品名称', '指导老师', '选送机构（校区）', '语种', '晋级情况', '打包核对'])
+  rows.push(['序号', ...DETAIL_COLUMNS.map(([, label]) => label)])
   sortDetail(certs).forEach((c, i) => {
     rows.push([
       String(i + 1),
-      c.certRound || '',
-      c.certNumber || '',
-      c.playerName || '',
-      c.groupName || '',
-      c.award || '',
-      c.workName || '',
-      c.instructor || '',
-      c.orgName || '',
-      c.language || '',
-      c.promotion || '',
-      c.packed === '待核对' ? '' : (c.packed || '')
+      ...DETAIL_COLUMNS.map(([key]) => key === 'packed' && c.packed === '待核对' ? '' : literal(c[key] ?? ''))
     ])
   })
 
@@ -286,7 +277,8 @@ function buildMissingSheet(certs, opts) {
   const rows = []
   rows.push([`${opts.titlePrefix} · 作品名称待补清单`])
   rows.push([`共 ${missing.length} 条记录缺少作品名称。请先在最右侧「补录作品名称」列填写后再回填至系统；未补录的证书在印制时无法带出作品名。`])
-  rows.push(['序号', '收件机构\n（负责单位）', '选送校区', '证书编码', '选手姓名', '组别', '奖项', '指导老师', '补录作品名称\n（空白待填）'])
+  rows.push(['序号', '收件机构\n（负责单位）', '选送校区', '证书编码', '选手姓名', '组别', '奖项', '指导老师',
+    '艺术类别', '专业等级', '项目名称', '补录作品名称\n（空白待填）'])
   missing.forEach((c, i) => {
     rows.push([
       String(i + 1),
@@ -297,8 +289,11 @@ function buildMissingSheet(certs, opts) {
       c.groupName || '',
       c.award || '',
       c.instructor || '',
+      c.category || '',
+      c.level || '',
+      c.projectName || '',
       ''
-    ])
+    ].map(literal))
   })
   return rows
 }
@@ -316,9 +311,11 @@ export function buildCertificateWorkbook(certificates, opts = {}) {
     sortBy: opts.sortBy === 'certNumber' ? 'certNumber' : 'name'
   }
   const wb = XLSX.utils.book_new()
+  let groups
 
   if (options.includeSummaries) {
-    const { rows: overview, groups } = buildOverviewSheet(certificates, options)
+    const { rows: overview, groups: ordered } = buildOverviewSheet(certificates, options)
+    groups = ordered
     const ws1 = XLSX.utils.aoa_to_sheet(overview)
     ws1['!merges'] = [
       { s: { c: 0, r: 0 }, e: { c: 11, r: 0 } },
@@ -344,36 +341,26 @@ export function buildCertificateWorkbook(certificates, opts = {}) {
     const missing = buildMissingSheet(certificates, options)
     const ws4 = XLSX.utils.aoa_to_sheet(missing)
     ws4['!merges'] = [
-      { s: { c: 0, r: 0 }, e: { c: 8, r: 0 } },
-      { s: { c: 0, r: 1 }, e: { c: 8, r: 1 } }
+      { s: { c: 0, r: 0 }, e: { c: missing[2].length - 1, r: 0 } },
+      { s: { c: 0, r: 1 }, e: { c: missing[2].length - 1, r: 1 } }
     ]
     XLSX.utils.book_append_sheet(wb, ws4, '④ 作品名称待补清单')
-
-    groups.forEach(([org, list], i) => {
-      const { rows, titleOneRow, titleTwoRow } = buildOrgSheet(org, list)
-      const ws = XLSX.utils.aoa_to_sheet(rows)
-      ws['!merges'] = [
-        { s: { c: 0, r: 0 }, e: { c: 11, r: 0 } },
-        { s: { c: 0, r: 1 }, e: { c: 11, r: 1 } },
-        { s: { c: 0, r: titleOneRow }, e: { c: 5, r: titleOneRow } },
-        { s: { c: 0, r: titleTwoRow }, e: { c: 5, r: titleTwoRow } }
-      ]
-      XLSX.utils.book_append_sheet(wb, ws, sheetNameFor(i, org))
-    })
   } else {
-    const groups = Array.from(groupByReceivingOrg(certificates).entries())
-    groups.forEach(([org, list], i) => {
-      const { rows, titleOneRow, titleTwoRow } = buildOrgSheet(org, list)
-      const ws = XLSX.utils.aoa_to_sheet(rows)
-      ws['!merges'] = [
-        { s: { c: 0, r: 0 }, e: { c: 11, r: 0 } },
-        { s: { c: 0, r: 1 }, e: { c: 11, r: 1 } },
-        { s: { c: 0, r: titleOneRow }, e: { c: 5, r: titleOneRow } },
-        { s: { c: 0, r: titleTwoRow }, e: { c: 5, r: titleTwoRow } }
-      ]
-      XLSX.utils.book_append_sheet(wb, ws, sheetNameFor(i, org))
-    })
+    groups = Array.from(groupByReceivingOrg(certificates).entries())
   }
+
+  groups.forEach(([org, list], i) => {
+    const { rows, titleOneRow, titleTwoRow } = buildOrgSheet(org, list)
+    const ws = XLSX.utils.aoa_to_sheet(rows)
+    ws['!cols'] = [9, 18, 28, 16, 18, 14, 30, 20, 26, 10, 16, 18, 18, 18, 30].map(wch => ({ wch }))
+    ws['!merges'] = [
+      { s: { c: 0, r: 0 }, e: { c: DETAIL_COLUMNS.length, r: 0 } },
+      { s: { c: 0, r: 1 }, e: { c: DETAIL_COLUMNS.length, r: 1 } },
+      { s: { c: 0, r: titleOneRow }, e: { c: 5, r: titleOneRow } },
+      { s: { c: 0, r: titleTwoRow }, e: { c: 5, r: titleTwoRow } }
+    ]
+    XLSX.utils.book_append_sheet(wb, ws, sheetNameFor(i, org))
+  })
 
   return {
     workbook: wb,

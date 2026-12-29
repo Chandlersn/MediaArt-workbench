@@ -4,7 +4,7 @@ import importlib
 import os
 from pathlib import Path
 
-from test_business_workflow import workflow_api  # noqa: F401
+from test_business_workflow import legacy_print, workflow_api  # noqa: F401
 from test_material_file_lifecycle import directory_link
 
 
@@ -105,8 +105,7 @@ def test_archive_file_operations_keep_resource_permissions(workflow_api, monkeyp
 
 def test_archive_keeps_existing_and_missing_print_snapshots_reserved(workflow_api):
     api = workflow_api
-    result = api.json('/api/print/archive', 'POST', {'title': '证书', 'html': '<p>original</p>'})
-    rel = result['snapshotPath']
+    rel = legacy_print(api, '<p>original</p>')
     snapshot = api.root / 'MediaArt_Archives' / rel
     assert snapshot.read_text(encoding='utf-8') == '<p>original</p>'
     for scope in ('archive', ''):

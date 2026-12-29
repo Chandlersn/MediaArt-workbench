@@ -3,12 +3,12 @@ import { basename, dirname } from 'node:path'
 import bridge from '../../electron/printpress.cjs'
 
 const { transfer, validPayload } = bridge
-const fields = ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构']
+const fields = ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构', '艺术类别', '专业等级', '项目名称']
 const batch = {
   sessionId: 'winter', title: '冬季展演',
   rows: [
-    ['0001', '江晓', '', '金奖', '初赛', '晨光,"雾"', '', '青禾'],
-    ['0002', '方可', ' ', '银奖', '初赛', '海岸\n剪影', '许老师', '青禾']
+    ['0001', '江晓', '', '金奖', '初赛', '晨光,"雾"', '', '青禾', '钢琴', '八级', '冬季展演'],
+    ['0002', '方可', ' ', '银奖', '初赛', '海岸\n剪影', '许老师', '青禾', '舞蹈', '', '冬季展演']
   ]
 }
 
@@ -29,13 +29,16 @@ function mockPress({ failAt, message = 'CLI', templates = [] } = {}) {
       case 'dataset import': {
         const item = {
           id: `ds_${datasets.length}`, name: args[4], source: { fileName: basename(args[2]) },
+          columns: fields.map(key => ({ key, alias: key, printOn: false })),
           rows: batch.rows.map(row => Object.fromEntries(fields.map((label, i) => [label, row[i]])))
         }
         datasets.push(item)
         return item
       }
       case 'dataset get': return datasets.find(d => d.id === args[2])
-      case 'dataset set-column-print': return {}
+      case 'dataset set-column-print':
+        datasets.find(d => d.id === args[2]).columns.find(c => c.key === args[3]).printOn = true
+        return {}
       case 'job list': return []
       case 'template list': return templates
       case 'template match': return { ok: args[2] === 'tpl_good' }
@@ -52,15 +55,15 @@ describe('批印坊本地交接', () => {
     assert.equal(result.state, 'imported')
     assert.match(result.name, /冬季展演 · 2份/)
     const [{ file, csv }] = imports
-    assert.equal(csv, '\uFEFF"证书编号","姓名","组别","奖项","赛段","作品名称","指导老师","选送机构"\r\n' +
-      '"0001","江晓","","金奖","初赛","晨光,""雾""","","青禾"\r\n' +
-      '"0002","方可"," ","银奖","初赛","海岸\n剪影","许老师","青禾"\r\n')
+    assert.equal(csv, '\uFEFF"证书编号","姓名","组别","奖项","赛段","作品名称","指导老师","选送机构","艺术类别","专业等级","项目名称"\r\n' +
+      '"0001","江晓","","金奖","初赛","晨光,""雾""","","青禾","钢琴","八级","冬季展演"\r\n' +
+      '"0002","方可"," ","银奖","初赛","海岸\n剪影","许老师","青禾","舞蹈","","冬季展演"\r\n')
     assert.equal(existsSync(dirname(file)), false)
     assert.deepEqual(calls, [
       ['dataset', 'list'], ['dataset', 'import', file, '--name', result.name, '--allow-write'],
       ['dataset', 'get', 'ds_0'],
       ...fields.filter(f => f !== '组别').map(f => ['dataset', 'set-column-print', 'ds_0', f, 'on', '--allow-write']),
-      ['template', 'list']
+      ['dataset', 'get', 'ds_0'], ['template', 'list']
     ])
   })
 
@@ -81,10 +84,31 @@ describe('批印坊本地交接', () => {
     assert.equal(reused.history.total, 0)
     assert.deepEqual(calls, [
       ['dataset', 'list'], ['dataset', 'get', 'ds_0'], ['job', 'list'], ['template', 'list'],
-      ['template', 'match', 'tpl_other', 'ds_0'], ['template', 'match', 'tpl_good', 'ds_0']
+      ['template', 'match', 'tpl_good', 'ds_0']
     ])
     assert.equal((await transfer({ ...batch, sessionId: 'spring' }, run)).state, 'imported')
     assert.equal(datasets.length, 2)
+  })
+
+  it('列错位、列别名变化或缺列时拒绝复用，即使该列全空也不放行', async () => {
+    const { run, datasets, imports } = mockPress()
+    await transfer(batch, run)
+    const saved = datasets[0].columns
+    for (const columns of [
+      saved.filter(col => col.key !== '组别'),
+      saved.map(col => col.key === '艺术类别' ? { ...col, alias: '专业等级' } : col),
+      saved.toReversed(), undefined
+    ]) {
+      datasets[0].columns = columns
+      assert.equal((await transfer(batch, run)).state, 'conflict')
+    }
+    assert.equal(imports.length, 1)
+  })
+
+  it('新数据集的打印列没有实际开启时，不误报成功', async () => {
+    const { run } = mockPress()
+    const partial = await transfer(batch, args => args[1] === 'set-column-print' ? {} : run(args))
+    assert.equal(partial.state, 'partial')
   })
 
   it('本地数据已更改或存在多个同源名单时停止，不覆盖也不追加', async () => {
@@ -128,9 +152,9 @@ describe('批印坊本地交接', () => {
     const { run, calls } = mockPress()
     const [row] = batch.rows
     const long = '文'.repeat(32767)
-    const large = Array.from({ length: 130 }, (_, i) => [String(i), '人', '', '', '', long, '', ''])
+    const large = Array.from({ length: 130 }, (_, i) => [String(i), '人', '', '', '', long, '', '', '', '', ''])
     const invalidRows = [
-      [], [null], [row, row], [row.slice(1)], [[...row, '电话']], [Array(8)],
+      [], [null], [row, row], [row.slice(1)], [[...row, '电话']], [Array(fields.length)], [row.slice(0, 8)],
       [row.with(0, ' ')], [row.with(1, '')], [row.with(3, '已退赛')], [row.with(5, 42)],
       [row.with(5, '含\0字符')], [row.with(5, `${long}数`)], Array(10001).fill(row), large
     ]
@@ -226,7 +250,7 @@ describe('批印坊跨任务复核', () => {
       { id: 'tpl_bound', name: '本批', datasetId: 'ds_0', fieldCount: 2, bundleFields: ['姓名', '奖项'] }
     ] })
     await transfer(batch, run)
-    datasets[0].columns = ['姓名', '奖项'].map(key => ({ key, printOn: true }))
+    for (const col of datasets[0].columns) col.printOn = ['姓名', '奖项'].includes(col.key)
     const checked = []
     const match = callback => transfer(batch, args => {
       if (args[1] !== 'match') return run(args)

@@ -7,7 +7,7 @@ import platform
 
 import pytest
 
-from test_business_workflow import workflow_api
+from test_business_workflow import legacy_print, workflow_api
 from test_material_file_lifecycle import directory_link
 
 
@@ -202,8 +202,7 @@ def test_protect_reserved_folders_and_undo_user_folder_deletion(workflow_api):
 def test_protect_print_snapshot_and_ancestors_but_allow_other_files(workflow_api, legacy):
     api = workflow_api
     root = archive_root()
-    printed = api.json('/api/print/archive', 'POST', {'title': '临时打印', 'html': '<p>测试</p>'})
-    relative = printed['snapshotPath']
+    relative = legacy_print(api, '<p>测试</p>')
     path = root / relative
     assert path.is_file()
     if legacy:

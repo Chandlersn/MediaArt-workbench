@@ -69,12 +69,18 @@ export function finishTime(plan, count) {
   return last ? slotTime({ ...plan, startsAt: last.replace(' ', 'T'), breakEvery: 0 }, 1) : ''
 }
 
+function scheduledSlot(player, plan, position) {
+  return { ...player, ...groupFor(player, plan.groupMode), position,
+    number: String(position).padStart(3, '0'), time: slotTime(plan, position - 1) }
+}
+
 export function timetable(players, plan, offset = 0) {
-  return players.map((p, i) => {
-    const position = i + 1 + offset
-    return { ...p, ...groupFor(p, plan.groupMode), position,
-      number: String(position).padStart(3, '0'), time: slotTime(plan, position - 1) }
-  })
+  return players.map((player, i) => scheduledSlot(player, plan, i + 1 + offset))
+}
+
+// The server returns entries in saved position order. Historical numbers may have gaps.
+export function savedTimetable(entries, run) {
+  return entries.map(entry => scheduledSlot(entry, run, entry.position))
 }
 
 export function rankings(rows) {
@@ -158,8 +164,8 @@ export function matchesEntry(row, text) {
 
 export function exportSheets(run, rows, scores) {
   const heading = [run.projectName, run.stage, run.venue, run.startsAt.replace('T', ' ')]
-  const columns = ['出场号', '预计时间', '分组', '姓名', '机构']
-  const cells = r => [r.number, r.time, r.group, r.name, r.orgName]
+  const columns = ['出场号', '预计时间', '艺术类别', '专业等级', '姓名', '选送机构']
+  const cells = r => [r.number, r.time, r.category || '', r.level || '', r.name, r.orgName]
   if (scores) {
     return [{ title: '成绩与晋级', data: [heading, [...columns, '签到', '分数', '组内名次', '晋级赛段', '名单核对'],
       ...rankings(rows).map(r => [...cells(r), attendanceNames[r.attendance], r.score == null ? '' : r.score / 100,
@@ -177,11 +183,12 @@ export async function exportEvent(run, rows, scores) {
   const book = utils.book_new()
   for (const { title, data } of exportSheets(run, rows, scores)) {
     const sheet = utils.aoa_to_sheet(data)
-    sheet['!cols'] = [22, 22, 25, 24, 25, 12, 24, 18, 16, 22].map(wch => ({ wch }))
+    sheet['!cols'] = [22, 22, 18, 18, 20, 26, 14, 14, 16, 22, 22].map(wch => ({ wch }))
     sheet['!rows'] = data.map((_, i) => ({ hpt: i < 2 ? 24 : 21 }))
     sheet['!autofilter'] = { ref: 'A2:' + utils.encode_col(data[1].length - 1) + data.length }
     if (scores) {
-      for (let i = 3; i <= data.length; i++) if (sheet['G' + i]?.t === 'n') sheet['G' + i].z = '0.00'
+      const scoreColumn = utils.encode_col(data[1].indexOf('分数'))
+      for (let i = 3; i <= data.length; i++) if (sheet[scoreColumn + i]?.t === 'n') sheet[scoreColumn + i].z = '0.00'
     }
     utils.book_append_sheet(book, sheet, title)
   }

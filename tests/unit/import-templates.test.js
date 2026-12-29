@@ -13,6 +13,24 @@ const inspect = (scope, row) =>
   inspectBatch(scope, { headers: Object.keys(row), rows: [row] }, fields)
 
 describe('按配置生成并核对导入模板', () => {
+  it('专业等级与参赛组别分开导入，拒绝同一组别列重复出现', () => {
+    for (const kind of ['players', 'registration']) {
+      assert.ok(templateColumns(kind, { fields }).some(c => c.label === '参赛组别'))
+      for (const name of ['组别', '参赛组别']) {
+        const result = templateColumns(kind, { fields: [{ name, type: 'select', options: ['青年组'] }] })
+        assert.deepEqual(result.filter(c => c.label.includes('组别')).map(c => c.label), ['自定义·' + name])
+      }
+    }
+    const data = { 姓名: '选手甲', 专业等级: '八级', 组别: '少年组' }
+    const row = readSheet([Object.keys(data), Object.values(data)], '现场').rows[0]
+    assert.equal(row.values.level, '八级')
+    assert.equal(row.values['自定义·参赛组别'], '少年组')
+    const checked = inspect('players', data)
+    assert.equal(checked.records[0]['自定义·参赛组别'], '少年组')
+    assert.equal(checked.records[0].专业等级, '八级')
+    assert.throws(() => inspect('players', { ...data, 参赛组别: '青年组' }), /重名/)
+    assert.throws(() => readSheet([['姓名','组别','自定义·参赛组别']], '现场'), /重复/)
+  })
   it('选手列表和合并报名表沿用同一默认项目、阶段、同名和证件检查', () => {
     const idCard = '11010519491231002X'
     const context = {

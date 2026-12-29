@@ -120,7 +120,7 @@ class APIRouter:
         try:
             from server.print.routes import PrintRouter
             self._print_router = PrintRouter()
-            # 打印模板：底图 + 勾选字段 → 批量生成 HTML → 打印 / 归档 / 留痕
+            # 兼容旧版路径，仅提供批印坊名单复核。
             self.routes['/api/print'] = self._print_router
         except ImportError as e:
             logger.warning(f"Print module not available: {e}")

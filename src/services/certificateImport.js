@@ -5,8 +5,9 @@
  * - 工作簿 105 个 sheet：3 个汇总表（① 打包总览 / ② 各校区奖项统计 / ④ 作品名称待补清单）
  *   与 102 个收件机构分表（命名形如 "01-A剧团"、"84-刘诗昆-汇总"）。
  * - 每个机构分表内含：第 0 行标题（合并 A:L）、第 1 行统计副标题（合并 A:L）、
- *   「一、按选送校区小计」区块、「二、逐人明细清单」区块（表头 12 列）。
+ *   「一、按选送校区小计」区块、「二、逐人明细清单」区块（旧版表头 12 列）。
  * - 明细表头：序号|赛事阶段|证书编号|选手姓名|组别|奖项|作品名称|指导老师|选送机构（校区）|语种|晋级情况|打包核对
+ * - 新版另有艺术类别、专业等级、项目名称三列，按列名独立读取，未提供的列保持空白。
  *
  * 重要坑（曾导致数据丢失，勿回退）：
  * - 赛事阶段可自定义。历史台账中的两类常见编号示例为「【川】CNRCSOV2026xxxx」，
@@ -17,8 +18,27 @@
  * - 打包核对列取值只有两种：空值，或退赛行的「退赛·不出证书」。
  */
 import * as XLSX from 'xlsx'
+import { DETAIL_COLUMNS } from '../utils/certificateLedger.js'
 
-const DETAIL_HEADER = ['序号', '赛事阶段', '证书编号', '选手姓名', '组别', '奖项', '作品名称', '指导老师', '选送机构（校区）', '语种', '晋级情况', '打包核对']
+const normalized = label => String(label ?? '').normalize('NFKC').replace(/\s/g, '')
+const labels = new Map(DETAIL_COLUMNS.map(([key, label]) => [normalized(label), key]))
+labels.set('选送机构', 'orgName')
+labels.set('选送校区', 'orgName')
+labels.set('参赛组别', 'groupName')
+
+function detailHeader(row, sheetName) {
+  const columns = new Map()
+  let duplicate
+  row.forEach((value, i) => {
+    const key = labels.get(normalized(value))
+    if (!key) return
+    if (columns.has(key)) duplicate = value
+    columns.set(key, i)
+  })
+  if (!['certNumber', 'certRound', 'playerName'].every(key => columns.has(key))) return null
+  if (duplicate) throw new Error(`${sheetName} 的「${duplicate}」列重复，请核对表头`)
+  return columns
+}
 
 // 国赛占位：作品名称未收录时的统一填充值
 const WORK_NAME_PLACEHOLDERS = ['（国赛未收录）', '(国赛未收录)']
@@ -46,47 +66,29 @@ function extractFromWorkbook(wb) {
     if (!ws) continue
     const matrix = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false })
 
-    // 定位明细表头行
-    let hIdx = -1
-    for (let i = 0; i < matrix.length; i++) {
-      const r = matrix[i]
-      if (r && r[1] === DETAIL_HEADER[1] && r[2] === DETAIL_HEADER[2] && r[3] === DETAIL_HEADER[3]) {
-        hIdx = i
-        break
-      }
-    }
-    if (hIdx < 0) continue
-
     const receivingOrg = receivingOrgFromSheet(sheetName)
-
+    let columns
     // 明细区：一直走到表尾。证书号非空即算一条（兼容【…】与 Q… 两种编号）
-    for (let i = hIdx + 1; i < matrix.length; i++) {
-      const r = matrix[i]
-      if (!r) continue
-      const certNumber = String(r[2] ?? '').trim()
-      if (!certNumber || certNumber === DETAIL_HEADER[2]) continue // 空行 / 重复表头
-
-      const award = String(r[5] ?? '').trim()
-      const rawWorkName = String(r[6] ?? '').trim()
-      const workName = WORK_NAME_PLACEHOLDERS.includes(rawWorkName) ? '' : rawWorkName
-      const packedRaw = String(r[11] ?? '').trim()
+    for (const row of matrix) {
+      if (!columns || row.includes('证书编号')) {
+        const next = detailHeader(row, sheetName)
+        if (next) columns = next
+        if (!columns || next) continue
+      }
+      const certNumber = String(row[columns.get('certNumber')] ?? '').trim()
+      if (!certNumber || certNumber === '证书编号') continue
+      const detail = {}
+      for (const [key] of DETAIL_COLUMNS) detail[key] = String(row[columns.get(key)] ?? '').trim()
+      const workName = WORK_NAME_PLACEHOLDERS.includes(detail.workName) ? '' : detail.workName
 
       rows.push({
-        certNumber,
-        certRound: String(r[1] ?? '').trim(),
-        playerName: String(r[3] ?? '').trim(),
-        groupName: String(r[4] ?? '').trim(),
-        award,
+        ...detail,
         workName,
-        instructor: String(r[7] ?? '').trim(),
-        orgName: String(r[8] ?? '').trim(),
-        language: String(r[9] ?? '').trim(),
-        promotion: String(r[10] ?? '').trim(),
-        packed: packedRaw || '待核对',
+        packed: detail.packed || '待核对',
         // 占位值与真空白都算“缺作品名”
         missingWorkName: workName ? 0 : 1,
-        isWithdrawn: isWithdrawn(award) ? 1 : 0,
-        receivingOrg: receivingOrg || String(r[8] ?? '').trim(),
+        isWithdrawn: isWithdrawn(detail.award) ? 1 : 0,
+        receivingOrg: receivingOrg || detail.orgName,
         sourceSheet: sheetName,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()

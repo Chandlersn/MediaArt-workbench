@@ -56,7 +56,7 @@ const normalizeSettings = (s) => {
   }
 }
 
-const genSessionId = () => 's-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7)
+const genSessionId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 
 export const useCertificateStore = defineStore('certificate', () => {
   // 证书按不可变快照发布。修改时替换数组及改动的行，保留旧快照供失败回滚。
@@ -303,7 +303,7 @@ export const useCertificateStore = defineStore('certificate', () => {
     error.value = null
     try {
       const sessionId = genSessionId()
-      const sessionName = importMeta.sessionName || importMeta.fileName || `导入批次`
+      const sessionName = importMeta.sessionName || importMeta.fileName || '导入批次'
       const rows = (Array.isArray(list) ? list : [])
         .filter(r => r && r.certNumber)
         .map(r => ({ ...r, sessionId }))
@@ -407,7 +407,7 @@ export const useCertificateStore = defineStore('certificate', () => {
       const now = new Date().toISOString()
       const sid = certData.sessionId || activeSessionId.value || LEGACY_SESSION
       const idx = certificates.value.findIndex(c => c.certNumber === certData.certNumber && (c.sessionId || LEGACY_SESSION) === sid)
-      const merged = { ...certData, sessionId: sid, updatedAt: now }
+      const merged = { ...certificates.value[idx], ...certData, sessionId: sid, updatedAt: now }
       const next = certificates.value.slice()
       if (idx >= 0) {
         next[idx] = merged
@@ -446,7 +446,7 @@ export const useCertificateStore = defineStore('certificate', () => {
     const next = rows.slice()
     if (fast) {
       const changes = {}
-      for (const key of ['playerName', 'groupName', 'award', 'certRound', 'workName', 'instructor',
+      for (const key of ['playerName', 'groupName', 'category', 'level', 'projectName', 'award', 'certRound', 'workName', 'instructor',
         'language', 'promotion', 'packed', 'orgName', 'receivingOrg']) {
         if (Object.hasOwn(patch, key) && patch[key] !== before[key]) changes[key] = patch[key]
       }
@@ -533,7 +533,7 @@ export const useCertificateStore = defineStore('certificate', () => {
    *
    * @param {Array} playerList 选手数据
    * @param {Array} orgList 机构数据
-   * @param {object} opts { projectId, certRound, assignNumbers, province, code, year }
+   * @param {object} opts { projectId, projects, certRound, assignNumbers, province, code, year }
    * @returns {Promise<{created:number, updated:number, skipped:number, review?:Array}>}
    */
   const syncFromPlayers = (playerList = [], orgList = [], opts = {}) => transaction(async () => {
@@ -543,6 +543,8 @@ export const useCertificateStore = defineStore('certificate', () => {
     try {
       const round = opts.certRound || '省级展演'
       const projectId = opts.projectId || ''
+      const projects = opts.projects ?? dataService.getData('projects')
+      const projectNames = new Map((projects || []).map(p => [p.id, p.name]))
       const orgNameById = new Map()
       for (const o of orgList) {
         if (o && o.id) orgNameById.set(o.id, o.name || '')
@@ -571,15 +573,19 @@ export const useCertificateStore = defineStore('certificate', () => {
           continue
         }
         const orgName = orgNameById.get(p.orgId) || p.orgName || ''
+        const projectName = projectNames.get(p.projectId)
         if (index !== undefined) {
           const existing = pool[index]
+          if (certificateSync.isAwardSnapshot(existing, certSettings.value.sessionMeta)) {
+            skipped++
+            continue
+          }
           pool[index] = {
             ...existing,
-            ...certificateSync.registrationFields(p, round, existing),
+            ...certificateSync.certificateFields(p, round, projectName, existing),
             playerName: p.name || existing.playerName,
             orgName: orgName || existing.orgName,
             orgId: p.orgId || existing.orgId,
-            groupName: p.category || existing.groupName,
             receivingOrg: existing.receivingOrg || orgName,
             updatedAt: now
           }
@@ -599,7 +605,10 @@ export const useCertificateStore = defineStore('certificate', () => {
           orgName,
           playerId: p.id,
           playerName: p.name || '',
-          groupName: p.category || '',
+          category: '',
+          level: '',
+          projectName: '',
+          groupName: '',
           award: '',
           certRound: round,
           workName: '',
@@ -608,7 +617,7 @@ export const useCertificateStore = defineStore('certificate', () => {
           promotion: '',
           packed: '待核对',
           missingWorkName: 1,
-          ...certificateSync.registrationFields(p, round),
+          ...certificateSync.certificateFields(p, round, projectName),
           isWithdrawn: 0,
           receivingOrg: orgName,
           sourceSheet: '',

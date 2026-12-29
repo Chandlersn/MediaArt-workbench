@@ -2,15 +2,18 @@
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import { ref, onMounted, onBeforeUnmount, onDeactivated } from 'vue'
 
-const props = defineProps({ selected: { type: Number, default: 0 }, filtered: { type: Number, default: 0 }, total: { type: Number, default: 0 }, disabled: Boolean, printBusy: Boolean, pressReady: Boolean, canNumber: Boolean })
-const emit = defineEmits(['handoff', 'sync', 'import', 'export-filtered', 'export-batch', 'rules', 'templates', 'history', 'print', 'bulk-edit', 'bulk-delete'])
+const props = defineProps({ selected: { type: Number, default: 0 }, filtered: { type: Number, default: 0 }, total: { type: Number, default: 0 }, disabled: Boolean, pressReady: Boolean, canNumber: Boolean })
+const emit = defineEmits(['handoff', 'sync', 'import', 'export-filtered', 'export-batch', 'rules', 'bulk-edit', 'bulk-delete'])
 const root = ref(null)
 const close = () => root.value?.querySelectorAll('details[open]').forEach(menu => { menu.open = false })
 const outside = event => { if (!root.value?.contains(event.target)) close() }
 const act = name => { close(); emit(name) }
 const blockMenu = (event, unavailable) => { if (unavailable) event.preventDefault() }
 const openExport = event => blockMenu(event, props.disabled || !props.total)
-const openMore = event => blockMenu(event, props.disabled)
+function handoff(direct) {
+  close()
+  emit('handoff', direct)
+}
 // 批量操作菜单：没有勾选任何证书时不允许展开
 const openBulk = event => blockMenu(event, props.disabled || !props.selected)
 function leaveActions(event) {
@@ -48,20 +51,13 @@ onDeactivated(close)
       <div class="menu-items">
         <button :disabled="disabled || !filtered" @click="act('export-filtered')">当前筛选结果 <span>{{ filtered }} 份</span></button>
         <button :disabled="disabled || !total" @click="act('export-batch')">当前整个批次 <span>{{ total }} 份</span></button>
-        <button v-if="!pressReady" :disabled="disabled || !(filtered || selected)" @click="act('handoff')">批印坊名单 <span>Excel 单表</span></button>
+        <button :disabled="disabled || !(filtered || selected)" @click="handoff(false)">批印坊名单 <span>Excel 单表</span></button>
       </div>
     </details>
-    <details class="action-menu" @toggle="menuOpened">
-      <summary class="btn-secondary" :aria-disabled="disabled" @click="openMore">更多<WorkspaceIcon name="expand" :size="15" /></summary>
-      <div class="menu-items">
-        <button v-if="canNumber" :disabled="disabled" @click="act('rules')">编号规则</button>
-        <button v-if="pressReady" :disabled="disabled || !selected || printBusy" @click="act('print')">内置批量打印 <span>{{ selected ? selected + ' 份' : '先勾选' }}</span></button>
-        <button :disabled="disabled" @click="act('templates')">{{ pressReady ? '内置模板管理' : '模板管理' }}</button>
-        <button :disabled="disabled" @click="act('history')">打印记录</button>
-      </div>
-    </details>
-    <button v-if="pressReady" class="action primary btn-primary" :disabled="disabled || !(selected || filtered) || printBusy" @click="act('handoff')"><WorkspaceIcon name="print" :size="16" />交给批印坊</button>
-    <button v-else class="action primary btn-primary" :disabled="disabled || !selected || printBusy" @click="act('print')"><WorkspaceIcon name="print" :size="16" />批量打印{{ selected ? `（${selected}）` : '' }}</button>
+    <button v-if="canNumber" class="action btn-secondary" :disabled="disabled" @click="act('rules')"><WorkspaceIcon name="sliders" :size="16" />编号规则</button>
+    <button class="action primary btn-primary" :disabled="disabled || !(selected || filtered)"
+      :title="pressReady ? '核对名单后由本机确认交接' : '先核对名单，可下载单表到批印坊导入'"
+      @click="handoff(pressReady)"><WorkspaceIcon name="print" :size="16" />交给批印坊</button>
     <details v-if="selected" class="action-menu" @toggle="menuOpened">
       <summary class="btn-secondary" :aria-disabled="disabled || !selected" @click="openBulk">批量操作{{ selected ? `（${selected}）` : '' }}<WorkspaceIcon name="expand" :size="15" /></summary>
       <div class="menu-items">

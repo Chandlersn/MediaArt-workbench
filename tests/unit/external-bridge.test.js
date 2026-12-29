@@ -1,4 +1,4 @@
-import { once } from 'node:events'
+import { once, EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createConnection } from 'node:net'
@@ -109,6 +109,83 @@ describe('桌面 MCP 回环连接', () => {
     assert.deepEqual(calls[1], { connection, name: 'mediaart_open_review', args: scope })
     assert.notEqual(calls[2].connection, connection)
   }))
+
+  it('资料库查询、结构、待核对提案和回执使用同一连接，仅提案允许超过 16 KiB', () => isolated(async ({ connect, calls, secret }) => {
+    const client = await connect()
+    const scope = { libraryId: 'lib_meeting', projectId: 'p' }
+    const entry = { title: '冬季', fields: { summary: '琴'.repeat(8000) } }
+    const args = { ...scope, entries: [entry, entry], archive: false }
+    const prepare = 'mediaart_prepare_entries'
+    const requests = [
+      ['mediaart_list_libraries', {}], ['mediaart_library_schema', scope],
+      [prepare, args], ['mediaart_entry_status', { ticket: 'receipt-1' }]
+    ]
+    for (const [name, params] of requests) {
+      assert.deepEqual(await client.call(name, params), { success: true })
+    }
+    assert.ok(calls[0].connection)
+    assert.deepEqual(calls, requests.map(([name, args]) => ({ name, args, connection: calls[0].connection })))
+    const oversized = frame({ secret, name: prepare, args: { ...scope, entries: [entry, entry, entry] } })
+    assert.ok(oversized.length < 65536 && Buffer.byteLength(oversized) > 65536)
+    client.send(oversized.slice(0, 10000))
+    client.send(oversized.slice(10000))
+    await client.expectClosed()
+    assert.equal(calls.length, 4)
+    const rejected = await connect()
+    rejected.send(frame({ secret, name: 'mediaart_save_entries', args: {} }))
+    await rejected.expectClosed()
+    assert.equal(calls.length, 4)
+  }))
+
+  it('成功创建待核对提案时才唤起桌面，查询回执和拒绝请求不抢焦点', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'mediaart-focus-test-'))
+    const variable = process.platform === 'win32' ? 'LOCALAPPDATA' : 'HOME'
+    const previous = process.env[variable]
+    const app = new EventEmitter()
+    const ipcMain = new EventEmitter()
+    const actions = []
+    let socket
+    try {
+      process.env[variable] = dir
+      const file = bridge.endpointPath(false)
+      assert.ok(file.startsWith(join(dir, 'MediaArt-workbench')) || file.startsWith(join(dir, '.local')))
+      const results = [
+        { success: false, code: 'BUSY' },
+        { success: true, status: 'pending', saved: false },
+        { success: true, status: 'pending', saved: false }
+      ]
+      const contents = {
+        mainFrame: {},
+        send(type, entry) {
+          if (entry.closed) return
+          assert.equal(type, 'external-tool')
+          ipcMain.emit('external-tool-result', { sender: contents }, entry.id, results.shift())
+        }
+      }
+      const window = Object.assign(new EventEmitter(), {
+        webContents: contents, isDestroyed: () => false, isMinimized: () => true,
+        restore: () => actions.push('restore'), show: () => actions.push('show'), focus: () => actions.push('focus')
+      })
+      bridge.install({ app, window, ipcMain, trusted: e => e.sender === contents })
+      await until(() => existsSync(file))
+      const { secret, port } = JSON.parse(await readFile(file, 'utf8'))
+      socket = createConnection({ host: '127.0.0.1', port })
+      await once(socket, 'connect')
+      for (const name of ['mediaart_prepare_entries', 'mediaart_entry_status', 'mediaart_prepare_entries']) {
+        assert.deepEqual(actions, [])
+        const response = once(socket, 'data')
+        socket.write(frame({ secret, name, args: {} }))
+        await response
+      }
+      assert.deepEqual(actions, ['restore', 'show', 'focus'])
+    } finally {
+      socket?.destroy()
+      app.emit('before-quit')
+      if (previous === undefined) delete process.env[variable]
+      else process.env[variable] = previous
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 
   it('前一请求未完成时拒绝并发请求，断开时释放连接状态', () => isolated(async ({ connect, calls, secret, disconnected }) => {
     const client = await connect()

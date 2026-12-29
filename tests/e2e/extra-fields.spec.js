@@ -131,13 +131,13 @@ test('三类表单添加、复用、编辑和移除自定义字段，报名模�
     await button('下载空白模板').click()
     const book = XLSX.read(await readFile(await (await file).path()), { type: 'buffer', cellNF: true })
     const sheet = book.Sheets[book.SheetNames[0]]
-    expect(sheet.M1.v).toBe('自定义·服装尺码')
-    expect(sheet.M2.z).toBe('@')
-    expect(sheet.N1).toBeUndefined()
+    expect(sheet.N1.v).toBe('自定义·服装尺码')
+    expect(sheet.N2.z).toBe('@')
+    expect(sheet.O1).toBeUndefined()
     sheet.A2 = { t: 's', v: '何小青' }
-    sheet.M2.v = 'S'
+    sheet.N2.v = 'S'
     sheet.A3 = { t: 's', v: '许小林' }
-    sheet.M3.v = 'XS'
+    sheet.N3.v = 'XS'
     await page.locator('.intake-card input[type=file]').first().setInputFiles({
       name: '报名.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       buffer: XLSX.write(book, { type: 'buffer', bookType: 'xlsx' })

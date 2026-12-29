@@ -19,7 +19,7 @@ const certificates = {
 }
 
 describe('外部工具参数与返回范围', () => {
-  it('只接受八个工具各自的参数，保留原始精确筛选值', () => {
+  it('只接受项目和证书工具各自的参数，保留原始精确筛选值', () => {
     const filters = Object.freeze({ ...scope, round: '省级展演', award: ' 金奖 ' })
     assert.ok(validateTool(projects, {}))
     assert.ok(validateTool('mediaart_project_risks', { projectId: 'p1' }))

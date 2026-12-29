@@ -37,7 +37,7 @@ MODULE_ORDER = ('projects', 'players', 'organizations', 'certificates',
 
 INDEXED_REV_KEY = 'searchIndexedRev'
 # 改动索引格式、内容或 MODULE_ORDER 后递增，使旧库按需重建。
-INDEX_VERSION = 7
+INDEX_VERSION = 8
 MODULE_SPAN = 1 << 40
 
 
@@ -160,6 +160,7 @@ def _certificate_rows(conn, key=None):
             _date_of(c), route,
             split_chars(_join_text(c.get('player_name'), c.get('award'), c.get('work_name'),
                        c.get('cert_number'), c.get('cert_round'), c.get('group_name'),
+                       c.get('category'), c.get('level'), c.get('project_name'),
                        c.get('instructor'), c.get('org_name'), c.get('receiving_org'),
                        c.get('language'), c.get('promotion'))))
 
@@ -240,7 +241,7 @@ def _module_docs(conn, module: str) -> Iterator[Tuple]:
             yield doc(log.get('id'), log.get('title') or '(打印批次)',
                 f"{log.get('item_count') or 0} 份 · {printed_at[:16]}" + (' · 同号证书批次不明' if ambiguous else ''),
                 log.get('doc_type') or '', ' '.join(names),
-                printed_at[:10], '/print',
+                printed_at[:10], '/archive',
                 _join_text(log.get('title'), names, refs, printed_at))
 
 

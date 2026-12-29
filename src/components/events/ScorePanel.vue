@@ -27,11 +27,11 @@
     <p v-if="invalid.length" class="ev-warn" role="alert">请检查出场号 {{ invalid.map(r => r.number).join('、') }} 的分数。</p>
     <div class="ev-table">
       <table>
-        <thead><tr><th>出场号</th><th>姓名 / 机构</th><th>分组</th><th>签到</th><th>最终成绩</th></tr></thead>
+        <thead><tr><th>出场号</th><th>姓名</th><th>选送机构</th><th>艺术类别</th><th>专业等级</th><th>签到</th><th>最终成绩</th></tr></thead>
         <tbody>
           <tr v-for="r in visible" :key="r.id">
-            <td class="ev-no">{{ r.number }}</td><td>{{ r.name }}<small>{{ r.orgName || '未分配机构' }}</small></td>
-            <td>{{ r.group }}</td><td>{{ attendanceNames[r.attendance] }}</td>
+            <td class="ev-no">{{ r.number }}</td><td>{{ r.name }}</td><td>{{ r.orgName || '—' }}</td>
+            <td>{{ r.category || '—' }}</td><td>{{ r.level || '—' }}</td><td>{{ attendanceNames[r.attendance] }}</td>
             <td>
               <input v-if="canScore(r)" :ref="el => remember(r.id, el)" type="text" inputmode="decimal"
                 placeholder="0 – 100" class="ev-score" :disabled="busy" :aria-label="r.number + ' 号成绩'"

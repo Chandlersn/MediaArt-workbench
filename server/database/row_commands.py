@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import json
 
 from server.database.db import SnapshotConflictError
+from server.database.certificate_fields import DIMENSIONS, project_ledger, validate_dimensions
 from server.database.extra_fields import load_defaults, save_defaults, validate_fields
 from server.database.stages import first_stage, valid_stage
 from server.search import index
@@ -89,7 +90,7 @@ def edit_player(store, before, changes, *, defaults=None):
 
 
 _CERT_TEXT = frozenset({
-    'playerName', 'groupName', 'award', 'certRound', 'workName', 'instructor',
+    'playerName', *DIMENSIONS, 'award', 'certRound', 'workName', 'instructor',
     'language', 'promotion', 'packed', 'orgName', 'receivingOrg',
 })
 _FLAGS = {'workName': 'missingWorkName', 'award': 'isWithdrawn'}
@@ -98,6 +99,7 @@ _FLAGS = {'workName': 'missingWorkName', 'award': 'isWithdrawn'}
 def _certificate_changes(fields):
     if not isinstance(fields, dict) or not fields or fields.keys() - _CERT_TEXT:
         raise ValueError('证书修改字段无效')
+    validate_dimensions(fields)
     changes = dict(fields)
     for key, value in fields.items():
         if value is not None and not isinstance(value, str):
@@ -120,8 +122,12 @@ def edit_certificate(store, before, fields):
     with store.db.transaction(immediate=True) as conn:
         sessions = ('', 'legacy-import') if session in ('', 'legacy-import') else (session, session)
         rows = model.find(where='cert_number=? AND session_id IN (?,?)', params=(number, *sessions), limit=2)
+        legacy = project_ledger(conn, rows, number=number)
         if len(rows) != 1 or {**rows[0], 'sessionId': session} != before:
             raise SnapshotConflictError(['certificates'])
+        if legacy and changes.keys() & DIMENSIONS.keys():
+            # Confirm all four independent values together when editing an old projection.
+            changes = {**{name: rows[0][name] for name in DIMENSIONS}, **changes}
         key = (number, rows[0]['sessionId'])
         values = model._convert_to_db(changes)
         values['updated_at'] = datetime.now(timezone.utc).isoformat(timespec='microseconds')
@@ -133,5 +139,6 @@ def edit_certificate(store, before, fields):
             index.refresh_certificate(conn, *key)
         store._update_version(store.get_version(), conn)
         saved = model.find_one('cert_number=? AND session_id=?', key)
+        project_ledger(conn, [saved], number=number)
     store._daily_backup()
     return saved

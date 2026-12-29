@@ -18,7 +18,7 @@ describe('工作台导航', () => {
     const common = sidebarNavigation('common')
     const links = common.flatMap(group => group.items)
     assert.deepEqual(links.map(item => item.route), [
-      '/', '/projects', '/reports', '/intake', '/events', '/certificates', '/delivery', '/organizations', '/players', '/libraries'
+      '/', '/projects', '/reports', '/sheets', '/intake', '/events', '/certificates', '/delivery', '/organizations', '/players', '/libraries'
     ])
     assert.ok(links.every(item => destinations.includes(item)))
     assert.deepEqual(common.find(group => group.steps).items.map(item => item.title),
@@ -26,14 +26,15 @@ describe('工作台导航', () => {
   })
 
   it('retains only the current extra link and never removes advanced destinations from global search', () => {
-    for (const route of ['/templates', '/print', '/settings']) {
+    assert.ok(!destinations.some(item => ['/templates', '/print'].includes(item.route)))
+    for (const route of ['/archive', '/resources', '/settings']) {
       const active = destinations.find(item => item.route === route)
       assert.ok(active)
       const groups = sidebarNavigation('common', active)
       assert.deepEqual(groups.at(-1).items, [active])
-      assert.equal(groups.flatMap(group => group.items).length, 11)
+      assert.equal(groups.flatMap(group => group.items).length, 12)
       assert.equal(sidebarNavigation('all', active), navigation)
     }
-    assert.equal(sidebarNavigation('common', destinations[0]).flatMap(group => group.items).length, 10)
+    assert.equal(sidebarNavigation('common', destinations[0]).flatMap(group => group.items).length, 11)
   })
 })

@@ -37,7 +37,7 @@ def _number(data, key, low, high):
     return value
 
 
-def _overview(conn):
+def _overview(conn, program=False):
     # A historical schedule remains accessible after a project is archived or removed.
     defaults = general_stages(data_store.db)
     projects = {r['id']: {'id': r['id'], 'name': r['name'], 'startDate': r['startDate'],
@@ -45,9 +45,9 @@ def _overview(conn):
         SELECT id,name,COALESCE(start_date,'') AS startDate,stage_names FROM projects
         ORDER BY start_date DESC, created_at DESC, id""")}
     stages = {}
-    for row in conn.execute("""SELECT project_id,stage,COUNT(*) AS n FROM players
-                               WHERE project_id IS NOT NULL AND trim(stage)!=''
-                               GROUP BY project_id,stage"""):
+    for row in conn.execute("""SELECT project_id,COALESCE(stage,'') AS stage,COUNT(*) AS n FROM players
+                               WHERE project_id IS NOT NULL AND (? OR trim(stage)!='')
+                               GROUP BY project_id,COALESCE(stage,'')""", (program,)):
         if row['project_id'] in projects:
             stages[(row['project_id'], row['stage'])] = {'name': row['stage'], 'count': row['n']}
     for row in conn.execute('SELECT * FROM event_runs ORDER BY starts_at'):
@@ -80,7 +80,7 @@ def _roster(conn, project, stage):
                COALESCE(p.level,'') AS level, COALESCE(p.org_id,'') AS orgId,
                COALESCE(o.name,'') AS orgName
         FROM players p LEFT JOIN organizations o ON o.id=p.org_id
-        WHERE p.project_id=? AND p.stage=? ORDER BY p.id""", (project, stage))]
+        WHERE p.project_id=? AND (p.stage=? OR (?='' AND p.stage IS NULL)) ORDER BY p.id""", (project, stage, stage))]
     revision = hashlib.sha256(json.dumps(rows, ensure_ascii=False).encode()).hexdigest()
     return rows, revision
 
@@ -102,6 +102,46 @@ def _detail(conn, project, stage):
             entry.pop('historyRevision', None)
             entries.append(entry)
     return result
+
+
+_PROGRAM_FIELDS = frozenset(('节目名称', '节目名', '曲目', '表演曲目', '舞台提示', '舞台备注', '参赛组别', '组别'))
+
+
+def _fields(raw, kind=dict):
+    try:
+        value = json.loads(raw or '{}')
+    except (ValueError, TypeError):
+        return kind()
+    return value if isinstance(value, kind) else kind()
+
+
+def _program_players(conn, project, stage, run):
+    """Fetch current registrations and same-project alumni in this run only."""
+    rows = conn.execute("""
+        SELECT p.id,p.name,p.category,p.level,p.org_id,p.stage,p.custom_fields,p.extra_fields
+        FROM players p WHERE p.project_id=? AND
+          (p.stage=? OR (?='' AND p.stage IS NULL) OR
+           p.id IN (SELECT player_id FROM event_entries WHERE run_id=?))
+        ORDER BY p.id""", (project, stage, stage, (run or {}).get('id')))
+    players = []
+    for row in rows:
+        fields = _fields(row['custom_fields'])
+        registration = {k: fields[k] for k in ('workName', 'instructor') if isinstance(fields.get(k), str)}
+        if fields.get('registrationScope') is not None:
+            scope = fields['registrationScope']
+            registration['registrationScope'] = {
+                k: scope.get(k) for k in ('projectId', 'stage') if isinstance(scope.get(k), str)
+            } if isinstance(scope, dict) else {}
+        players.append({
+            'id': row['id'], 'projectId': project, 'name': row['name'], 'stage': row['stage'] or '',
+            'category': row['category'] or '', 'level': row['level'] or '', 'orgId': row['org_id'] or '',
+            'customFields': registration,
+            'extraFields': [{'name': f['name'], 'value': f.get('value'), 'type': f.get('type')}
+                            for f in _fields(row['extra_fields'], list)
+                            if isinstance(f, dict) and isinstance(f.get('name'), str)
+                            and f['name'] in _PROGRAM_FIELDS]
+        })
+    return players
 
 
 def _run(conn, data):
@@ -300,9 +340,12 @@ def events(ctx):
             elif _qp(ctx, 'playerId'):
                 result = _player_records(conn, _qp(ctx, 'playerId'))
             elif _qp(ctx, 'projectId'):
-                result = _detail(conn, _qp(ctx, 'projectId'), _qp(ctx, 'stage'))
+                project, stage = _qp(ctx, 'projectId'), _qp(ctx, 'stage')
+                result = _detail(conn, project, stage)
+                if _qp(ctx, 'view') == 'program':
+                    result['players'] = _program_players(conn, project, stage, result['run'])
             else:
-                result = _overview(conn)
+                result = _overview(conn, program=_qp(ctx, 'view') == 'program')
         if writing and data['action'] in ('undo', 'advance'):
             data_store._daily_backup()
         return _ok({'success': True, 'canEdit': editable, **result})

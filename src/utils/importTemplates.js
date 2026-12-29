@@ -77,6 +77,9 @@ export function templateColumns(kind, { fields, config = {}, choices = {}, proje
       true
     )
     const level = text(registration ? '级别' : '专业等级')
+    const group = fields.some(f => ['参赛组别', '组别'].includes(fieldKey(f.name)))
+      ? []
+      : [text('参赛组别', 20, '选填，例如 少年组。与专业等级分别填写。')]
     const contact = [
       text('联系电话', 20),
       text(registration ? '身份证号' : '身份证', 26, '按原号码输入，保留末位 X')
@@ -89,8 +92,8 @@ export function templateColumns(kind, { fields, config = {}, choices = {}, proje
       text('姓名', 16, '必填'),
       choice('性别', ['男', '女']),
       ...(registration
-        ? [...links, stage, category, level, ...contact]
-        : [category, level, ...contact, links[1], links[0], stage]),
+        ? [...links, stage, category, level, ...group, ...contact]
+        : [category, level, ...group, ...contact, links[1], links[0], stage]),
       text('备注', 30),
       text('作品名称', 32),
       text('指导老师', 20)
@@ -113,6 +116,7 @@ const aliases = {
     性别: 'gender',
     艺术类别: '类别 category',
     专业等级: '级别 level',
+    [extraPrefix + '参赛组别']: '组别 参赛组别 分组 groupName',
     身份证: '身份证号 idCard',
     所属机构: '机构 机构名称',
     所属项目: '项目 项目名称',
@@ -145,8 +149,9 @@ const aliases = {
   }
 }
 
-export function unmatchedExtras(headers, fields) {
+export function unmatchedExtras(headers, fields, scope) {
   const current = new Set(fields.map(f => fieldKey(extraHeader(f))))
+  if (scope === 'players') current.add(extraPrefix + '参赛组别')
   return headers.filter(key => key.startsWith(extraPrefix) && !current.has(fieldKey(key)))
 }
 
@@ -172,7 +177,7 @@ export function inspectBatch(scope, { headers, rows }, fields) {
   if (!mapped.includes(required))
     throw new Error('缺少「' + required + '」列，请核对模板类型和表头')
   const ignored = headers.filter((_, i) => !mapped[i])
-  const unknown = unmatchedExtras(mapped.filter(Boolean), fields)
+  const unknown = unmatchedExtras(mapped.filter(Boolean), fields, scope)
   const notes = []
   if (ignored.length) notes.push('未识别的列不会导入：' + ignored.join('、'))
   if (unknown.length) notes.push('以下列不在当前常用字段中，将按文本保留：' + unknown.join('、'))

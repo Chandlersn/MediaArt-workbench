@@ -15,12 +15,12 @@ const sources = {
 }
 const reasons = {
   checking: ['检测中', '正在查找本机安装。'],
-  disabled: ['已停用', '已停止检测和交接，证书页优先使用内置打印。'],
+  disabled: ['已停用', '已停止检测和交接，仍可导出 Excel。'],
   missing: ['路径失效', '指定的程序已移动或缺少命令行组件。请重新选择，或恢复自动检测。'],
   absent: ['未找到', '未找到带命令行组件的批印坊。若已安装到其他位置，请手动选择程序。'],
   incomplete: ['未找到', '未找到可用安装，部分系统位置无法读取。可手动选择程序。'],
   config: ['需重设', '无法读取本机连接配置。请重新选择程序或恢复自动检测。'],
-  unsupported: ['桌面版', '本机检测仅在 Windows 桌面版提供。可在证书管理中导出批印坊名单，再手动导入。'],
+  unsupported: ['桌面版', '本机检测仅在 Windows 桌面版提供。可导出证书名单、节目单或物料清单，再到批印坊导入。'],
   failed: ['检测失败', '暂时无法读取桌面应用状态，请重新检测。']
 }
 const errors = {
@@ -30,7 +30,7 @@ const errors = {
 }
 const ready = computed(() => status.value.available)
 const info = computed(() => ready.value
-  ? ['已检测', '可从证书管理交接名单、核对任务。交接前会再次请你确认程序路径和份数。']
+  ? ['已检测', '可接收证书名单、节目单和物料清单。交接前会再次请你确认程序路径和份数。']
   : reasons[status.value.reason] || reasons.absent)
 const mode = computed(() => status.value.mode || 'auto')
 const canManage = computed(() => desktop && !!bridge.printPressManage && status.value.reason !== 'unsupported')
@@ -104,7 +104,7 @@ onMounted(() => perform())
           </p>
         </template>
         <footer>
-          <p>{{ mode === 'disabled' ? '仍可导出 Excel 名单。' : '随时可改用内置打印或导出 Excel 名单。' }}</p>
+          <p>工作台生成数据表，批印坊负责排版和打印。</p>
           <button v-if="canManage && mode !== 'disabled'" type="button" class="app-link"
             :disabled="!!busy" @click="perform('disabled')">停用联动</button>
         </footer>

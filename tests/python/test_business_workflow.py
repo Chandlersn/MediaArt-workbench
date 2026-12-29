@@ -4,13 +4,11 @@ No system print/open endpoint is invoked. Every module that can access business
 files is imported only after its database and filesystem roots are redirected.
 """
 
-import datetime
 import importlib
 import json
 from pathlib import Path
 import struct
 import sys
-from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 import zlib
@@ -113,10 +111,10 @@ def workflow_api(tmp_path, monkeypatch):
         })
         api = WorkflowAPI(importlib.import_module('server.api.router').APIRouter(), tmp_path)
         resources = importlib.import_module('server.resources.routes')
-        printing = importlib.import_module('server.print.routes')
+        locations = importlib.import_module('server.resources.locations')
         assert Path(resources.BACKUP_DIR).resolve().is_relative_to(tmp_path.resolve())
-        assert Path(printing.get_archives_dir()).resolve().is_relative_to(tmp_path.resolve())
-        assert Path(printing.BASE_DIR).resolve() == tmp_path.resolve()
+        assert Path(locations.get_archives_dir()).resolve().is_relative_to(tmp_path.resolve())
+        assert Path(config.BASE_DIR).resolve() == tmp_path.resolve()
         login = api.json('/api/auth/login', 'POST', {
             'username': 'workflow-admin', 'password': password,
         }, authenticated=False)
@@ -132,12 +130,24 @@ def workflow_api(tmp_path, monkeypatch):
         sys.modules.update(previous)
 
 
-def test_materials_and_printing_use_one_live_archive_root_per_request(workflow_api):
+def legacy_print(api, html):
+    """Seed a pre-2.30 snapshot without re-enabling the retired HTML writer."""
+    relative = '07_打印归档/证书/legacy.html'
+    file = api.root / 'MediaArt_Archives' / relative
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(html, encoding='utf-8')
+    store = importlib.import_module('server.database.store').data_store
+    with store.db.transaction() as conn:
+        conn.execute("INSERT INTO print_logs(id,doc_type,title,snapshot_path) VALUES ('old','certificate','旧资料',?)",
+                     (relative,))
+    return relative
+
+
+def test_materials_use_active_archive_root_and_leave_historical_files_in_place(workflow_api):
     api = workflow_api
     locations = importlib.import_module('server.resources.locations')
     old_root = Path(locations.get_archives_dir())
-    saved = api.json('/api/print/archive', 'POST', {'html': '<p>before</p>'})
-    old_document = old_root / saved['snapshotPath']
+    old_document = old_root / legacy_print(api, '<p>before</p>')
     new_root = api.root / '切换后的归档'
     api.json('/api/config/archive-path', 'POST', {'path': str(new_root)})
     for name in ('甲', '乙'):
@@ -155,20 +165,10 @@ def test_materials_and_printing_use_one_live_archive_root_per_request(workflow_a
         assert download['status'] == 200 and download['body'] == b'current'
         read.assert_called_once()
         read.reset_mock()
-        printed = api.json('/api/print/archive', 'POST', {'html': '<p>after</p>'})
-        read.assert_called_once()
-        read.reset_mock()
-        assert (new_root / printed['snapshotPath']).is_file()
-        assert api.json('/api/print/doc/' + printed['logId'])['html'] == '<p>after</p>'
-        read.assert_called_once()
-        read.reset_mock()
-        assert api.json('/api/print/logs/' + printed['logId'], 'DELETE')['removedArchive']
-        read.assert_called_once()
-    assert not (new_root / printed['snapshotPath']).exists()
-    assert api.response('/api/print/doc/' + saved['logId'])['status'] == 404
+    assert not (new_root / '07_打印归档/证书/legacy.html').exists()
     assert old_document.read_text(encoding='utf-8') == '<p>before</p>'
     api.json('/api/config/archive-path', 'POST', {'path': ''})
-    assert api.json('/api/print/doc/' + saved['logId'])['html'] == '<p>before</p>'
+    assert Path(locations.get_archives_dir()) == old_root
     assert api.json('/api/scan-player-files', query={'name': '甲'})['materials'] == []
 
 
@@ -190,8 +190,11 @@ def create_project_and_player(api):
 
 
 def create_certificate_template(api, certificates=None):
-    background = api.upload('/api/print/background', {}, '验收底图.png', png_fixture(), 'image/png')
-    assert (background['pageWidth'], background['pageHeight']) == (2, 2)
+    # An existing deployment may have a saved template and background.
+    background = 'data/print-bg/legacy.png'
+    file = api.root / background
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(png_fixture())
     certificate = {
         'certNumber': 'WORKFLOW-001', 'sessionId': 'workflow-session',
         'projectId': 'workflow-project', 'orgId': 'workflow-org',
@@ -200,7 +203,7 @@ def create_certificate_template(api, certificates=None):
     }
     template = {
         'id': 'workflow-template', 'name': '验收证书模板', 'docType': 'certificate',
-        'background': background['background'], 'pageWidth': 2, 'pageHeight': 2,
+        'background': background, 'pageWidth': 2, 'pageHeight': 2,
         'pageSize': 'A4_L', 'projectId': 'workflow-project',
         'fields': [
             {'column': 'playerName', 'label': '选手', 'x': 50, 'y': 30},
@@ -213,7 +216,7 @@ def create_certificate_template(api, certificates=None):
     return certificate, template
 
 
-def test_project_player_material_certificate_print_and_backup_restore(workflow_api):
+def test_project_player_material_certificate_handoff_and_backup_restore(workflow_api):
     api = workflow_api
     project, organization, player = create_project_and_player(api)
     project_file = api.upload('/api/upload', {
@@ -242,32 +245,12 @@ def test_project_player_material_certificate_print_and_backup_restore(workflow_a
     })['body'] == photo
 
     certificate, template = create_certificate_template(api)
-    catalog = api.json('/api/print/fields')['fields']
-    assert {'certNumber', 'playerName', 'award'} <= {field['column'] for field in catalog}
-    generated = api.json('/api/print/generate', 'POST', {
-        'templateId': template['id'],
-        'certNumbers': [{'certNumber': certificate['certNumber'], 'sessionId': certificate['sessionId']}],
-    })
-    assert generated['itemCount'] == 1
-    assert generated['warnings'] == []
-    for value in (certificate['playerName'], certificate['certNumber'], certificate['award']):
-        assert value in generated['html']
-    assert template['background'] in generated['html']
-
-    archive = api.json('/api/print/archive', 'POST', {
-        'templateId': template['id'], 'title': '验收打印批次', 'html': generated['html'],
-        'entityType': 'project', 'entityId': project['id'], 'entityName': project['name'],
-        'itemCount': generated['itemCount'], 'refIds': [certificate['certNumber']],
-    })
-    assert archive['archived'] is True
-    logs = api.json('/api/print/logs', query={'docType': 'certificate'})['logs']
-    assert len(logs) == 1
-    assert logs[0]['id'] == archive['logId']
-    assert logs[0]['entity_id'] == project['id']
-    assert logs[0]['printed_by'] == 'workflow-admin'
-    assert logs[0]['item_count'] == 1
-    assert json.loads(logs[0]['ref_ids']) == [certificate['certNumber']]
-    assert api.json(f"/api/print/doc/{archive['logId']}")['html'] == generated['html']
+    payload = {'sessionId': certificate['sessionId'], 'certNumbers': [certificate['certNumber']]}
+    packet = api.json('/api/print/handoff', 'POST', payload)
+    assert packet['rows'] == [['WORKFLOW-001', '验收选手', '', '一等奖', '初赛', '验收作品', '', '验收合作机构',
+                               '', '', '']]
+    assert not packet['withdrawn']
+    old = legacy_print(api, 'previous content')
 
     backup = api.json('/api/data/backup', 'POST', {})
     backups = api.json('/api/data/list-backups')['backups']
@@ -289,87 +272,24 @@ def test_project_player_material_certificate_print_and_backup_restore(workflow_a
     # Business-data restoration must not break the material and print files that
     # remain in this deployment's archive. It does not claim to back up file bytes.
     assert api.json('/api/scan-player-files', query={'name': player['name']})['materials'] == scan['materials']
-    assert api.json(f"/api/print/doc/{archive['logId']}")['html'] == generated['html']
-    assert api.json('/api/print/generate', 'POST', {
-        'templateId': template['id'], 'certNumbers': [certificate['certNumber']],
-        'sessionId': certificate['sessionId'],
-    })['html'] == generated['html']
+    assert api.json('/api/print/handoff', 'POST', payload) == packet
+    assert (api.root / template['background']).read_bytes() == png_fixture()
+    assert (api.root / 'MediaArt_Archives' / old).read_text(encoding='utf-8') == 'previous content'
 
 
-@pytest.mark.parametrize('per_item_session', [False, True])
-def test_print_never_substitutes_a_certificate_from_another_session(workflow_api, per_item_session):
+@pytest.mark.parametrize('method,resource', [
+    ('GET', 'fields'), ('POST', 'background'), ('GET', 'fonts'), ('POST', 'font'), ('POST', 'font/delete'),
+    ('POST', 'preview'), ('POST', 'validate'), ('POST', 'generate'), ('POST', 'archive'), ('POST', 'open'),
+    ('GET', 'logs'), ('GET', 'doc/old'), ('DELETE', 'logs/old')
+])
+def test_retired_print_routes_cannot_change_existing_data(workflow_api, method, resource):
     api = workflow_api
-    create_project_and_player(api)
-    certificate, template = create_certificate_template(api)
-    selection = ({'certNumber': certificate['certNumber'], 'sessionId': 'missing-session'}
-                 if per_item_session else certificate['certNumber'])
-    response = api.response('/api/print/generate', 'POST', {
-        'templateId': template['id'], 'certNumbers': [selection],
-        'sessionId': certificate['sessionId'] if per_item_session else 'missing-session',
-    })
-    assert response['status'] == 404, response['body']
-    assert response['body']['success'] is False
-    assert 'html' not in response['body']
-
-
-def test_print_still_resolves_unique_certificate_without_session(workflow_api):
-    api = workflow_api
-    create_project_and_player(api)
-    certificate, template = create_certificate_template(api)
-    generated = api.json('/api/print/generate', 'POST', {
-        'templateId': template['id'], 'certNumbers': [certificate['certNumber']],
-    })
-    assert generated['itemCount'] == 1
-    assert certificate['playerName'] in generated['html']
-    assert certificate['certNumber'] in generated['html']
-
-
-def test_print_archive_references_reprint_the_original_session(workflow_api):
-    api = workflow_api
-    create_project_and_player(api)
-    certificate, template = create_certificate_template(api)
-    second = {**certificate, 'sessionId': 'second-session', 'playerName': '另一批次选手'}
-    api.save(certificates=[certificate, second])
-    references = [{'certNumber': second['certNumber'], 'sessionId': second['sessionId']}]
-    original = api.json('/api/print/generate', 'POST', {
-        'templateId': template['id'], 'certNumbers': references,
-    })
-    archived = api.json('/api/print/archive', 'POST', {
-        'templateId': template['id'], 'html': original['html'],
-        'itemCount': 1, 'refIds': references,
-    })
-    log = next(row for row in api.json('/api/print/logs')['logs'] if row['id'] == archived['logId'])
-    assert json.loads(log['ref_ids']) == references
-    reprinted = api.json('/api/print/generate', 'POST', {
-        'templateId': log['template_id'], 'certNumbers': json.loads(log['ref_ids']),
-    })
-    assert reprinted['itemCount'] == 1
-    assert second['playerName'] in reprinted['html']
-    assert certificate['playerName'] not in reprinted['html']
-    assert reprinted['html'] == original['html']
-
-
-def test_repeated_print_archives_keep_each_document(workflow_api, monkeypatch):
-    api = workflow_api
-    printing = importlib.import_module('server.print.routes')
-
-    class SameSecond(datetime.datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2026, 10, 5, 12, 34, 56, tzinfo=tz)
-
-    monkeypatch.setattr(printing, 'datetime', SimpleNamespace(datetime=SameSecond))
-    first = api.json('/api/print/archive', 'POST', {
-        'title': '同名打印批次', 'html': '<html><body>FIRST_CERTIFICATE</body></html>', 'itemCount': 1,
-    })
-    second = api.json('/api/print/archive', 'POST', {
-        'title': '同名打印批次', 'html': '<html><body>SECOND_CERTIFICATE</body></html>', 'itemCount': 1,
-    })
-    assert first['archived'] and second['archived']
-    assert first['snapshotPath'] != second['snapshotPath']
-    assert 'FIRST_CERTIFICATE' in api.json(f"/api/print/doc/{first['logId']}")['html']
-    assert 'SECOND_CERTIFICATE' in api.json(f"/api/print/doc/{second['logId']}")['html']
-    assert len(api.json('/api/print/logs')['logs']) == 2
+    relative = legacy_print(api, 'previous content')
+    api.json('/api/print/' + resource, method, {'html': 'new'}, status=410)
+    old = api.root / 'MediaArt_Archives' / relative
+    assert old.read_text(encoding='utf-8') == 'previous content'
+    store = importlib.import_module('server.database.store').data_store
+    assert store.db.fetchval('SELECT COUNT(*) FROM print_logs') == 1
 
 
 def test_unauthenticated_upload_and_print_do_not_change_business_files(workflow_api):
@@ -381,4 +301,4 @@ def test_unauthenticated_upload_and_print_do_not_change_business_files(workflow_
              authenticated=False, status=401)
     after = {p.relative_to(api.root) for p in api.root.rglob('*') if p.is_file()}
     assert after == before
-    assert api.json('/api/print/logs')['logs'] == []
+    assert not importlib.import_module('server.database.store').data_store.db.fetchval('SELECT COUNT(*) FROM print_logs')

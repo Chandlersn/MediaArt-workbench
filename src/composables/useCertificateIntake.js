@@ -116,7 +116,7 @@ export function useCertificateIntake({
       await loadRoster()
       if (preview.value !== draft || importProjectId.value !== projectId) return
       const rows = linkCertificateRows(draft._rows, playerStore.players || [], orgStore.organizations || [],
-        projectId, draft._meta?.parsedAt || new Date().toISOString())
+        projectId, draft._meta?.parsedAt || new Date().toISOString(), projectOptions?.value)
       const missing = id => id === '' || id == null
       const missingPlayers = rows.filter(row => missing(row.playerId)).length
       const missingOrgs = rows.filter(row => row.orgName && missing(row.orgId)).length
@@ -166,6 +166,7 @@ export function useCertificateIntake({
     syncing.value = true
     try {
       const res = await certStore.syncFromPlayers(syncRows.value, orgStore.organizations || [], {
+        projects: projectOptions?.value,
         projectId: syncProjectId.value,
         certRound: syncRound.value,
         assignNumbers: true

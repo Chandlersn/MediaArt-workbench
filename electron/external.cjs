@@ -7,7 +7,8 @@ const net = require('node:net')
 const { randomUUID, randomBytes } = require('node:crypto')
 
 const tools = new Set(['mediaart_list_projects', 'mediaart_list_batches', 'mediaart_project_progress',
-  'mediaart_project_tasks', 'mediaart_project_risks', 'mediaart_check_materials', 'mediaart_check_certificates', 'mediaart_open_review'])
+  'mediaart_project_tasks', 'mediaart_project_risks', 'mediaart_check_materials', 'mediaart_check_certificates', 'mediaart_open_review',
+  'mediaart_list_libraries', 'mediaart_library_schema', 'mediaart_prepare_entries', 'mediaart_entry_status'])
 const failure = (code, message) => ({ success: false, code, message })
 
 function endpointPath(packaged) {
@@ -23,7 +24,7 @@ function listenLocal(file, dispatch, disconnect) {
     if (stopped || sockets.size >= 12) return socket.destroy()
     sockets.add(socket)
     const connection = randomUUID()
-    let request = '', running = false, timer
+    let request = '', requestBytes = 0, running = false, timer
     socket.setEncoding('utf8')
     socket.setTimeout(5000, () => socket.destroy())
     socket.on('error', () => socket.destroy())
@@ -33,7 +34,8 @@ function listenLocal(file, dispatch, disconnect) {
       disconnect(connection)
     })
     socket.on('data', chunk => {
-      if (running || request.length + chunk.length > 16384) return socket.destroy()
+      requestBytes += Buffer.byteLength(chunk)
+      if (running || requestBytes > 64 * 1024) return socket.destroy()
       request += chunk
       const split = request.indexOf('\n')
       if (split < 0) return
@@ -43,6 +45,8 @@ function listenLocal(file, dispatch, disconnect) {
       request = ''
       if (packet?.secret !== secret) return socket.destroy()
       const { name, args } = packet
+      if (name !== 'mediaart_prepare_entries' && requestBytes > 16 * 1024) return socket.destroy()
+      requestBytes = 0
       if (name === '_ping') return socket.end('{"success":true,"protocol":1}\n')
       if (!tools.has(name) || !args || typeof args !== 'object' || Array.isArray(args)) return socket.destroy()
       running = true
@@ -103,7 +107,8 @@ function install({ app, ipcMain, window, trusted }) {
     const item = pending.get(id)
     if (!item || !trusted(event) || event.sender !== contents) return
     pending.delete(id)
-    if (item.name === 'mediaart_open_review' && result?.reviewOpened && result.success) {
+    if (result?.success === true && ((item.name === 'mediaart_open_review' && result.reviewOpened) ||
+        (item.name === 'mediaart_prepare_entries' && result.status === 'pending' && result.saved === false))) {
       if (window.isMinimized()) window.restore()
       window.show()
       window.focus()

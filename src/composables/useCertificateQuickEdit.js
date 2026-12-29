@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { printReferenceKey } from '../utils/printReferences.js'
+import { certKey } from './useCertificateLedger.js'
 
 const fields = new Set(['workName', 'instructor'])
 const reference = record => ({ certNumber: record.certNumber, sessionId: record.sessionId || '' })
@@ -28,10 +28,10 @@ function locate(rows, queue, cursor, advance) {
     if (!indexed && !matches(rows[item.position], item)) {
       const positions = new Map()
       for (const [index, row] of rows.entries()) {
-        const key = printReferenceKey(reference(row))
+        const key = certKey(reference(row))
         if (!positions.has(key)) positions.set(key, index)
       }
-      for (let j = i; j < queue.length; j++) queue[j].position = positions.get(printReferenceKey(queue[j]))
+      for (let j = i; j < queue.length; j++) queue[j].position = positions.get(certKey(queue[j]))
       indexed = true
     }
     if (matches(rows[item.position], item)) return i

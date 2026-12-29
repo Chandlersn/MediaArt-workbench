@@ -33,6 +33,72 @@ describe('Certificate ledger imports', () => {
     assert.deepEqual(linkCertificateRows(rows, players, [], '', 'id').map(r => r.playerId), [0, 1, 2, ''])
   })
 
+  it('按指定项目匹配同名选手，保留台账中独立填写的项目名称和组别', () => {
+    const players = [
+      { id: 'foreign', projectId: 'q', name: '甲', orgName: '艺术团' },
+      { id: 'legacy', name: '甲', orgName: '艺术团' },
+      { id: 'local', projectId: 'p', name: '甲', orgName: '艺术团', category: '声乐' },
+      { id: 'foreign-only', projectId: 'q', name: '乙', orgName: '艺术团' }
+    ]
+    const rows = [
+      { playerName: '甲', orgName: '艺术团', projectName: '印制用名', groupName: '少年组' },
+      { playerName: '乙', orgName: '艺术团', groupName: '' }
+    ]
+    const projects = [{ id: 'p', name: '项目名称' }]
+    const linked = linkCertificateRows(rows, players, [], 'p', 'batch', projects)
+    assert.deepEqual(linked.map(r => [r.playerId, r.projectName, r.groupName]), [
+      ['local', '印制用名', '少年组'], ['', '项目名称', '']
+    ])
+    const independent = linkCertificateRows(rows, players, [], '', 'batch', projects)
+    assert.equal(independent[0].projectId, '')
+    assert.equal(independent[0].projectName, '印制用名')
+    assert.equal(independent[1].projectName, '')
+  })
+
+  it('兼容旧十二列与重新排列的新版明细，不把组别解释为类别或等级', async () => {
+    const { parseCertificateFile } = await import('../../src/services/certificateImport.js')
+    const { write, utils } = await import('xlsx')
+    const book = utils.book_new()
+    const legacy = ['序号', '赛事阶段', '证书编号', '选手姓名', '组别', '奖项', '作品名称',
+      '指导老师', '选送机构（校区）', '语种', '晋级情况', '打包核对']
+    const old = utils.aoa_to_sheet([
+      ['旧版'], legacy, ['1', '省级展演', '00001', '甲', '甲组', '金奖', '作品', '老师', '机构', '', '', ''],
+      legacy, ['2', '全国展演', 'Q123', '乙', '', '银奖', '（国赛未收录）', '老师', '机构', '', '', '']
+    ])
+    utils.book_append_sheet(book, old, '01-艺术团')
+    utils.book_append_sheet(book, utils.aoa_to_sheet([
+      ['赛事阶段', '选手姓名', '项目名称', '艺术类别', '证书编号', '参赛组别', '专业等级', '选送机构'],
+      ['复核', '丙', '展演', '声乐', 'C03', '合唱组', '五级', '机构']
+    ]), '02-另一艺术团')
+    const bytes = write(book, { type: 'array', bookType: 'xlsx' })
+    const { rows } = await parseCertificateFile({ name: '旧版.xlsx', arrayBuffer: async () => bytes })
+    assert.deepEqual(rows.map(r => [r.certNumber, r.groupName, r.category, r.level, r.projectName]), [
+      ['00001', '甲组', '', '', ''], ['Q123', '', '', '', ''], ['C03', '合唱组', '声乐', '五级', '展演']
+    ])
+    assert.equal(rows[0].instructor, '老师')
+    assert.equal(rows[1].missingWorkName, 1)
+    assert.equal(rows[2].orgName, '机构')
+  })
+
+  it('带汇总和不带汇总两种台账无损保留四个独立字段及原打包列顺序', async () => {
+    const { buildCertificateWorkbook } = await import('../../src/services/certificateExport.js')
+    const { parseCertificateFile } = await import('../../src/services/certificateImport.js')
+    const { write, utils } = await import('xlsx')
+    const source = {
+      certNumber: '0007', certRound: '复核', playerName: '甲', orgName: '艺术团', packed: '已打包',
+      groupName: '乙组', category: '器乐', level: '007', projectName: '联合展演_x0041_（冬季）'
+    }
+    for (const includeSummaries of [true, false]) {
+      const { workbook } = buildCertificateWorkbook([source], { includeSummaries })
+      const table = utils.sheet_to_json(workbook.Sheets['01-艺术团'], { header: 1 })
+      assert.deepEqual(table.at(-2).slice(11), ['打包核对', '艺术类别', '专业等级', '项目名称'])
+      const bytes = write(workbook, { type: 'array', bookType: 'xlsx' })
+      const { rows } = await parseCertificateFile({ name: '台账.xlsx', arrayBuffer: async () => bytes })
+      assert.equal(rows.length, 1)
+      for (const [key, value] of Object.entries(source)) assert.equal(rows[0][key], value, key)
+    }
+  })
+
   it('round-trips both competition stages using the on-demand Excel modules in memory', async () => {
     const { buildCertificateWorkbook } = await import('../../src/services/certificateExport.js')
     const { parseCertificateFile } = await import('../../src/services/certificateImport.js')

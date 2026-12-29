@@ -4,68 +4,66 @@
 
 # MediaArt Workbench
 
-**Run an arts competition on your own computer** from the first registration spreadsheet to the last certificate delivery.
+**A local workspace for arts competitions and showcases.**<br>
+Use one roster for scheduling, scoring, awards and certificate delivery.
 
 [简体中文](README.md) · **English**
 
-[Quick start](#quick-start) · [Try the sample](#try-the-sample) · [Event guide](docs/workflows.en.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
+[Quick start](#quick-start) · [Try the sample](#try-the-sample) · [Event guide](docs/workflows.en.md) · [Codex and WorkBuddy](#filing-records-with-codex-or-workbuddy) · [Changelog](CHANGELOG.md)
+
+**Source on main v2.32.0** · [Windows release v2.16.0](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0) · [MIT](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/report-dark.png">
-  <img src="docs/images/report.png" alt="Project dashboard with 112 registrations, 83% of attendance records confirmed, 72% of certificates received and seven outstanding tasks" width="100%">
+  <img src="docs/images/report.png" alt="The Winter Youth Showcase dashboard lists outstanding scores, performance slots and certificate deliveries by round" width="100%">
 </picture>
 
-Project dashboard · v2.8.0 · Sample data · [Narrow screen preview](docs/images/report-mobile.png)
+Project dashboard · Sample data · [Narrow screen](docs/images/report-mobile.png) · [Project tasks](docs/images/desk.png)
 
 </div>
 
 ## Running an event
 
-In the example above, 78 performers have checked in and 70 have scores. Select **已到场待记分** to open score entry for the preliminary round. When performers advance, the finals coordinator can see who still needs a slot. The original running order and scores stay with the preliminary round.
+In the preliminary round above, 78 performers checked in and 70 have scores. Select **成绩录入** next to **已到场待记分** to enter the remaining eight scores. The finals coordinator can open **出场编排** to schedule the 12 performers waiting for slots. The preliminary running order and scores remain available.
 
-The application interface is in Simplified Chinese. This README and the [English event guide](docs/workflows.en.md) include the on-screen labels so you can follow along.
+The interface is in Simplified Chinese. This page and the [English event guide](docs/workflows.en.md) include the labels you will see in the app.
 
-| Stage | What the team does | What you keep |
-| --- | --- | --- |
-| [Registration](docs/workflows.en.md#registration-and-files) | Merge Excel and CSV files, review duplicates and follow up on missing documents by organization. | Participant files, outstanding items and follow-up dates |
-| [Event day](docs/workflows.en.md#event-day) | Schedule performances, check performers in by number, paste scores and resolve ties at the cutoff. | Running orders, group rankings and advancement history |
-| [Awards and printing](docs/workflows.en.md#awards-and-printing) | Assign awards, reuse registration details and print through PrintPress or Workbench. | Award review sheets, certificate batches and built-in print history |
-| [Delivery](docs/workflows.en.md#certificate-delivery) | Scan certificates by recipient, record pickup or shipping and confirm receipt manually. | A manifest for each handoff, including cancelled deliveries |
-| [Reporting](docs/workflows.en.md#project-dashboard) | Review progress by round, organization and batch. View project finances with the appropriate permissions. | A copyable summary and an Excel workbook |
+| Task | How it works |
+| --- | --- |
+| Combine registrations | Set up [rounds](docs/workflows.en.md#competition-stages), then [download a template](docs/workflows.en.md#import-templates) with your saved fields. Merge Excel and CSV files and review duplicates and missing documents. [Import preview](docs/images/registration.png) |
+| Schedule performances once | Use the same running numbers for [check-in, scoring and advancement](docs/workflows.en.md#event-day). Generate [programs for organizers, hosts, stage crew and audiences](docs/workflows.en.md#event-program) from the saved schedule. |
+| Prepare supplies and manage costs | [Reusable supply lists](docs/workflows.en.md#supply-lists) total quantities by unit and produce preparation and issue checklists. Manage rates, wages and reimbursements in [project costs](docs/workflows.en.md#project-costs-and-payments), with people and expense types shared across projects. |
+| Issue and deliver certificates | Assign [awards](docs/workflows.en.md#awards-and-printing) by rank or score. Check certificate numbers and fields, then [scan certificates by recipient](docs/workflows.en.md#certificate-delivery) and record shipping, pickup and receipt. [Delivery list](docs/images/delivery.png) |
+| Close the project | Export a [project report](docs/workflows.en.md#project-dashboard) and carry figures into a [project review](docs/workflows.en.md#write-a-project-review). Keep notes, venue records and lessons learned in [business libraries](docs/workflows.en.md#business-libraries). |
 
-**New in 2.14 · [Connect PrintPress from Home](docs/workflows.en.md#printpress-handoff)**
+| [Event program](docs/images/program-sheet.png) | [Supply list](docs/images/supply-sheet.png) |
+| --- | --- |
+| [![Generate a program with the original running numbers and times](docs/images/program-sheet.png)](docs/images/program-sheet.png) | [![Reuse supplies and total quantities by unit](docs/images/supply-sheet.png)](docs/images/supply-sheet.png) |
 
-Select 批印坊 next to the date on Home to check the detected version, scan again or choose an installation. Confirm the executable before running a test in a temporary folder. Built-in printing and spreadsheet export remain available. The resource library now supports folder search and pagination. [10,000-file benchmark](docs/性能验证.md)
+## From awards to PrintPress
 
-**[Project tasks](docs/workflows.en.md#project-tasks).** Select a project once, then open the right round, certificate batch or delivery list from Home. Check missing files on demand or [review possible duplicates, missing scores and advancement records](docs/workflows.en.md#registration-and-score-checks). [Desktop](docs/images/desk.png) · [Narrow screen](docs/images/desk-mobile.png)
+Open **赛事现场 → 评奖与制证**. Switch between [award review](docs/images/awards.png) and [certificate fields](docs/images/awards-fields.png) without losing your draft. Editing certificate text leaves the rankings intact.
 
-**Codex and WorkBuddy.** Copy your local MCP configuration from Help (使用说明) in the desktop app. Ask your assistant for a progress report or certificate check. Participant rows stay in Workbench. [Connection guide and prompts](docs/external-tools.en.md)
+| Art category | Proficiency level | Group | Round | Project name |
+| --- | --- | --- | --- | --- |
+| Piano solo | Grade 8 | Junior | Provincial showcase | Winter Arts Showcase |
 
-> Use mediaart to check outstanding tasks and missing files for Winter Showcase. Give me the three highest priorities. Ask me to choose if several projects match. List unverified files separately. Read only.
+PrintPress (批印坊) receives **11 separate fields**. The five shown above travel alongside the certificate number, name, award, work title, instructor and submitting organization. Running numbers, scores and ranks stay on the review sheet.
 
-**PrintPress handoff.** Workbench manages registrations, awards, certificate numbers and delivery. The Windows desktop app can send a reviewed list to a local copy of PrintPress (批印坊). Reuse an existing list and template, then check a proof before printing. Review recent PrintPress jobs in Workbench and confirm physical output at the printer. [Preview the handoff](docs/images/printpress.png) · [See which fields are shared](docs/workflows.en.md#printpress-handoff)
+1. On the Windows desktop, select **批印坊** on Home and check the detected installation. You can also download a single Excel sheet without installing PrintPress.
+2. After issuing a batch, select **核对批印坊名单**. The first eight columns keep their names and order. The three new columns are art category, proficiency level and project name. Check any older group labels flagged for review.
+3. Confirm the handoff, select a template in PrintPress, bind fields by column name and review a proof before printing. For future imports, keep the full ledger workbook. The print sheet contains only layout data.
+
+[Handoff preview](docs/images/printpress.png) · [Field sources and earlier certificates](docs/workflows.en.md#certificate-fields-and-sync) · [Connection and reprints](docs/workflows.en.md#printpress-handoff)
 
 ## Quick start
 
+| Choose a version | Start here |
+| --- | --- |
+| **v2.32.0** with the features shown above | [Run from source](#run-from-source) or [build the Windows installer](#development-and-testing). `MediaArt-Workbench-2.32.0-win-x64.exe` is a local build and has not been published to GitHub Releases. |
+| **v2.16.0** prebuilt release | [Windows x64 installer](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [Release notes](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0). This earlier version predates the certificate workflow, program formats and supply lists shown here. |
+
 ### Windows desktop
-
-The local build `MediaArt-Workbench-2.28.0-win-x64.exe` can [prepare a project review](docs/workflows.en.md#write-a-project-review) from a completed project. Check the figures, add your own lessons and resume longer drafts in the same tab.
-
-The workbench generates [import templates from saved fields](docs/workflows.en.md#import-templates). Download a blank form in Settings (设置 → 导入模板下载) or on a list page. Excel files include choices and entry hints. Preview checks the latest field settings again.
-
-Version 2.26.0 added [project presets](docs/workflows.en.md#project-presets) and a [visual certificate numbering tool](docs/workflows.en.md#certificate-numbering). Choose a competition, class, performance or exhibition to start with matching stages and optional fields. Press `Ctrl+K` and search for 证书编号 to choose a format and check the next three numbers.
-
-Version 2.25.0 added a [guided overview](docs/workflows.en.md#project-setup). Start with a project or an existing registration file, then follow a suggestion based on the selected project.
-
-Version 2.24.0 added [reusable art categories](docs/workflows.en.md#registration-and-files) and [archive tools](docs/workflows.en.md#archive-management) for batch uploads, file search, duplicate filenames and undoing deletions.
-
-Version 2.23.0 introduced [business libraries](docs/workflows.en.md#business-libraries). Group cards by activity, define fields, link records to projects, organizations or participants and export filtered results to Excel. Start a linked review from the dashboard after closing a project.
-
-[Project costs and payments](docs/workflows.en.md#project-costs-and-payments) support [custom stages](docs/workflows.en.md#competition-stages). People, expenses and vendors share the same directory as finance, with multiple rates per person and [reusable groups for quick entry](docs/workflows.en.md#multiple-rates-quick-entry-and-reusable-groups). The download links below point to the published 2.16.0 release.
-
-Version 2.16.0 adds [custom fields](docs/workflows.en.md#custom-fields) to projects, organizations and entrants. Keep a field on one record or reuse it on new forms and import templates. Each new record starts with blank values.
-
-[Download for Windows x64](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256 checksum](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [Release notes](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0)
 
 The unsigned installer includes Python and SQLite. Before upgrading, quit the previous version and back up the working directory and any custom archive locations. Run the installer, then open the desktop shortcut.
 
@@ -99,11 +97,19 @@ To practice without changing the roster, open **概览 → 上手模式 → 用�
 To test a real import, use a test project.
 
 1. Add an organization under **机构**, then select it when creating a test project under **项目**. Save the [sample CSV](docs/examples/registration.csv). It contains three fictional entries, two for 李青 and one for 陈云.
-2. Select **创建并导入报名** and choose the CSV. Check the project and organization carried over from the form, along with the work titles and instructors in the file.
+2. Select **创建并导入报名** and choose the CSV. Check the project and organization carried over from the form. The sample keeps 钢琴 (piano), 八级 (Grade 8) and 少年组 (junior) in separate columns for category, level and group.
 3. With an empty roster, the preview shows **已选 2 / 3 人**. The second entry for 李青 is marked **疑似重复** and left unchecked for review. Previewing the file leaves the roster unchanged.
 4. Select **导入所选 2 人** to import the two checked entries. Choose **去编排** to schedule the preliminary round. Before you assign slots, the project dashboard (**项目看板**) shows two registrations and two participants awaiting a slot.
 
-[Registration preview](docs/images/registration.png) · [Certificate packing](docs/images/delivery.png) · [Full event guide](docs/workflows.en.md)
+## Filing records with Codex or WorkBuddy
+
+In the desktop app, open Help (使用说明) and copy the local MCP configuration into your preferred client. Start with a read-only request.
+
+> Use mediaart to check outstanding tasks and missing files for Winter Showcase. Give me the three highest priorities. Ask me to choose if several projects match. List unverified files separately. Read only.
+
+To file meeting notes or a project review, select **复制助手指令** in a library or on a closed project's dashboard. Your assistant can prepare up to 20 drafts using the library's current fields. Edit the drafts, exclude duplicate titles and confirm which records to save. You can also save local archive copies. Share only material suitable for the assistant you choose.
+
+[Setup and sample prompts](docs/external-tools.en.md) · [Draft review](docs/images/agent-review.png) · [Batch filing and local copies](docs/workflows.en.md#batch-filing-and-local-copies)
 
 ## Data and backups
 

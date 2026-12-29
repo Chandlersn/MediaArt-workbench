@@ -2,11 +2,12 @@
   <div class="events desk-page">
     <PageHeader title="赛事现场" description="按项目和赛段编排，出场号贯穿签到、记分和晋级。">
       <template #actions>
+        <LocalApps v-if="run && ['program', 'awards'].includes(tab)" />
         <span v-if="overview && !overview.canEdit" class="ev-tag">只读</span>
         <button v-if="project && !project.removed" class="btn-secondary" :disabled="locked" @click="router.push({ path: '/reports', query: { project: projectId } })"><WorkspaceIcon name="chart" :size="16" />项目看板</button>
         <button class="btn-secondary" :disabled="locked" @click="refresh"><WorkspaceIcon name="refresh" :size="16" />刷新</button>
-        <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(false)"><WorkspaceIcon name="download" :size="16" />导出出场与签到表</button>
-        <button v-if="run" class="btn-secondary" :disabled="locked || dirty" @click="download(true)"><WorkspaceIcon name="download" :size="16" />导出成绩表</button>
+        <button v-if="run && !['program', 'awards'].includes(tab)" class="btn-secondary" :disabled="locked || dirty" @click="download(false)"><WorkspaceIcon name="download" :size="16" />导出出场与签到表</button>
+        <button v-if="run && !['program', 'awards'].includes(tab)" class="btn-secondary" :disabled="locked || dirty" @click="download(true)"><WorkspaceIcon name="download" :size="16" />导出成绩表</button>
       </template>
     </PageHeader>
     <section v-if="overview" class="ev-box ev-controls">
@@ -25,7 +26,7 @@
         <RouterLink v-if="!loading && (project ? !project.removed : !route.query.project) && (!run || editable)"
           :class="{ 'ev-right': !run }" :to="intakeTarget">合并报名表</RouterLink>
       </div>
-      <div v-if="run" class="ev-metrics">
+      <div v-if="run && tab !== 'awards'" class="ev-metrics">
         <div><small>出场人数</small><b>{{ rows.length }}</b></div>
         <div><small>已签到</small><b>{{ counts.present }}</b></div>
         <div><small>待签到</small><b>{{ counts.pending }}</b></div>
@@ -33,7 +34,7 @@
         <div><small>已记分</small><b>{{ counts.scored }}</b></div>
         <div><small>已晋级</small><b>{{ counts.advanced }}</b></div>
       </div>
-      <div v-if="run" class="ev-meter" aria-hidden="true"><i :style="{width: percent(counts.present)}"></i><i :style="{width: percent(counts.absent)}"></i></div>
+      <div v-if="run && tab !== 'awards'" class="ev-meter" aria-hidden="true"><i :style="{width: percent(counts.present)}"></i><i :style="{width: percent(counts.absent)}"></i></div>
     </section>
     <p v-if="problem" class="ev-warn" role="alert">{{ problem }}</p>
     <p v-if="loading" role="status">正在核对本场名单…</p>
@@ -50,9 +51,11 @@
         <span v-if="counts.changed">{{ counts.changed }} 人的报名信息有变化，已暂停对这些选手的操作。请在选手详情核对。</span>
       </div>
       <section class="ev-box">
+        <p v-if="!run && editable" class="ev-sub">保存出场编排后，即可在「节目单」按组导出或交给批印坊。</p>
         <SchedulePanel v-if="tab === 'plan'" :key="projectId + stage + detail.rosterRevision + (run?.revision || '')"
           :detail="detail" :extra="extra" :project="project" :stage="stage" :today="overview.today"
           :busy="locked" :submit="submit" :editable="editable" @dirty="setDirty" />
+        <ProgramSheet v-else-if="tab === 'program'" :entries="rows" :players="detail.players" :run="run" />
         <CheckinPanel v-else-if="tab === 'attendance'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" />
         <ScorePanel v-else-if="tab === 'scores'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" @dirty="setDirty" />
         <AwardPanel v-else-if="tab === 'awards'" :run="run" :editable="editable" :stage-names="stagesFor(project, overview.stageNames)"
@@ -68,13 +71,14 @@
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { stagesFor } from '../utils/stages.js'
 import PageHeader from '../components/PageHeader.vue'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { get, post } from '../services/http.js'
 import { useConfirmDialog } from '../composables/useConfirmDialog.js'
 import { useToast } from '../composables/useToast.js'
 import { getAuthSession } from '../utils/auth-constants.js'
-import { timetable, exportEvent } from '../utils/eventDay.js'
+import { savedTimetable, exportEvent } from '../utils/eventDay.js'
+import LocalApps from '../components/LocalApps.vue'
 import SchedulePanel from '../components/events/SchedulePanel.vue'
 import CheckinPanel from '../components/events/CheckinPanel.vue'
 import ScorePanel from '../components/events/ScorePanel.vue'
@@ -82,11 +86,12 @@ import AwardPanel from '../components/events/AwardPanel.vue'
 import ResultsPanel from '../components/events/ResultsPanel.vue'
 import '../components/events/events.css'
 
+const ProgramSheet = defineAsyncComponent(() => import('../components/ProgramSheet.vue'))
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
 const { confirm } = useConfirmDialog()
-const tabs = [{ id: 'plan', title: '出场编排' }, { id: 'attendance', title: '现场签到' },
+const tabs = [{ id: 'plan', title: '出场编排' }, { id: 'program', title: '节目单' }, { id: 'attendance', title: '现场签到' },
   { id: 'scores', title: '成绩录入' }, { id: 'results', title: '排名与晋级' }, { id: 'awards', title: '评奖与制证' }]
 const tab = ref('plan')
 const overview = shallowRef(null)
@@ -98,6 +103,10 @@ const busy = ref(false)
 const dirty = ref(false)
 const problem = ref('')
 const project = computed(() => overview.value?.projects.find(p => p.id === projectId.value))
+const workspace = inject('workspaceProject', ref(''))
+watch(project, selected => {
+  if (route.name === 'Events') workspace.value = selected && !selected.removed ? selected.id : ''
+})
 const intakeTarget = computed(() => ({
   path: '/intake',
   query: {
@@ -134,11 +143,11 @@ const current = () => alive && getAuthSession() === session
 
 async function chooseProject(event) {
   const field = event.target
-  if (await router.replace({ path: '/events', query: { project: field.value } })) field.value = projectId.value
+  if (await router.replace({ path: '/events', query: { project: field.value, tab: tab.value === 'program' ? 'program' : undefined } })) field.value = projectId.value
 }
 async function chooseStage(event) {
   const field = event.target
-  if (await router.replace({ path: '/events', query: { project: projectId.value, stage: field.value } })) field.value = stage.value
+  if (await router.replace({ path: '/events', query: { project: projectId.value, stage: field.value, tab: ['program', 'awards'].includes(tab.value) ? tab.value : undefined } })) field.value = stage.value
 }
 async function mayLeave() {
   if (busy.value) {
@@ -149,7 +158,12 @@ async function mayLeave() {
   return confirm({ title: '有尚未保存的修改', message: '离开会丢弃本页未保存的内容。', confirmText: '丢弃修改' })
 }
 async function switchTab(id) {
-  if (tab.value === id || !await mayLeave()) return
+  if (tab.value === id || locked.value) return
+  // Load the schedule and programme fields together only for the read-only output tab.
+  if (id === 'program' || tab.value === 'program') {
+    return router.replace({ path: '/events', query: { ...route.query, project: projectId.value, stage: stage.value, tab: id } })
+  }
+  if (!await mayLeave()) return
   dirty.value = false
   tab.value = id
 }
@@ -178,14 +192,23 @@ async function load(preferred) {
     if (targetProject && !selected) problem.value = '指定项目已不可用，请重新选择项目。'
     else if (targetStage && !stage.value) problem.value = '本项目暂无该赛段的名单，请重新选择赛段或合并报名表。'
     if (!stage.value) return
+    const exactStage = projectId.value === route.query.project && stage.value === route.query.stage
+    const requested = route.query.tab
+    const validTab = requested === 'program' || (exactStage && tabs.some(t => t.id === requested))
+    const nextTab = preferred || (validTab ? requested : 'attendance')
     const query = new URLSearchParams({ projectId: projectId.value, stage: stage.value })
+    if (nextTab === 'program') query.set('view', 'program')
     const data = await get('/api/data/events?' + query)
     if (!current() || generation !== request) return
-    if (data.run) data.entries = timetable(data.entries, data.run)
+    if (data.run) {
+      if (data.run.projectId !== projectId.value || data.run.stage !== stage.value ||
+          (nextTab === 'program' && !Array.isArray(data.players))) {
+        throw new Error('无法核对本场数据，请刷新或升级工作台。')
+      }
+      data.entries = savedTimetable(data.entries, data.run)
+    }
     detail.value = data
-    const requested = projectId.value === route.query.project && stage.value === route.query.stage &&
-      tabs.some(t => t.id === route.query.tab) ? route.query.tab : 'attendance'
-    tab.value = data.run ? (preferred || requested) : 'plan'
+    tab.value = data.run ? nextTab : 'plan'
   } catch (e) { if (request === generation) problem.value = e.message }
   finally { if (request === generation) loading.value = false }
 }
@@ -215,7 +238,8 @@ async function submit(action, payload) {
   } finally { busy.value = false }
   // The write has committed. Keep event controls locked while refreshing,
   // but allow navigation away. load() discards results after unmount.
-  await load(['plan', 'append'].includes(action) ? 'attendance' : 'results')
+  const afterPlan = route.query.tab === 'program' ? 'program' : 'attendance'
+  await load(['plan', 'append'].includes(action) ? afterPlan : 'results')
   return result
 }
 async function download(scores) {

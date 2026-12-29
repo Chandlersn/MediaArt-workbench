@@ -115,6 +115,76 @@ describe('Certificate workflow', () => {
     assert.equal(store.activeSessionId, server.certificates[0].sessionId)
   })
 
+  it('独立同步艺术类别、专业等级、项目名称，只读取本次报名的组别', async () => {
+    const projects = [{ id: 'p', name: '春季音乐会' }, { id: 'q', name: '联合展演' }]
+    const scope = { projectId: 'p', stage: 'province' }
+    const base = { ...scope, name: '同名', category: '钢琴', level: '八级' }
+    const group = { name: '组别', value: '少年组' }
+    const team = { name: '参赛组别', value: ' 双人组 ' }
+    const players = [
+      { projectName: '旧名称', extraFields: [group, team] },
+      { projectId: 'q', extraFields: [group] },
+      { extraFields: [{ name: '赛程分组', value: '钢琴 · 八级' }] },
+      { extraFields: [group], customFields: { registrationScope: { ...scope, projectId: 'q' } } },
+      { extraFields: [group], customFields: { registrationScope: { ...scope, stage: '决选' } } },
+      { stage: '决选', customFields: { registrationScope: scope, workName: '初选作品' }, extraFields: [team] },
+      { extraFields: [group], customFields: { registrationScope: scope } },
+      { extraFields: [{ name: '参赛组别', value: '错误'.repeat(101) }, group] }
+    ].map((extra, i) => ({ ...base, id: String(i), ...extra }))
+    const { store, server } = workflow()
+    await store.syncFromPlayers(players, [], { ...syncOptions, projects })
+    assert.ok(server.certificates.every(c => c.category === '钢琴' && c.level === '八级'))
+    assert.deepEqual(server.certificates.map(c => c.groupName), ['双人组', '少年组', '', '', '', '', '少年组', '少年组'])
+    assert.equal(server.certificates[5].workName, '初选作品')
+    assert.equal(server.certificates[0].projectName, '春季音乐会')
+    assert.equal(server.certificates[1].projectName, '联合展演')
+  })
+
+  it('普通证书仅补齐独立字段的空值，保留编辑和批改后的项目、组别与专业信息', async () => {
+    const { store, server } = workflow({ certificates: [previousCertificate] })
+    const players = [{
+      id: 'a', name: '新姓名', projectId: 'project-a', stage: 'province', category: '声乐', level: '十级',
+      extraFields: [{ name: '组别', value: '青年组' }]
+    }]
+    const projects = [{ id: 'project-a', name: '项目原名' }]
+    await store.syncFromPlayers(players, [], { ...syncOptions, projects })
+    const detail = c => [c.projectName, c.category, c.level, c.groupName]
+    assert.deepEqual(detail(server.certificates[0]), ['项目原名', '声乐', '十级', '青年组'])
+    await store.updateCert('P0001', { projectName: '人工名称', groupName: '甲组' }, 's1')
+    await store.patchCerts([previousCertificate], { category: '舞蹈', level: '初级' })
+    await store.saveCert({ certNumber: 'P0001', sessionId: 's1', packed: '已打包' })
+    await store.syncFromPlayers(players, [], { ...syncOptions, projects })
+    assert.deepEqual(detail(server.certificates[0]), ['人工名称', '舞蹈', '初级', '甲组'])
+    assert.equal(server.certificates[0].packed, '已打包')
+    assert.equal(server.certificates[0].workName, 'Manual title')
+  })
+
+  it('现场颁发的证书按导入标记或批次类型整行保留，全为快照时不提交写入', async () => {
+    const snapshot = {
+      ...previousCertificate, category: '原类别', groupName: '', level: '原等级',
+      orgName: '现场机构', projectName: '项目原名', updatedAt: '现场确认时间'
+    }
+    const certificates = [
+      { ...snapshot, importId: 'event:001' },
+      { ...snapshot, playerId: 'b', certNumber: 'P0002', sessionId: 's2' }
+    ]
+    const { store, server, calls } = workflow({
+      certificates, certSettings: { sessionMeta: { s2: { kind: 'event' } } }
+    })
+    const players = ['a', 'b'].map(id => ({
+      id, name: '新姓名', projectId: 'project-a', stage: 'province', category: '新类别', level: '新等级',
+      orgName: '新机构', customFields: { instructor: '后补老师' },
+      extraFields: [{ name: '组别', value: '新组别' }]
+    }))
+    const options = { ...syncOptions, projects: [{ id: 'project-a', name: '项目新名' }] }
+    const result = await store.syncFromPlayers(players, [], options)
+    assert.deepEqual(result, { updated: 0, created: 0, skipped: 2 })
+    assert.deepEqual(calls.writes, [])
+    await store.syncFromPlayers([...players, { ...players[0], id: 'c' }], [], options)
+    assert.deepEqual(server.certificates.slice(0, 2), certificates)
+    assert.equal(server.certificates.length, 3)
+  })
+
   it('repeated synchronization updates the original batch without an empty new batch', async () => {
     const { store, server, calls } = workflow({ certificates: [previousCertificate] })
     const result = await store.syncFromPlayers([{ id: 'a', name: 'Updated', projectId: 'project-a' }], [], syncOptions)
@@ -317,6 +387,15 @@ describe('Certificate workflow', () => {
 
 describe('证书增量保存', () => {
   const setup = () => workflow({ certificates: [previousCertificate, otherCertificate] }, undefined, true)
+  it('新增证书字段可增量保存，后续批量操作保留完整快照', async () => {
+    const { store, calls, server } = setup()
+    const fields = { projectName: '秋季展演', category: '曲艺', level: '二级', groupName: '甲组' }
+    await store.updateCert('P0001', fields, 's1')
+    assert.deepEqual(calls.writes[0]._certificateEdit, { before: previousCertificate, changes: fields })
+    await store.patchCerts([previousCertificate], { packed: '已打包' })
+    assert.deepEqual(server.certificates[0], { ...previousCertificate, ...fields, packed: '已打包' })
+    assert.deepEqual(server.certificates[1], otherCertificate)
+  })
   it('位置提示过期时仍按批次和编号更新，整批操作前重新核对版本', async () => {
     const { store, calls, server } = setup()
     await store.loadCertificates()

@@ -21,6 +21,7 @@ def test_review_uses_ledger_ordered_by_request_and_exposes_only_print_fields(wor
     api = workflow_api
     api.save(certificates=[
         cert('001', groupName='少儿组', award='金奖', certRound='初赛', workName='晨光',
+             category='民乐', level='八级', projectName='新年音乐会',
              instructor='陈老师', orgName='青禾', receivingOrg='代收分校', playerId='private-id'),
         cert('001', sessionId='spring', playerName='其他批次'),
         cert('002', isWithdrawn=1), cert('003', award='已退赛'), cert('004', playerName='许远'),
@@ -33,9 +34,11 @@ def test_review_uses_ledger_ordered_by_request_and_exposes_only_print_fields(wor
     assert result['headers']['Cache-Control'] == 'no-store'
     assert result['body'] == {
         'success': True,
+        'columns': ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构',
+                    '艺术类别', '专业等级', '项目名称'],
         'rows': [
-            ['004', '许远', '', '', '', '', '', ''],
-            ['001', '周林', '少儿组', '金奖', '初赛', '晨光', '陈老师', '青禾'],
+            ['004', '许远', '', '', '', '', '', '', '', '', ''],
+            ['001', '周林', '少儿组', '金奖', '初赛', '晨光', '陈老师', '青禾', '民乐', '八级', '新年音乐会'],
         ],
         'withdrawn': ['003', '002'],
     }

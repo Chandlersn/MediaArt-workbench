@@ -1,3 +1,1 @@
-# -*- coding: utf-8 -*-
-"""打印体系路由包（底图 + 勾选字段 → 批量生成 → 打印 / 归档 / 留痕）。
-"""
+"""Local PrintPress handoff, with no in-app print engine."""

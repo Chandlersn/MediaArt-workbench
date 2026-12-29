@@ -46,10 +46,10 @@
       <p v-if="editing && !valid" class="ev-hint">请填写场地、开场时间和有效的整数时长。每人 1 至 240 分钟。</p>
       <div class="ev-table">
         <table>
-          <thead><tr><th>出场号</th><th>预计时间</th><th>分组</th><th>姓名</th><th>机构</th><th v-if="editing">调整顺序</th></tr></thead>
+          <thead><tr><th>出场号</th><th>预计时间</th><th>艺术类别</th><th>专业等级</th><th>姓名</th><th>机构</th><th v-if="editing">调整顺序</th></tr></thead>
           <tbody>
             <tr v-for="r in visible" :key="r.playerId">
-              <td class="ev-no">{{ r.number }}</td><td>{{ r.time }}</td><td>{{ r.group }}</td><td>{{ r.name }}</td><td>{{ r.orgName || '—' }}</td>
+              <td class="ev-no">{{ r.number }}</td><td>{{ r.time }}</td><td>{{ r.category || '—' }}</td><td>{{ r.level || '—' }}</td><td>{{ r.name }}</td><td>{{ r.orgName || '—' }}</td>
               <td v-if="editing">
                 <button class="ev-link" :disabled="busy || r.position === offset + 1" @click="move(r, -1)">上移</button>
                 <button class="ev-link" :disabled="busy || r.position === offset + rows.length" @click="move(r, 1)">下移</button>
@@ -84,12 +84,12 @@ const mode = ref('spread')
 const order = shallowRef([])
 const page = ref(1)
 const size = 30
-const offset = computed(() => appending.value ? props.detail.entries.length : 0)
+const offset = computed(() => appending.value ? (props.detail.entries.at(-1)?.position || 0) : 0)
 const canReplace = computed(() => props.detail.entries.every(r => r.attendance === 'pending'))
-const rows = computed(() => timetable(editing.value ? order.value : props.detail.entries, editing.value ? form : run || form, offset.value))
+const rows = computed(() => editing.value ? timetable(order.value, form, offset.value) : props.detail.entries)
 const visible = computed(() => rows.value.slice((page.value - 1) * size, page.value * size))
 const summary = computed(() => {
-  const end = finishTime(editing.value ? form : run || form, rows.value.length + offset.value)
+  const end = finishTime(editing.value ? form : run || form, rows.value.at(-1)?.position || 0)
   return rows.value.length + ' 人' + (end ? ' · 预计结束 ' + end : '')
 })
 const within = (number, min, max) => Number.isInteger(number) && number >= min && number <= max

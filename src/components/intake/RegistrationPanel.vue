@@ -86,14 +86,14 @@
         </p>
         <div class="table-box">
           <table>
-            <thead><tr><th>选择</th><th>姓名 / 来源</th><th>机构 / 项目</th><th>类别 / 赛段</th><th v-if="hasWork">作品名称 / 指导老师</th><th v-if="hasExtra">自定义字段</th><th>联系电话</th><th>核对结果</th></tr></thead>
+            <thead><tr><th>选择</th><th>姓名 / 来源</th><th>机构 / 项目</th><th>艺术类别</th><th>专业等级</th><th>赛段</th><th v-if="hasWork">作品名称</th><th v-if="hasWork">指导老师</th><th v-if="hasExtra">自定义字段</th><th>联系电话</th><th>核对结果</th></tr></thead>
             <tbody>
               <tr v-for="r in visible" :key="r.index">
                 <td><input type="checkbox" :aria-label="'导入 ' + r.player.name" v-model="r.checked" @change="markChoice(r)" :disabled="locked || !!r.error"></td>
                 <td><b>{{ r.player.name || '缺少姓名' }}</b><small>{{ r.source }}</small></td>
                 <td>{{ context.orgNames.get(r.player.org_id) || '未分配' }}<small>{{ context.projectNames.get(r.player.project_id) || '未分配' }}</small></td>
-                <td>{{ [r.player.category, r.player.level].filter(Boolean).join(' · ') || '—' }}<small>{{ r.player.stage }}</small></td>
-                <td v-if="hasWork">{{ r.player.customFields?.workName || '—' }}<small>{{ r.player.customFields?.instructor || '—' }}</small></td>
+                <td>{{ r.player.category || '—' }}</td><td>{{ r.player.level || '—' }}</td><td>{{ r.player.stage }}</td>
+                <td v-if="hasWork">{{ r.player.customFields?.workName || '—' }}</td><td v-if="hasWork">{{ r.player.customFields?.instructor || '—' }}</td>
                 <td v-if="hasExtra"><small v-for="[name, value] in r.extras" :key="name">{{ name }} · {{ value }}</small></td>
                 <td>{{ r.player.phone || '—' }}</td>
                 <td :class="r.error || r.duplicate || r.review ? 'warn' : 'good'">{{ r.error || (r.duplicate ? '疑似重复' : r.review ? '跨项目待核对' : '可导入') }}</td>
@@ -139,7 +139,7 @@ const unknownFields = computed(() => {
   for (const { values } of entries.value) {
     for (const key of Object.keys(values)) if (values[key]) keys.add(key)
   }
-  return unmatchedExtras([...keys], schema.value.fields)
+  return unmatchedExtras([...keys], schema.value.fields, 'players')
 })
 const route = useRoute()
 const router = useRouter()

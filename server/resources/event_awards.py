@@ -7,8 +7,9 @@ import re
 from uuid import uuid4
 
 from server.database.store import data_store
+from server.database.certificate_fields import DIMENSIONS, legacy_snapshots, rank_group
 from server.database.stages import DEFAULT_STAGES, valid_stage
-from server.resources.events import EventError, _check, _run, can_view_events
+from server.resources.events import EventError, _check, _fields, _run, can_view_events
 from server.resources.http import _json_body, _ok
 from server.utils.permissions import has_permission
 
@@ -46,13 +47,17 @@ def _policy(value, stage):
     return {'mode': mode, 'round': cert_round, 'tiers': normalized}
 
 
+_DETAILS = ('workName', 'instructor', 'category', 'level', 'groupName')
+
+
 def _changes(values, policy):
     _check(isinstance(values, dict), '请检查手工调整')
     awards = {t['name'] for t in policy['tiers']} | {''}
     overrides = {}
     for key, fields in values.items():
-        _check(isinstance(fields, dict) and fields.keys() <= {'award', 'workName', 'instructor'}, '补录字段无效')
-        _check(all((key == 'award' and value is None) or (isinstance(value, str) and len(value) <= 200)
+        _check(isinstance(fields, dict) and fields.keys() <= {'award', *_DETAILS}, '补录字段无效')
+        _check(all((key == 'award' and value is None) or
+                   (isinstance(value, str) and len(value) <= 200 and '\0' not in value)
                    for key, value in fields.items()), '补录内容最长为 200 字')
         item = {k: s.strip() if s is not None else None for k, s in fields.items()}
         _check(item.get('award') is None or item['award'] in awards, '调整的奖项已不在规则中，请重新核对')
@@ -115,31 +120,40 @@ def _numbers(settings, cert_round, used):
         seq += step
 
 
-def _existing(conn, run, cert_round):
-    used, by_entry, by_player, unlinked = set(), {}, {}, {}
+def _existing(conn, run, cert_round, entries):
+    participants = {row['id']: row['player_id'] for row in entries}
+    used, by_entry, by_player, unlinked, uncertain = set(), {}, {}, {}, {}
     for c in conn.execute("""SELECT cert_number,session_id,import_id,project_id,player_id,player_name,
-                           org_name,cert_round,award,work_name,instructor FROM certificates
+                           org_name,cert_round,award,work_name,instructor,category,level,group_name,project_name
+                           FROM certificates
                            ORDER BY created_at DESC,session_id,cert_number"""):
         used.add(c['cert_number'])
-        source = c['import_id'] or ''
-        if source.startswith('event:'):
-            by_entry.setdefault(source[6:], c)
         if c['project_id'] and c['project_id'] != run['project_id']:
             continue
+        source = c['import_id'] or ''
+        if source.startswith('event:') and source[6:] in participants:
+            entry = source[6:]
+            if c['player_id'] == participants[entry] and c['project_id'] == run['project_id']:
+                by_entry.setdefault(entry, c)
+            elif not c['player_id'] or c['player_id'] == participants[entry]:
+                # An old source without both IDs warrants review even if the award
+                # round changed. Never treat it as issued for a namesake as well.
+                uncertain.setdefault(entry, c)
+                continue
         if c['cert_round'] and c['cert_round'] != cert_round:
             continue
         if c['player_id']:
             by_player.setdefault(c['player_id'], c)
         elif c['player_name']:
             unlinked.setdefault((c['player_name'], c['org_name'] or ''), c)
-    return used, by_entry, by_player, unlinked
+    return used, by_entry, by_player, unlinked, uncertain
 
 
 def _entries(conn, run):
     rows = [dict(row) for row in conn.execute("""
         SELECT e.*, p.id AS live_id, p.name AS live_name, p.stage AS live_stage, p.project_id AS project,
                COALESCE(p.org_id,'') AS live_org, COALESCE(p.category,'') AS live_category,
-               COALESCE(p.level,'') AS live_level, p.custom_fields AS registration
+               COALESCE(p.level,'') AS live_level, p.custom_fields AS registration, p.extra_fields
         FROM event_entries e LEFT JOIN players p ON e.player_id=p.id
         WHERE e.run_id=? ORDER BY e.position""", (run['id'],))]
     groups = defaultdict(list)
@@ -147,7 +161,7 @@ def _entries(conn, run):
         key = () if run['group_mode'] == 'all' else (r['category'],)
         if run['group_mode'] == 'categoryLevel':
             key += (r['level'],)
-        r['group'] = ' · '.join(v or ('未填级别' if i else '未填类别') for i, v in enumerate(key)) or '全场'
+        r['group'] = rank_group(r['category'], r['level'], run['group_mode'])
         r['rank'] = None
         if r['score'] is not None:
             groups[key].append(r)
@@ -175,14 +189,7 @@ def _state(row, run):
 
 def _registration_defaults(row, run):
     """Called only for eligible, unissued entries matched by player ID and project."""
-    if not row['registration']:
-        return {}
-    try:
-        fields = json.loads(row['registration'])
-    except (TypeError, ValueError):
-        return {}
-    if not isinstance(fields, dict):
-        return {}
+    fields = _fields(row['registration'])
     scope = fields.get('registrationScope')
     if scope is None:
         # Older records have no saved origin. Never borrow data from a later round.
@@ -190,8 +197,18 @@ def _registration_defaults(row, run):
             return {}
     elif scope != {'projectId': run['project_id'], 'stage': run['stage']}:
         return {}
-    return {key: fields[key].strip() for key in ('workName', 'instructor')
-            if isinstance(fields.get(key), str) and len(fields[key].strip()) <= 200}
+    values = {key: fields[key].strip() for key in ('workName', 'instructor')
+              if isinstance(fields.get(key), str) and len(fields[key].strip()) <= 200}
+    # Extra fields have no scope of their own. In particular, do not borrow a later
+    # stage's group after promotion, even when workName retains its original scope.
+    if row['live_stage'] == run['stage']:
+        extra = _fields(row['extra_fields'], list)
+        for label in ('参赛组别', '组别'):
+            value = next((f.get('value') for f in extra if isinstance(f, dict) and f.get('name') == label), None)
+            if isinstance(value, str) and 0 < len(value.strip()) <= 200:
+                values['groupName'] = value.strip()
+                break
+    return values
 
 
 def _suggest(row, policy):
@@ -214,14 +231,17 @@ def _preview(conn, run, data, settings):
     policy = _policy(data.get('policy', last.get('awardPolicy')), run['stage'])
     overrides = _changes(data.get('overrides', {}), policy)
     held_ids = set(last.get('heldEntries', []))
-    used, by_entry, by_player, unlinked = _existing(conn, run, policy['round'])
+    entries = _entries(conn, run)
+    used, by_entry, by_player, unlinked, uncertain = _existing(conn, run, policy['round'], entries)
+    legacy = legacy_snapshots(conn, project=run['project_id'])
     numbers = _numbers(settings, policy['round'], used)
     rows = []
-    for row in _entries(conn, run):
+    for row in entries:
         state = _state(row, run)
         key = row['id']
         old = by_entry.get(key) or by_player.get(row['player_id'])
-        ambiguous = unlinked.get((row['name'], row['org_name'])) or unlinked.get((row['name'], ''))
+        ambiguous = (uncertain.get(key) or unlinked.get((row['name'], row['org_name']))
+                     or unlinked.get((row['name'], '')))
         suggestion = _suggest(row, policy)
         edit = overrides.pop(key, {})
         # Omitted keeps a previous hold. null explicitly restores automatic grading.
@@ -230,7 +250,11 @@ def _preview(conn, run, data, settings):
         held = manual == ''
         item = {'id': key, 'number': str(row['position']).zfill(3), 'name': row['name'],
                 'playerId': row['player_id'], 'orgId': row['org_id'], 'orgName': row['org_name'],
+                'playerName': row['name'], 'certOrgName': row['org_name'],
                 'group': row['group'], 'score': row['score'], 'rank': row['rank'],
+                'rankCategory': row['category'], 'rankLevel': row['level'],
+                'category': row['category'], 'level': row['level'], 'groupName': '',
+                'projectName': run['project_name'], 'certRound': policy['round'],
                 'advancedTo': row['advanced_to'], 'suggested': suggestion, 'certNumber': '',
                 'workName': '', 'instructor': '',
                 'sessionId': '', 'review': False}
@@ -239,17 +263,21 @@ def _preview(conn, run, data, settings):
             cert = old or ambiguous
             state = 'issued' if key in by_entry else 'existing' if old else 'ambiguous'
             item.update(certNumber=cert['cert_number'], sessionId=cert['session_id'],
+                        playerName=cert['player_name'] or '', certOrgName=cert['org_name'] or '',
+                        certRound=cert['cert_round'] or '',
                         workName=cert['work_name'] or '', instructor=cert['instructor'] or '')
+            stored = legacy.get((cert['session_id'], cert['cert_number']), cert)
+            item.update({name: stored[column] or '' for name, column in DIMENSIONS.items()})
             award = cert['award'] or ''
             if state == 'issued':
                 receipt = meta.get(cert['session_id'], {}).get('eventResults', {}).get(key)
                 item['review'] = (changed or not receipt or receipt != _receipt(item, award)
-                                  or row['name'] != cert['player_name'])
+                                  or item['name'] != item['playerName'] or item['orgName'] != item['certOrgName'])
         elif state == 'eligible':
             defaults = _registration_defaults(row, run)
             # An explicit empty string clears the imported value.
-            for field in ('workName', 'instructor'):
-                item[field] = edit.get(field, defaults.get(field, ''))
+            for field in _DETAILS:
+                item[field] = edit.get(field, defaults.get(field, item[field]))
             state = 'ready' if award else 'skip'
             if award:
                 item['certNumber'] = next(numbers)
@@ -283,11 +311,12 @@ def _issue(conn, run, result, settings, ctx):
     data_store._save_cert_settings(settings, conn)
     conn.executemany("""INSERT INTO certificates
         (cert_number,session_id,project_id,org_id,org_name,player_id,player_name,group_name,
-         award,cert_round,work_name,instructor,language,promotion,packed,missing_work_name,
+         category,level,project_name,award,cert_round,work_name,instructor,language,promotion,packed,missing_work_name,
          is_withdrawn,receiving_org,source_sheet,import_id,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'',?,'待核对',?,0,?,?,?,?,?)""",
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'',?,'待核对',?,0,?,?,?,?,?)""",
         ((r['certNumber'], session, run['project_id'], r['orgId'], r['orgName'], r['playerId'], r['name'],
-          r['group'], r['award'], result['policy']['round'], r['workName'], r['instructor'],
+          r['groupName'], r['category'], r['level'], r['projectName'], r['award'], r['certRound'],
+          r['workName'], r['instructor'],
           '晋级' + r['advancedTo'] if r['advancedTo'] else '', int(not r['workName']), r['orgName'],
           run['stage'], 'event:' + r['id'], now, now) for r in rows))
     user = ctx['user']

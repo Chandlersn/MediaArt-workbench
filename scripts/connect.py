@@ -56,7 +56,8 @@ class Desktop:
             if self.connection is None:
                 self.connect()
             request = {'secret': self.secret, 'name': name, 'args': args}
-            self.connection.sendall(json.dumps(request, ensure_ascii=False).encode('utf-8') + b'\n')
+            self.connection.sendall(json.dumps(request, ensure_ascii=False, separators=(',', ':'),
+                                               allow_nan=False).encode('utf-8') + b'\n')
             line = self.stream.readline(MAX_REPLY + 2)
             if len(line) > MAX_REPLY + 1 or not line.endswith(b'\n'):
                 raise ValueError('Invalid reply')
@@ -66,7 +67,10 @@ class Desktop:
             return result
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             self.close()
-            # Never replay a review request after an ambiguous timeout.
+            # Never replay a review or proposal after an ambiguous timeout.
+            if name == 'mediaart_prepare_entries':
+                return {'success': False, 'code': 'DESKTOP_UNAVAILABLE',
+                        'message': '连接中断，提案结果未知。请先在工作台核对，不要自动重新提交。'}
             return {'success': False, 'code': 'DESKTOP_UNAVAILABLE',
                     'message': '请打开对应版本的桌面工作台并登录。若连接中断，请先查看工作台当前核对页，再重新检查。'}
 

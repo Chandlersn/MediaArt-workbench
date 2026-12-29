@@ -147,6 +147,15 @@ class BusinessData:
             return _ok({'success': False, 'message': '未知的数据段'}, 400)
         role = request_context.get('user', {}).get('role', 'viewer')
         view = _qp(request_context, 'view')
+        if view == 'sheetProjects':
+            if sections != {'projects'}:
+                return _ok({'success': False, 'message': '请选择项目数据'}, 400)
+            if denied := self.deny(request_context, 'projects', 'view'):
+                return denied
+            rows = self.store.db.fetchall(
+                "SELECT id,name,status,start_date AS startDate FROM projects ORDER BY start_date DESC,created_at DESC,id")
+            return _ok({'success': True, 'view': view, 'data': {'projects': [dict(row) for row in rows]}},
+                       headers={'Cache-Control': 'no-store'})
         if view:
             if view not in ('roster', 'playerChoices', 'playerImport'):
                 return _ok({'success': False, 'message': '未知的选手视图'}, 400)
@@ -184,7 +193,7 @@ class BusinessData:
         shared = {key for key in sections - visible
                   if key == 'config' or any(self.allowed(role, business, 'view')
                                             for business in SHARED_READ_MODULES.get(key, ()))}
-        data = self.store.load_all_data(sections=visible | shared)
+        data = self.store.load_all_data(sections=visible | shared, ledger=True)
         for user in data.get('users', []):
             user.pop('password', None)
         for key in shared:
@@ -238,7 +247,7 @@ class BusinessData:
                     return denied
         saved_revisions = {}
         try:
-            if self.store.save_all_data(payload, revision_result=saved_revisions):
+            if self.store.save_all_data(payload, revision_result=saved_revisions, ledger=True):
                 return _ok({'success': True, 'message': '数据保存成功', '_revisions': saved_revisions})
         except SnapshotConflictError:
             return _ok({'success': False, 'message': '数据已被其他操作修改，请刷新页面后重试；本次未保存'}, 409)

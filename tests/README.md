@@ -26,11 +26,22 @@ npm run test:e2e
 
 Python 依赖见根目录 `requirements.txt`。浏览器验收使用 Python 3.12 和 Node.js 24。Windows 默认使用已安装的 Microsoft Edge，其他平台需先执行 `npx playwright install chromium`。
 
-## 选手列表与批印坊
+## 选手、证书与批印坊
 
 - [选手视图](python/test_player_roster.py)验证字段裁剪、机构权限、资料回退、整组删除冲突和搜索一致性。[浏览器验收](e2e/project-desk.spec.js)覆盖隐藏勾选项和并发修改。
+- [证书字段](python/test_certificate_dimensions.py)验证艺术类别、专业等级、组别和项目名称的独立存储、旧场次还原及已制证记录的复核。[名单校验](unit/certificate-handoff.test.js)检查 11 列表头、顺序、证书编号和补录范围。[交接接口](python/test_print_handoff.py)按批次从台账读取名单。
 - [批印坊任务](unit/printpress.test.js)使用本机命令模拟，检查名单改名、模板、失败、取消、部分提交、任务去重与重印风险。[名单界面](e2e/printpress.spec.js)核对窄屏和查询失败时的提示。
 - [文档检查](unit/documentation.test.js)验证本地链接、图片、章节锚点和当前版本号，随 `npm test` 执行。
+
+### 可选的本机交接测试
+
+常规测试无需安装批印坊。若要验证本机版本，请在 Windows 上将下方示例路径替换为已安装且可信的 `批印坊.exe`，从仓库根目录运行。
+
+```powershell
+node tests/integration/printpress-sheets.mjs 'C:\Program Files\批印坊\批印坊.exe'
+```
+
+[集成脚本](integration/printpress-sheets.mjs)先核实命令行工具使用的是临时空库，再交接四种节目单、三种物料表和一份证书名单。脚本核对打印列、相同名单的复用、同名选手的 11 列回读结果及打印任务数，结束后清理临时目录。实际版式和出纸效果需在批印坊中另行确认。
 
 ## 模块边界与性能
 
@@ -48,26 +59,26 @@ Python 依赖见根目录 `requirements.txt`。浏览器验收使用 Python 3.12
 
 [外部工具验收](e2e/external-tools.spec.js)模拟桌面通信，使用临时后端检查拒绝授权、两个独立连接、名单修改、打开核对页、取消共享、配置展示与退出账号。
 
-[建项到报名](e2e/intake-flow.spec.js)覆盖项目和赛段传递、混合导入、切换默认值和手动取消勾选。[评奖](e2e/awards.spec.js)检查同名选手的预填隔离、修改后制证和按批跳转。[批印坊交接](e2e/printpress.spec.js)通过模拟桌面接口配合真实临时后端核对变化、退赛、筛选、重试和单表下载。另见[桌面命令模拟](unit/printpress.test.js)与[交接接口测试](python/test_print_handoff.py)。自动化测试无需安装批印坊，不访问其真实资料库。
+[建项到报名](e2e/intake-flow.spec.js)覆盖项目和赛段传递、混合导入、切换默认值和手动取消勾选。[导入模板](e2e/import-templates.spec.js)验证模板读取已保存的常用字段，检查专业等级与参赛组别分别导入，并在设置变化后拦截过期提交。
 
 项目看板流程见 [project-report.spec.js](e2e/project-report.spec.js)。使用模拟项目核对出勤和签收进度、跳转到指定赛段和证书批次、Excel 导出内容、无权限时的栏目隐藏、过期请求和手动复制简报。在[报名测试](unit/intake.test.js)中另行检查[双语首页的 CSV 示例](../docs/examples/registration.csv)，确保空名单首次预览时只勾选两条记录。
 
 `npm run test:e2e` 会构建前端，再把 `server` 和 `dist` 复制到系统临时目录，使用空数据库与专用测试账号，在 `127.0.0.1:18080` 启动真实后端。不会复制或修改项目内的业务数据库、上传目录和账号文件，也不会复用已运行的服务。端口被占用时直接报错。
 
-验收步骤包括登录、首次引导、新建项目和机构、添加选手、分阶段上传及删除资料、刷新后的缺料状态、证书重复同步、模板编辑、打印预览与归档重打、备份后的修改和恢复，以及退出登录。预览使用真实生成文档，但屏蔽浏览器 `window.print()`，不会向实体打印机发送作业。
+- [完整业务流程](e2e/business-workflow.spec.js)从登录、建项与录入选手开始，检查分阶段上传和删除资料、重复同步证书、导出批印坊备用单表、备份恢复及退出登录。测试在工作台调用 `window.print()` 时直接报错。
+- [节目单](e2e/program-sheet.spec.js)检查筛选和缺席不会改变其他人的出场号与时间。[物料清单](e2e/supply-sheet.spec.js)覆盖导入、按单位汇总数量、保存及复用。
+- [评奖与制证](e2e/awards.spec.js)检查重名选手、评奖核对与证书字段切换、单独修改或清空字段、保持原排名、导出核对表和按批跳转。
+- [名单复核](e2e/certificate-preflight.spec.js)检查旧组别原文确认、同号跨批隔离、回车连续补录、Esc 取消和保存失败重试。[批印坊交接](e2e/printpress.spec.js)使用模拟桌面接口配合真实临时后端，核对退赛排除、台账变化、筛选、重试和 Excel 单表下载。
+- [助手批量收录](e2e/agent-entries.spec.js)和[资料归档](e2e/library-archive.spec.js)覆盖同名资料核对、授权变化、连续录入和副本生成失败后的重试。
 
-证书打印专项验收覆盖按所选证书和模板检查、切换模板复检、定位作品名称补录、取消修改、保存失败保留输入、保存后复检，以及筛选结果变化后仍按原批次打印和归档。同号不同批次的数据分开验证。
-
-界面专项还覆盖作品名称和指导老师的表格补录、Enter 保存后连续定位、Esc 取消、失败重试、导出和更多菜单，以及内嵌预览的逐份切换、缩放、失败重试和数据变化后的重新确认。预览使用真实打印排版，单独查看预览不会新增打印记录。
-
-若 Python 不在 PATH 中，可在 PowerShell 指定已安装依赖的解释器：
+浏览器测试优先使用项目虚拟环境，也可在 PowerShell 指定已安装依赖的解释器。
 
 ```powershell
 $env:WORKBENCH_TEST_PYTHON = 'C:\path\to\venv\Scripts\python.exe'
-npm run test:e2e
+npm.cmd run test:e2e
 ```
 
-可选环境变量：`WORKBENCH_E2E_PORT` 指定独立测试端口（禁止 8080），`WORKBENCH_TEST_BROWSER` 指定已安装的浏览器通道，如 `msedge` 或 `chrome`。默认无头运行；调试时先构建，再执行 `npx playwright test --headed`。
+可用 `WORKBENCH_E2E_PORT` 指定独立测试端口（禁止 8080），用 `WORKBENCH_TEST_BROWSER` 指定已安装的浏览器通道，如 `msedge` 或 `chrome`。默认无头运行。调试时先构建，再执行 `npx playwright test --headed`。
 
 HTML 报告位于 `test-results/report/index.html`。失败时保存截图和 trace，可用 `npx playwright show-report test-results/report` 查看报告。测试完成后通过仅存在于验收服务器的令牌保护接口退出，并清理临时目录。
 
@@ -78,8 +89,9 @@ HTML 报告位于 `test-results/report/index.html`。失败时保存截图和 tr
 ```
 tests/
 ├── run.js                    # 前端测试运行器（会等待异步测试）
-├── unit/                     # Store、请求、表单、资料、证书及打印回归
+├── unit/                     # Store、请求、表单、资料、证书及交接回归
 ├── python/                   # pytest 后端与启动器测试，使用隔离数据
+├── integration/              # 可选的批印坊本机命令行测试
 └── e2e/                      # Playwright 界面与真实后端验收
 ```
 

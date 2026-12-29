@@ -22,13 +22,19 @@ export function indexCertificates(rows, round) {
   }
 }
 
+const text = value => typeof value === 'string' ? value.trim() : ''
+
+export function isAwardSnapshot(cert, sessionMeta = {}) {
+  return text(cert.importId).startsWith('event:') || sessionMeta[cert.sessionId]?.kind === 'event'
+}
+
 // Use the saved registration scope just as event_awards._registration_defaults
 // does. Older entries have only their current project and stage to compare.
 export function registrationFields(player, round, existing = {}) {
-  const fields = player.customFields
-  if (!fields || !player.projectId) return {}
+  const fields = player.customFields || {}
+  if (!player.projectId || (existing.projectId && existing.projectId !== player.projectId)) return {}
   // Awards prefill these at review time, when reviewers can intentionally clear them.
-  if (existing.importId?.startsWith('event:')) return {}
+  if (isAwardSnapshot(existing)) return {}
   const scope = fields.registrationScope
   const matches =
     scope == null
@@ -42,5 +48,27 @@ export function registrationFields(player, round, existing = {}) {
     if (value && Array.from(value).length <= 200) patch[name] = value
   }
   if (patch.workName) patch.missingWorkName = 0
+  // Unlike workName and instructor, extra fields have no historical stage marker.
+  if (player.stage === round && !text(existing.groupName) && Array.isArray(player.extraFields)) {
+    for (const name of ['参赛组别', '组别']) {
+      const value = text(player.extraFields.find(f => f?.name === name)?.value)
+      if (value && Array.from(value).length <= 200) {
+        patch.groupName = value
+        break
+      }
+    }
+  }
+  return patch
+}
+
+// These are separate certificate fields, not aliases for the scheduling group.
+export function certificateFields(player, round, projectName, existing = {}) {
+  if (isAwardSnapshot(existing)) return {}
+  const patch = registrationFields(player, round, existing)
+  for (const key of ['category', 'level']) {
+    if (!text(existing[key]) && text(player[key])) patch[key] = text(player[key])
+  }
+  const name = text(projectName) || text(player.projectName)
+  if (!text(existing.projectName) && name) patch.projectName = name
   return patch
 }

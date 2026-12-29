@@ -14,6 +14,10 @@ describe('按工作任务查找入口', () => {
       ['核对资料', '/intake?tab=reminders'],
       ['整理资料', '/intake?tab=files'],
       ['打分', '/events'],
+      ['现场节目单', '/events?tab=program'],
+      ['主持人提示单', '/events?tab=program'],
+      ['活动表格', '/sheets'],
+      ['备货核对表', '/sheets'],
       ['签到在哪儿？', '/events'],
       ['发证', '/delivery'],
       ['打印证书', '/certificates'],
@@ -61,6 +65,7 @@ describe('按工作任务查找入口', () => {
   it('仅接收明示的项目和赛段，并按实际场次打开签到、成绩和晋级页签', () => {
     const current = { path: '/intake', query: { project: 'p', stage: '总决赛 A', tab: 'files' } }
     for (const [term, tab] of [
+      ['节目单', 'program'],
       ['签到', 'attendance'],
       ['打分', 'scores'],
       ['晋级', 'results'],

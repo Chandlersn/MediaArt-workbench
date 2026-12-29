@@ -1,9 +1,8 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { ROUND_ORDER } from '../utils/certificateLedger.js'
-import { printReferenceKey } from '../utils/printReferences.js'
 
 const AWARD_BASE = ['特金奖', '金奖', '银奖', '铜奖', '退赛']
-const certKey = c => printReferenceKey({ certNumber: c.certNumber, sessionId: c.sessionId || '' })
+export const certKey = c => JSON.stringify([String(c.certNumber), c.sessionId || ''])
 
 // The route owner passes the query in explicitly. Filtering and row selection
 // neither navigate nor write to the store.
@@ -40,7 +39,9 @@ export function useCertificateLedger({ visibleCertificates, activeSessionId, pro
     currentPage.value = 1
   }
 
-  const awardOptionsAll = ref(AWARD_BASE.slice())
+  const awardOptionsAll = computed(() => [...new Set([
+    ...AWARD_BASE, ...visibleCertificates.value.map(c => c.award).filter(Boolean)
+  ])])
 
   const awardOptions = computed(() => {
     const set = new Set(visibleCertificates.value.map(c => c.award).filter(Boolean))
@@ -98,7 +99,7 @@ export function useCertificateLedger({ visibleCertificates, activeSessionId, pro
     })
   })
   const searchText = computed(() => candidates.value.map(c =>
-    [c.playerName, c.orgName, c.receivingOrg, c.workName, c.certNumber, c.instructor].join(' ').toLowerCase()
+    [c.playerName, c.orgName, c.receivingOrg, c.workName, c.certNumber, c.instructor, c.category, c.level, c.groupName, c.projectName].join(' ').toLowerCase()
   ))
   const filtered = computed(() => {
     if (query.value.certNumber && query.value.certNumber === keyword.value &&

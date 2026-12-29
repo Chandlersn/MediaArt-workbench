@@ -54,8 +54,9 @@ test('从创建项目导入报名，按成功导入的项目和赛段核对资�
     await button('下载空白模板').click()
     const book = XLSX.read(await readFile(await (await download).path()), { type: 'buffer', cellNF: true })
     const sheet = book.Sheets['报名名单']
-    expect([sheet.K1.v, sheet.L1.v]).toEqual(['作品名称', '指导老师'])
-    expect([sheet.H2.z, sheet.I2.z]).toEqual(['@', '@'])
+    expect([sheet.G1.v, sheet.H1.v]).toEqual(['级别', '参赛组别'])
+    expect([sheet.L1.v, sheet.M1.v]).toEqual(['作品名称', '指导老师'])
+    expect([sheet.I2.z, sheet.J2.z]).toEqual(['@', '@'])
 
     await upload('姓名,机构,项目,赛段,作品名称,指导老师\n陈云,,,,春风,周老师\n李青,明月艺术,夏季展演,复赛,夏夜,李老师\n张明,,,初赛,,\n')
     const skipped = page.getByLabel('导入 张明')

@@ -25,6 +25,7 @@ export const useLibraryStore = defineStore('library', () => {
   const canDelete = computed(() => canEdit.value && allowed('knowledge', 'delete'))
   const canViewCosts = computed(() => allowed('finances', 'view'))
   const canLink = module => allowed(module, 'view')
+  const canWriteArchive = computed(() => canEdit.value && allowed('knowledge', 'view') && allowed('resources', 'edit'))
   const itemsByCategory = id =>
     Array.isArray(snapshot.value[id]) && id !== 'libraries' ? snapshot.value[id] : []
   const flat = computed(() => libraries.value.flatMap(lib => itemsByCategory(lib.id)))
@@ -217,6 +218,7 @@ export const useLibraryStore = defineStore('library', () => {
     canDelete,
     canViewCosts,
     canLink,
+    canWriteArchive,
     loadItems,
     itemsByCategory,
     getAllFlat,

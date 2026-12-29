@@ -65,6 +65,9 @@ describe('赛事现场', () => {
     const publicSheets = exportSheets(plan, rows, false)
     assert.deepEqual(publicSheets.map(s => s.title), ['出场表', '签到表'])
     assert.doesNotMatch(JSON.stringify(publicSheets), /13800000000|private|99\.99|entry0/)
-    assert.equal(exportSheets(plan, rows, true)[0].data[2][6], 99.99)
+    const data = exportSheets(plan, rows, true)[0].data
+    assert.equal(data[2][data[1].indexOf('分数')], 99.99)
+    assert.deepEqual(data[1].slice(2, 4), ['艺术类别', '专业等级'])
+    assert.deepEqual(data[2].slice(2, 4), [rows[0].category || '', rows[0].level || ''])
   })
 })

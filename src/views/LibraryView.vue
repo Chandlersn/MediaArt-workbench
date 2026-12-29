@@ -9,6 +9,7 @@
           <router-link v-if="store.canEdit" class="btn-primary" :to="addRoute"
             ><WorkspaceIcon name="plus" :size="16" />新增资料</router-link
           >
+          <AgentEntryButton v-if="store.canEdit" :library-id="lib.id" :library-name="lib.name" />
           <button v-if="store.canEdit" class="btn-secondary" @click="openSettings">
             <WorkspaceIcon name="settings" :size="16" />资料库设置
           </button>
@@ -163,7 +164,7 @@
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useLibraryStore } from '../stores'
 import { useToast } from '../composables/useToast.js'
@@ -178,6 +179,7 @@ import {
 import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import LibrarySettings from '../components/LibrarySettings.vue'
+import AgentEntryButton from '../components/AgentEntryButton.vue'
 const route = useRoute()
 const router = useRouter()
 const store = useLibraryStore()
@@ -233,10 +235,21 @@ watch([query, tag, sort, option], () => {
 function clear() {
   query.value = tag.value = option.value = ''
 }
+function entriesSaved(event) {
+  if (
+    !settings.value &&
+    route.name === 'Library' &&
+    lib.value &&
+    event.detail?.libraryId === lib.value.id
+  )
+    store.loadItems()
+}
 onMounted(async () => {
+  window.addEventListener('workbench:entries-saved', entriesSaved)
   await store.loadItems()
   ready.value = true
 })
+onBeforeUnmount(() => window.removeEventListener('workbench:entries-saved', entriesSaved))
 async function saved(item) {
   settings.value = false
   option.value = ''

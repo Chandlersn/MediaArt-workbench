@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import PrintPressProgress from './PrintPressProgress.vue'
 import PageStrip from './intake/PageStrip.vue'
 import { post } from '../services/http.js'
+import { certificateColumns as columns, certificateKeys, certificateWidths, checkedHandoff, excelLiteral } from '../utils/certificateFields.js'
+import { canSendDirect, corrections } from '../composables/useCertificateHandoff.js'
 
 const props = defineProps({
   sessionId: { type: String, required: true },
@@ -10,27 +12,34 @@ const props = defineProps({
   filtered: { type: Array, required: true },
   selected: { type: Array, required: true },
   ready: Boolean,
+  direct: Boolean,
+  editable: Boolean,
+  initialScope: String,
   guard: { type: Object, default: null }
 })
-const emit = defineEmits(['close', 'checked'])
-const columns = ['证书编号', '姓名', '组别', '奖项', '赛段', '作品名称', '指导老师', '选送机构']
+const emit = defineEmits(['close', 'checked', 'fill'])
 const dialog = ref(null)
 const hidden = computed(() => {
   const visible = new Set(props.filtered.map(c => c.certNumber))
   return props.selected.filter(c => !visible.has(c.certNumber)).length
 })
-const scope = ref(props.selected.length && !hidden.value ? 'selected' : 'filtered')
+const scope = ref(props.initialScope || (props.selected.length && !hidden.value ? 'selected' : 'filtered'))
 const numbers = computed(() => props[scope.value].map(c => c.certNumber))
 const preview = shallowRef(null)
 const rows = computed(() => preview.value?.rows || [])
+const reviewGroups = computed(() => new Set(preview.value?.reviewGroups || []))
+const groupsConfirmed = ref(false)
+const pendingGroups = computed(() => reviewGroups.value.size > 0 && !groupsConfirmed.value)
 const missingName = computed(() => rows.value.filter(row => !row[1].trim()).length)
 const missingWork = computed(() => rows.value.filter(row => !row[5].trim()))
+const missingTeachers = computed(() => rows.value.filter(row => !row[6].trim()).length)
+const emptyColumns = computed(() => columns.filter((_, i) => !rows.value.some(row => row[i].trim())))
 const page = ref(1)
 const pageSize = 8
 const showMissing = ref(false)
 const sample = computed(() => showMissing.value ? missingWork.value : rows.value)
 const visible = computed(() => sample.value.slice((page.value - 1) * pageSize, page.value * pageSize))
-watch(preview, () => { showMissing.value = false; page.value = 1 })
+watch(preview, () => { groupsConfirmed.value = false; showMissing.value = false; page.value = 1 }, { flush: 'sync' })
 watch(showMissing, () => { page.value = 1 })
 const loading = ref(false)
 const working = ref('')
@@ -62,9 +71,13 @@ const messages = {
   failed: '无法读取批印坊资料库。可下载单表手动导入。'
 }
 let revision = 0
-const review = () => post('/api/print/handoff', {
-  sessionId: props.sessionId, certNumbers: numbers.value, ...(props.guard ? { guard: props.guard } : {})
-})
+async function review() {
+  const requested = numbers.value
+  const data = await post('/api/print/handoff', {
+    sessionId: props.sessionId, certNumbers: requested, ...(props.guard ? { guard: props.guard } : {})
+  })
+  return checkedHandoff(data, requested)
+}
 async function refresh() {
   const id = ++revision
   result.value = preview.value = history.value = null
@@ -83,14 +96,18 @@ async function refresh() {
       emit('checked', !!preview.value && !blocked.value)
     }
   }
+  // A retry, a corrected record or a scope change always requires a fresh user click.
+  if (id === 1 && revision === id && !blocked.value && canSendDirect(props, scope.value, preview.value, hidden.value)) {
+    await proceed('send')
+  }
 }
 
 async function download(data, id) {
   const { utils, writeFile } = await import('xlsx')
   if (revision !== id) return
   const workbook = utils.book_new()
-  const sheet = utils.aoa_to_sheet([columns, ...data])
-  sheet['!cols'] = [24, 16, 18, 14, 16, 34, 20, 34].map(wch => ({ wch }))
+  const sheet = utils.aoa_to_sheet([columns, ...data.map(row => row.map(excelLiteral))])
+  sheet['!cols'] = certificateWidths
   sheet['!autofilter'] = { ref: sheet['!ref'] }
   utils.book_append_sheet(workbook, sheet, '证书名单')
   const title = props.title.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60)
@@ -99,7 +116,7 @@ async function download(data, id) {
 }
 
 async function proceed(action) {
-  if (blocked.value) return
+  if (blocked.value || (action !== 'history' && pendingGroups.value)) return
   const id = revision
   working.value = action
   notice.value = ''
@@ -108,7 +125,7 @@ async function proceed(action) {
   try {
     const latest = await review()
     if (id !== revision) return
-    if (JSON.stringify([latest.rows, latest.withdrawn]) !== JSON.stringify([rows.value, preview.value.withdrawn])) {
+    if (JSON.stringify([latest.rows, latest.withdrawn, latest.reviewGroups]) !== JSON.stringify([rows.value, preview.value.withdrawn, preview.value.reviewGroups])) {
       result.value = null
       preview.value = latest
       notice.value = '核对期间台账有变化，已更新预览。请重新确认后继续。'
@@ -125,7 +142,11 @@ async function proceed(action) {
       return
     }
     const response = await window.electronAPI.printPressHandoff(payload)
-    if (id !== revision || response.state === 'cancelled') return
+    if (id !== revision) return
+    if (response.state === 'cancelled') {
+      notice.value = '已取消交接。可继续核对名单或下载单表。'
+      return
+    }
     result.value = response
     if (response.history) history.value = response.history
     if (!done.value) notice.value = messages[response.state] || messages.check
@@ -177,18 +198,40 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
           <span v-if="preview.withdrawn.length">已排除退赛 {{ preview.withdrawn.length }} 份</span>
           <label v-if="missingWork.length"><input v-model="showMissing" type="checkbox">仅查看 {{ missingWork.length }} 份缺作品名的证书</label>
           <span v-if="missingName" role="alert">请先补齐 {{ missingName }} 份姓名</span>
+          <span v-if="missingTeachers">未填指导老师 {{ missingTeachers }} 份（选填）</span>
+          <span v-if="!rows.length">当前范围没有可交接的证书。</span>
         </div>
-        <div v-if="rows.length" class="samples">
+        <div v-if="rows.length" class="mapping">
+          <strong>{{ columns.length }} 个独立字段</strong>
+          <span>组别、艺术类别和专业等级分列传递。请按列名绑定模板。</span>
+          <p v-if="reviewGroups.size" role="alert">有 {{ reviewGroups.size }} 份旧证书无法核实原分组，已保留原文。请核对标记的组别再交接。</p>
+          <label v-if="reviewGroups.size">
+            <input v-model="groupsConfirmed" type="checkbox" :disabled="!!working">
+            已核对 {{ reviewGroups.size }} 份旧组别，本次沿用原文
+          </label>
+          <p v-if="emptyColumns.length">本批「{{ emptyColumns.join('、') }}」整列为空，模板需要时请先补录。</p>
+        </div>
+        <div v-if="rows.length" class="samples" tabindex="0" aria-label="按列核对交接内容">
           <table>
             <caption>{{ showMissing ? '仅筛选预览，交接范围不变' : '名单预览' }}</caption>
             <thead><tr><th v-for="label in columns" :key="label">{{ label }}</th></tr></thead>
             <tbody><tr v-for="row in visible" :key="row[0]">
-              <td v-for="(cell, i) in row" :key="i">{{ cell || '—' }}</td>
+              <td v-for="(cell, i) in row" :key="i">
+                <template v-if="certificateKeys[i] === 'groupName' && reviewGroups.has(row[0])">
+                  {{ cell }} <button v-if="editable && !guard" :disabled="!!working" class="fix"
+                    :aria-label="'核对 ' + row[0] + ' 的组别'" @click="emit('fill', { number: row[0], column: 'groupName', scope })">核对</button>
+                  <small v-else>待核对</small>
+                </template>
+                <button v-else-if="editable && !guard && corrections.has(certificateKeys[i]) && !cell.trim()"
+                  :disabled="!!working" :aria-label="'补录 ' + row[0] + ' 的' + columns[i]"
+                  class="fix" @click="emit('fill', { number: row[0], column: certificateKeys[i], scope })">补录</button>
+                <template v-else>{{ cell || '—' }}</template>
+              </td>
             </tr></tbody>
           </table>
         </div>
         <PageStrip v-if="sample.length > pageSize" v-model:page="page" :count="sample.length" :size="pageSize" />
-        <p v-if="ready">仅交接表中 8 列。相同名单会复用，模板和打印设置在批印坊中管理。</p>
+        <p v-if="ready">仅交接表中所列字段。相同名单会复用，模板和打印设置在批印坊中管理。</p>
         <p v-else>下载单表后，在批印坊中导入并选择模板。桌面版检测到本机批印坊后可直接交接。</p>
       </template>
       <div v-if="notice" class="notice" role="status">
@@ -196,8 +239,8 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
       </div>
       <footer>
         <button v-if="!preview && !loading" @click="refresh">重新核对</button>
-        <button :class="{ primary: !ready }" :disabled="blocked" @click="proceed('download')">{{ working === 'download' ? '准备中…' : '下载 Excel 单表' }}</button>
-        <button v-if="ready" class="primary" :disabled="blocked || ['partial', 'check', 'conflict'].includes(result?.state)" @click="proceed('send')">
+        <button :class="{ primary: !ready }" :disabled="blocked || pendingGroups" @click="proceed('download')">{{ working === 'download' ? '准备中…' : '下载 Excel 单表' }}</button>
+        <button v-if="ready" class="primary" :disabled="blocked || pendingGroups || ['partial', 'check', 'conflict'].includes(result?.state)" @click="proceed('send')">
           {{ working === 'send' ? '正在交接…' : '交接并打开批印坊' }}
         </button>
       </footer>
@@ -206,13 +249,13 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
       <button :disabled="blocked" @click="proceed('history')">{{ working === 'history' ? '正在查询…' : '核对批印坊进度' }}</button>
       <PrintPressProgress v-if="history" :history="history" />
     </section>
-    <p class="footnote">不会自动打印，也不会生成工作台打印记录。</p>
+    <p class="footnote">仅交接名单。请在批印坊核对样张后手动打印。</p>
   </dialog>
 </template>
 
 <style scoped>
 .history { margin:14px 0; padding-top:12px; border-top:1px solid var(--border); }
-.press { margin: auto; width: min(880px, 95vw); max-height: 90dvh; padding: clamp(16px, 3vw, 28px); border-radius: 16px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 20px 64px #14233838; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.press { margin: auto; width: min(1260px, 95vw); box-sizing: border-box; max-height: 90dvh; padding: clamp(16px, 3vw, 28px); border-radius: 16px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border); box-shadow: 0 20px 64px #14233838; font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
 .press::backdrop { background: rgb(13 22 38 / 46%); }
 header, footer, .scope, .counts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 18px; }
 header { justify-content: space-between; margin-bottom: 16px; }
@@ -224,7 +267,17 @@ label { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; }
 .counts, .success, .notice { padding: 12px 16px; margin: 14px 0; background: var(--bg-secondary); border-radius: 10px; }
 .strip { display: flex; justify-content: end; align-items: center; gap: 12px; margin: 12px 0; }
 .counts strong { font-size: 16px; }
-.samples { overflow-x: auto; margin-bottom: 12px; }
+.mapping { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin-bottom:8px; }
+.mapping strong { color:var(--accent); }
+.mapping p { flex-basis:100%; font-size:13px; }
+.samples { overflow:auto; max-height:42vh; margin-bottom:12px; border:1px solid var(--border); border-radius:10px; }
+.samples th { position:sticky; top:0; z-index:1; background:var(--bg-secondary); }
+.samples :is(th,td):first-child { position:sticky; left:0; background:var(--bg-primary); box-shadow:1px 0 var(--border); }
+.samples th:first-child { z-index:2; background:var(--bg-secondary); }
+.samples td { white-space:pre-wrap; }
+.samples caption { font-size:12px; }
+.samples tr:hover td { background:var(--bg-secondary); }
+@media (max-width: 600px) { .samples :is(th,td):first-child { position:static; } }
 table { width: 100%; font-size: 13px; border-collapse: collapse; }
 th, td, caption { padding: 7px; text-align: left; }
 td, th { border-bottom: 1px solid var(--border); min-width: 5em; max-width: 14em; }
@@ -232,6 +285,7 @@ th { white-space: nowrap; }
 td:first-child { min-width: 9em; }
 footer { justify-content: flex-end; margin: 20px 0 8px; gap: 10px; }
 button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); color: inherit; background: var(--bg-primary); cursor: pointer; }
+.fix { padding: 2px 8px; color: var(--accent); background: var(--accent-light); border-color: transparent; }
 .primary { background: var(--accent); border-color: transparent; color: var(--text-inverse); }
 button:disabled { opacity: .55; cursor: not-allowed; }
 button:enabled:hover { filter: brightness(.94); }

@@ -201,9 +201,10 @@ test('报名模板读取新选项，预览后配置变化会阻止写入并保�
   await update(sizes(['S', 'M']))
   const book = await workbook('下载空白模板')
   const sheet = book.Sheets[book.SheetNames[0]]
-  expect(sheet.M1.v).toBe('自定义·演出尺码')
-  expect(sheet.M2.z).toBe('@')
-  expect(sheet.N1).toBeUndefined()
+  expect(sheet.H1.v).toBe('参赛组别')
+  expect(sheet.N1.v).toBe('自定义·演出尺码')
+  expect(sheet.N2.z).toBe('@')
+  expect(sheet.O1).toBeUndefined()
   const person = '模板验收小禾'
   await page
     .locator('.intake-card input[type=file]')
@@ -337,7 +338,8 @@ test('从项目下载报名表后在选手列表上传，赛段和选项跟随�
     姓名: '报名转选手测试',
     所属项目: project.name,
     类别: '街头舞蹈',
-    级别: '甲组',
+    级别: '八级',
+    参赛组别: '甲组',
     赛段: '授课',
     作品名称: '月色',
     指导老师: '张老师',
@@ -356,8 +358,11 @@ test('从项目下载报名表后在选手列表上传，赛段和选项跟随�
     projectId: project.id,
     stage: '授课',
     category: '街头舞蹈',
-    level: '甲组',
-    extraFields: [{ name: '住宿', type: 'boolean', value: '否' }],
+    level: '八级',
+    extraFields: expect.arrayContaining([
+      { name: '参赛组别', type: 'text', value: '甲组' },
+      { name: '住宿', type: 'boolean', value: '否' }
+    ]),
     customFields: { workName: '月色', instructor: '张老师' }
   })
 })

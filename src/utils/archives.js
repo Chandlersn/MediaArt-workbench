@@ -7,7 +7,7 @@ export const archiveLinks = new Map(
     ['04_财务管理', ['finance', '#c47b19', 'finances', '/finance/costs', '成本核算']],
     ['05_知识资源', ['book', '#d36180', 'knowledge', '/libraries', '业务资料库']],
     ['06_系统备份', ['archive', '#577393', 'settings', '', '备份管理']],
-    ['07_打印归档', ['print', '#3981ed', 'resources', '/print', '打印中心']]
+    ['07_打印归档', ['print', '#3981ed', 'resources', '', '历史打印归档']]
   ].map(([name, [icon, color, permission, to, title]]) => [
     name,
     { icon, color, permission, to, title }

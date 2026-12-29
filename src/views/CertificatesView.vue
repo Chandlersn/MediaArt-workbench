@@ -8,43 +8,32 @@
     @drop.prevent="onPageDrop"
   >
     <div v-if="isFileDragOver" class="page-drop-mask">松开鼠标即可导入台账（支持 .xlsx / .xls）</div>
-    <PageHeader title="证书管理">
+    <PageHeader title="证书管理" description="勾选证书交给批印坊，未勾选时使用当前筛选的全部分页。排版和打印在批印坊完成。">
       <template #actions>
         <button class="btn-secondary" :disabled="!!quickDraft || saving"
           @click="router.push({ path: '/delivery', query: { sessionId: activeSessionId || undefined, projectId: activeSessionId && ctxProjectId || undefined } })"><WorkspaceIcon name="parcel" :size="16" />证书交付</button>
         <CertificateActions :selected="selectedCount" :filtered="filtered.length" :total="visibleCertificates.length"
-          :press-ready="pressReady" @handoff="handoff = true"
-          :disabled="!!quickDraft || saving" :print-busy="openingPrint || printing"
+          :press-ready="pressReady" @handoff="openHandoff"
+          :disabled="!!quickDraft || saving || !!editing || syncing || importing"
           @sync="openSync" @import="triggerFile" @rules="openRules"
           :can-number="canEditCertificates && certStore.loaded && !syncing && !certStore.loading"
-          @templates="router.push('/templates')" @history="router.push('/print')" @print="openPrint"
           @bulk-edit="openBulkEdit" @bulk-delete="bulkDelete"
           @export-filtered="exportLedger(filtered, '导出当前筛选结果')" @export-batch="exportLedger(visibleCertificates, '导出当前整个批次')" />
         <input ref="fileInput" type="file" accept=".xlsx,.xls" style="display: none" @change="onFileChange" />
       </template>
     </PageHeader>
 
-    <PrintPressHandoff v-if="handoff" :key="activeSessionId" :session-id="activeSessionId"
-      :title="sessions.find(s => s.id === activeSessionId)?.name || '证书'"
-      :filtered="filtered" :selected="selectedList" :ready="pressReady" @close="handoff = false" />
-
-    <!-- 字段完整度概览：空值在维护数据时就可见（只提示不拦截，补全后打印更完整） -->
-    <div v-if="incompleteFields.length" class="completeness-bar">
-      <span class="bar-label">字段完整度：</span>
-      <span
-        v-for="f in incompleteFields"
-        :key="f.column"
-        class="comp-item"
-        :title="`${f.label} 还有 ${f.missing} 份未填（共 ${f.total} 份）`"
-      >{{ f.label }} {{ f.total - f.missing }}/{{ f.total }}</span>
-      <span class="bar-hint">— 补全后批量打印不会留空</span>
-    </div>
-
+    <PrintPressHandoff v-if="handoff && !editing && handoff.sessionId === activeSessionId"
+      :key="handoff.sessionId" :session-id="handoff.sessionId"
+      :title="sessions.find(s => s.id === handoff.sessionId)?.name || '证书'"
+      :filtered="handoff.filtered" :selected="handoff.selected" :ready="pressReady"
+      :direct="handoff.direct" :initial-scope="handoff.scope" :editable="canEditCertificates"
+      @fill="fillIssue" @close="handoff = null" />
     <!-- 自动关联：从已有选手/机构数据生成证书 -->
     <div v-if="showSync" class="panel" :inert="!!quickDraft">
       <div class="panel-title">从选手名单生成证书</div>
       <div class="panel-desc">
-        新证书会自动编号并放入新批次。报名项目和阶段匹配时，自动补齐空白的作品名称和指导老师。已有证书保留原编号、批次和已填内容，更新姓名、机构和组别。
+        新证书自动编号并放入新批次。艺术类别、专业等级和组别各自保存。普通证书更新姓名和机构，其他资料只补空白。现场评奖生成的证书保留确认内容。
       </div>
       <div class="panel-actions">
         <label class="field">
@@ -224,12 +213,15 @@
             <th class="sel-col"><input type="checkbox" :checked="allPagedSelected" title="全选本页" @change="toggleSelectPage" /></th>
             <th>证书编号</th>
             <th>选手姓名</th>
+            <th>艺术类别</th>
+            <th>专业等级</th>
             <th>组别</th>
             <th>奖项</th>
             <th>赛事阶段</th>
             <th>作品名称</th>
             <th>指导老师</th>
             <th>选送机构</th>
+            <th>项目名称</th>
             <th>收件机构</th>
             <th>打包</th>
             <th>操作</th>
@@ -240,6 +232,8 @@
             <td class="sel-col"><input type="checkbox" :aria-label="'选择证书 ' + c.certNumber" :checked="selectedKeys.has(certKey(c))" @change="toggleSelect(c)" /></td>
             <td class="mono">{{ c.certNumber }}</td>
             <td>{{ c.playerName }}</td>
+            <td>{{ c.category }}</td>
+            <td>{{ c.level }}</td>
             <td>{{ c.groupName }}</td>
             <td><span :class="['badge', awardClass(c.award)]">{{ c.award || '待填' }}</span></td>
             <td>{{ c.certRound }}</td>
@@ -258,6 +252,7 @@
               <span v-else>{{ c[field.column] || '待补录' }}</span>
             </td>
             <td>{{ c.orgName }}</td>
+            <td>{{ c.projectName }}</td>
             <td>{{ c.receivingOrg || c.orgName }}</td>
             <td>
               <CustomSelect :aria-label="c.certNumber + ' 打包状态'" :model-value="c.packed" :disabled="!!quickDraft || !canEditCertificates" style="width:110px" @update:model-value="setPacked(c, $event)">
@@ -268,16 +263,6 @@
             </td>
             <td>
               <div class="row-actions">
-                <span
-                  v-if="printHist(c)"
-                  class="print-hist"
-                  :title="`最近打印：${printHist(c).last}（${printHist(c).title}）`"
-                >打印 {{ printHist(c).count }} 次</span>
-                <span
-                  v-if="legacyPrintHist(c)"
-                  class="print-hist"
-                  :title="`历史记录未保存批次；最近打印：${legacyPrintHist(c).last}（${legacyPrintHist(c).title}）`"
-                >历史 {{ legacyPrintHist(c).count }} 次（批次未记录）</span>
                 <button class="btn-text" :disabled="!canEditCertificates || saving || !!quickDraft" @click="openEdit(c)">填写</button>
                 <span class="row-sep"></span>
                 <button class="btn-text danger" :disabled="!!quickDraft" @click="removeCert(c)">删除</button>
@@ -305,88 +290,12 @@
     </div>
     <div v-else-if="filtered.length === 0" class="empty-state">当前筛选下暂无证书，可调整筛选条件继续查看。</div>
 
-    <!-- 批量打印弹窗 -->
-    <div v-if="showPrint" class="drawer-mask" @click.self="closePrint">
-      <div class="print-modal" role="dialog" aria-modal="true" aria-label="批量打印证书">
-        <div class="drawer-head">
-          <strong>批量打印证书（已选 {{ printReferences.length }} 份）</strong>
-          <button class="btn-text" :disabled="printing || saving" @click="closePrint">关闭</button>
-        </div>
-        <div class="print-workspace">
-        <div class="drawer-body print-settings">
-          <div v-if="printTemplates.length === 0" class="muted">
-            还没有打印模板。请先到左侧导航「模板管理」上传底图、勾选字段创建模板。
-          </div>
-          <template v-else>
-            <div class="drawer-row">
-              <span class="drawer-label">打印模板</span>
-              <CustomSelect aria-label="打印模板" v-model="printTplId" :disabled="printing || saving" style="width: 100%">
-                <option v-for="t in printTemplates" :key="t.id" :value="t.id">
-                  {{ t.name }}（{{ (t.fields || []).length }} 个字段）
-                </option>
-              </CustomSelect>
-            </div>
-            <div class="drawer-row">
-              <span class="drawer-label">已选证书</span>
-              <div class="print-sel-list">
-                <span v-for="c in printRecords.slice(0, 20)" :key="certKey(c)" class="pill mono">{{ c.certNumber }} {{ c.playerName }}</span>
-                <span v-if="printReferences.length > 20" class="muted">…等 {{ printReferences.length }} 份</span>
-              </div>
-            </div>
-            <section class="print-preflight" aria-live="polite" :aria-busy="checkingPrint">
-              <div class="print-preflight-head">
-                <strong>打印前检查</strong>
-                <button class="btn-text" :disabled="checkingPrint || printing || saving" @click="checkPrint">重新检查</button>
-              </div>
-              <p v-if="checkingPrint" class="muted">正在检查本次 {{ printReferences.length }} 份证书…</p>
-              <p v-else-if="printCheckError" class="print-check-error">检查失败：{{ printCheckError }}。请重新检查后再生成。</p>
-              <template v-else-if="printCheck">
-                <p v-if="!printIssueCount" class="print-check-ok">检查通过，未发现打印字段问题。</p>
-                <p v-else class="muted">
-                  本次发现 {{ printIssueCount }} 项问题。
-                  {{ printCheck.canGenerate ? '可去填写修正；若确认保留，可选择“仍要生成并打印”。' : '模板存在错误，请修正或更换模板后重新检查。' }}
-                </p>
-                <div v-for="(issue, index) in printCheck.issues" :key="index" class="print-issue" :class="{ 'print-issue-error': issue.severity === 'error' }">
-                  <div class="print-issue-detail">
-                    <strong>{{ issue.reference ? `${issue.reference.certNumber} ${issue.playerName || ''}` : '打印模板' }} · {{ issue.label || '版面' }}</strong>
-                    <span>{{ issue.message }}</span>
-                    <span v-if="issue.value !== null && issue.value !== undefined && String(issue.value).trim()" class="muted">当前值：{{ issue.value }}</span>
-                  </div>
-                  <button v-if="canFillPrintIssue(issue)" class="btn-secondary btn-sm" :disabled="!canEditCertificates || saving || printing || checkingPrint" @click="fillPrintIssue(issue)">去填写</button>
-                </div>
-                <p v-if="printCheck.truncated" class="muted">仅显示前 {{ printCheck.issues.length }} 项，其他问题尚未展开；修正后请重新检查。</p>
-                <p v-if="printIssueCount && !canEditCertificates" class="muted">当前账户可查看检查结果；补录需要证书修改权限。</p>
-              </template>
-              <p v-else class="muted">等待检查。</p>
-              <p v-if="printAttemptError" class="print-check-error">{{ printAttemptError }}</p>
-            </section>
-            <div v-if="printWarnings.length" class="print-warn">
-              <div class="side-title">部分字段取值为空，请确认：</div>
-              <div v-for="w in printWarnings" :key="w.column" class="muted">
-                {{ w.label }}：{{ w.count }} 份为空
-              </div>
-            </div>
-            <div class="muted">生成后自动打开打印预览窗口，请在打印对话框中选择「缩放 100%」并关闭页眉页脚。</div>
-          </template>
-        </div>
-        <CertificatePrintPreview :template-id="printTplId" :references="printReferences" :check="printCheck" :disabled="printing || checkingPrint"
-          @ready="onPrintPreviewReady" @recheck="checkPrint" />
-        </div>
-        <div class="drawer-foot print-footer">
-          <span class="muted">本次 {{ printReferences.length }} 份 · 确认预览后生成打印件</span>
-          <button class="btn-primary" :disabled="printing || saving || checkingPrint || !printReady || printPreviewToken !== printCheck?.validationToken" @click="runPrint">
-            {{ printing ? '生成中…' : checkingPrint ? '检查中…' : printIssueCount && printCheck?.canGenerate ? '仍要生成并打印' : '生成并打印' }}
-          </button>
-        </div>
-      </div>
-    </div>
-
     <!-- 填写抽屉 -->
     <div v-if="editing" class="drawer-mask" @click.self="closeEdit">
-      <div ref="editDrawer" class="drawer">
+      <div ref="editDrawer" class="drawer" role="dialog" aria-label="填写证书信息" @keydown.esc.prevent="closeEdit">
         <div class="drawer-head">
           <strong>填写证书信息</strong>
-          <button class="btn-text" :disabled="saving" :title="editFromPrint ? '取消补录并返回打印检查' : '收起填写窗口'" @click="closeEdit">收起</button>
+          <button class="btn-text" :disabled="saving" :title="handoff ? '取消补录并返回批印坊名单' : '收起填写窗口'" @click="closeEdit">收起</button>
         </div>
         <div class="drawer-body">
           <div class="drawer-row">
@@ -402,10 +311,11 @@
             <CertificateStageSelect v-model="editing.certRound" :names="certificateStages(editing.projectId)"
               data-cert-field="certRound" label="赛事阶段" :disabled="saving || !canEditCertificates" style="width:100%" />
           </div>
-          <div class="drawer-row">
-            <span class="drawer-label">组别</span>
-            <input v-model="editing.groupName" data-cert-field="groupName" aria-label="组别" :disabled="saving || !canEditCertificates" class="form-input" />
-          </div>
+          <label v-for="field in identityFields" :key="field.key" class="drawer-row">
+            <span class="drawer-label">{{ field.label }}</span>
+            <input v-model="editing[field.key]" :data-cert-field="field.key" :aria-label="field.label"
+              :placeholder="field.hint" :disabled="saving || !canEditCertificates" class="form-input" />
+          </label>
           <div class="drawer-row">
             <span class="drawer-label">奖项</span>
             <CustomSelect v-model="editing.award" data-cert-field="award" aria-label="奖项" :disabled="saving || !canEditCertificates" style="width:100%">
@@ -415,7 +325,7 @@
           </div>
           <div class="drawer-row">
             <span class="drawer-label">作品名称</span>
-            <input v-model="editing.workName" data-cert-field="workName" aria-label="作品名称" :disabled="saving || !canEditCertificates" class="form-input" placeholder="必填，用于证书印制" />
+            <input v-model="editing.workName" data-cert-field="workName" aria-label="作品名称" :disabled="saving || !canEditCertificates" class="form-input" placeholder="按证书内容填写" />
           </div>
           <div class="drawer-row">
             <span class="drawer-label">指导老师</span>
@@ -448,7 +358,7 @@
         </div>
         <div class="drawer-foot">
           <button class="btn-primary" :disabled="saving || !canEditCertificates" @click="saveEdit">
-            {{ saving ? '保存中…' : '保存' }}
+            {{ saving ? '保存中…' : handoff ? '保存并返回名单' : '保存' }}
           </button>
         </div>
       </div>
@@ -504,21 +414,18 @@ import { useProjectStore } from '../stores/project'
 import { useOrganizationStore } from '../stores/organization'
 import { usePlayerStore } from '../stores/player'
 import { useUserStore } from '../stores/user'
-import { useCertificatePrintWorkflow } from '../composables/useCertificatePrintWorkflow.js'
-import { useCertificatePrintHistory } from '../composables/useCertificatePrintHistory.js'
+import { useCertificateHandoff } from '../composables/useCertificateHandoff.js'
 import { useCertificateQuickEdit } from '../composables/useCertificateQuickEdit'
 import PrintPressHandoff from '../components/PrintPressHandoff.vue'
 import CertificateNumberRules from '../components/CertificateNumberRules.vue'
 import { numberScope, numberRule, sampleNumbers } from '../utils/certificateNumbers.js'
 import CertificateActions from '../components/CertificateActions.vue'
-import CertificatePrintPreview from '../components/CertificatePrintPreview.vue'
 import { useCertificateLedger, useCertificateSelection } from '../composables/useCertificateLedger.js'
 import { useCertificateIntake } from '../composables/useCertificateIntake.js'
 import CertificateStageSelect from '../components/CertificateStageSelect.vue'
 import { sceneFor } from '../utils/projectScenes.js'
 import { ROUND_ORDER } from '../utils/certificateLedger.js'
 import { stagesFor, withHistory } from '../utils/stages.js'
-import { validatePrint, generatePrint, archivePrint, openHtmlWindow, fetchPrintLogs, fetchFieldCatalog } from '../services/print'
 import * as dataService from '../services/dataService'
 import CustomSelect from '../components/CustomSelect.vue'
 import Pagination from '../components/Pagination.vue'
@@ -536,7 +443,6 @@ const certificates = computed(() => certStore.certificates)
 const visibleCertificates = computed(() => certStore.visibleCertificates)
 const sessions = computed(() => certStore.sessions)
 const activeSessionId = computed(() => certStore.activeSessionId)
-const handoff = ref(false)
 const pressReady = ref(false)
 const detectPrintPress = async () => {
   try {
@@ -612,7 +518,7 @@ function resetFilters() {
 const stats = computed(() => certStore.getCertStats({}, candidates.value))
 
 const applyRouteQuery = async () => {
-  if (route.path !== '/certificates') { handoff.value = false; showRules.value = false; syncReview.value = []; return }
+  if (route.path !== '/certificates') { handoff.value = null; showRules.value = false; syncReview.value = []; return }
   const q = route.query || {}
   if (String(q.projectId || '') !== ctxProjectId.value) syncReview.value = []
   if (showSync.value && String(q.projectId || '') !== ctxProjectId.value) showSync.value = false
@@ -631,7 +537,7 @@ const applyRouteQuery = async () => {
   }
   if (q.handoff === '1' && q.sessionId && certStore.loaded && q.sessionId === activeSessionId.value && !quickDraft.value) {
     selectedKeys.value = new Set()
-    handoff.value = true
+    openHandoff()
     const query = { ...q }
     delete query.handoff
     router.replace({ path: '/certificates', query })
@@ -706,24 +612,11 @@ const setPacked = async (c, packed) => {
 }
 
 const {
-  loadFieldCatalog, incompleteFields, loadPrintIndex, printHist, legacyPrintHist
-} = useCertificatePrintHistory({ certificates, fetchFieldCatalog, fetchPrintLogs })
-
-const {
-  showPrint, printTemplates, printTplId, printing, openingPrint, printWarnings, printAttemptError,
-  printPreviewToken, onPrintPreviewReady, printRecords, printReferences, checkingPrint, printCheck,
-  printCheckError, printReady, printIssueCount, checkPrint, closePrint, openPrint, runPrint,
-  saving, editing, editDrawer, editFromPrint, canFillPrintIssue, openEdit, fillPrintIssue, closeEdit, saveEdit
-} = useCertificatePrintWorkflow({
-  certificates, canEditCertificates, updateCert: certStore.updateCert, certKey, selectedList, selectedKeys,
-  async loadTemplates() {
-    await Promise.all([dataService.load(['printTemplates']), userStore.loadPermissions()])
-    return dataService.getData('printTemplates')
-  },
-  openTemplates: () => router.push('/templates'),
-  loadPrintIndex, validatePrint, generatePrint, archivePrint, openHtmlWindow, warning, toastError, success
+  handoff, openHandoff, saving, editing, editDrawer, openEdit, fillIssue, closeEdit, saveEdit
+} = useCertificateHandoff({
+  certificates, activeSessionId, selectedList, filtered, canEditCertificates,
+  updateCert: certStore.updateCert, warning, toastError, success
 })
-
 const removeCert = async (c) => {
   const ok = await confirm({
     title: '删除证书',
@@ -742,14 +635,20 @@ const removeCert = async (c) => {
 }
 
 // ===== 批量操作（删除 / 修改字段）=====
-// 复用与批量打印同一套勾选（selectedKeys）。勾选只在当前批次内有效，
+// 批量操作和交接共用勾选范围。勾选只在当前批次内有效，
 // 所以这两个操作的作用范围也是「当前批次里勾中的那些」。
 
 /** 可批量修改的字段（与证书表单口径一致） */
+const identityFields = [
+  { key: 'projectName', label: '项目名称', hint: '仅修改证书文字，保留项目关联' },
+  { key: 'category', label: '艺术类别', hint: '例如 钢琴' },
+  { key: 'level', label: '专业等级', hint: '例如 八级' },
+  { key: 'groupName', label: '组别', hint: '例如 少年组，未分组可留空' }
+]
 const BULK_EDITABLE_FIELDS = [
   { key: 'award', label: '奖项' },
   { key: 'certRound', label: '赛段' },
-  { key: 'groupName', label: '组别' },
+  ...identityFields,
   { key: 'language', label: '语种' },
   { key: 'instructor', label: '指导老师' },
   { key: 'orgName', label: '选送机构' },
@@ -913,7 +812,6 @@ const loadLedger = async () => {
     return
   }
   await applyRouteQuery()
-  await Promise.all([loadFieldCatalog(), loadPrintIndex()])
 }
 let mounted = false
 onMounted(async () => {
@@ -984,8 +882,9 @@ watch(() => route.query, () => applyRouteQuery())
 .cert-table :is(.row-actions,.badge,.mono) { white-space:nowrap; }
 .cert-table td { overflow-wrap:anywhere; }
 .cert-table td:nth-child(3) { min-width:6em; }
-.cert-table td:nth-child(4) { min-width:7em; }
-.cert-table td:nth-child(6) { min-width:6em; }
+.cert-table td:is(:nth-child(4),:nth-child(5),:nth-child(6),:nth-child(8)) { min-width:6em; }
+.cert-table td:nth-child(12) { min-width:9em; }
+.cert-table thead th { white-space:nowrap; }
 .cert-table-wrap { background: var(--surface); border-radius: 12px; padding: 0 0 8px; overflow-x: auto; }
 .cert-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .cert-table th, .cert-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; }
@@ -1007,7 +906,6 @@ watch(() => route.query, () => applyRouteQuery())
 .cert-table td:last-child { background:var(--surface); }
 .cert-table tr:hover td:last-child { background:var(--bg-secondary); }
 .cert-table .row-actions { flex-wrap:wrap; gap:8px; min-width:78px; max-width:148px; }
-.cert-table .print-hist { white-space:normal; }
 .cert-table .row-actions .btn-text { min-height:30px; }
 @media(max-width:640px) {
   .cert-table :is(th,td):last-child { position:static; box-shadow:none; }
@@ -1053,18 +951,7 @@ watch(() => route.query, () => applyRouteQuery())
 /* 行操作：填写与删除拉开间距，避免误点 */
 .row-actions { display: inline-flex; align-items: center; gap: 14px; }
 .row-sep { width: 1px; height: 14px; background: var(--border); }
-/* 字段完整度概览条 */
-.completeness-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; background: var(--bg-secondary); border: 1px dashed var(--border); border-radius: 10px; padding: 8px 14px; margin-bottom: 14px; font-size: 13px; color: var(--text-secondary); }
-.completeness-bar .bar-label { color: var(--text-primary); font-weight: 600; }
-.completeness-bar .comp-item { background: var(--bg-primary); border: 1px solid var(--border); border-radius: 12px; padding: 2px 10px; }
-.completeness-bar .bar-hint { opacity: 0.8; }
-/* 行内打印历史 */
-.print-hist { color: var(--text-secondary); font-size: 12px; cursor: default; }
-
-/* 勾选列与批量打印弹窗 */
 .sel-col { width: 36px; text-align: center; }
-.print-modal { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 1180px; max-width: 96vw; height: 88vh; background: var(--bg-primary); border-radius: 12px; display: flex; flex-direction: column; box-shadow: 0 8px 32px rgba(0,0,0,0.25); overflow: hidden; }
-
 /* ---------- 批量修改弹窗 ---------- */
 .bulk-mask { position: fixed; inset: 0; z-index: 70; background: rgba(0, 0, 0, 0.35); display: flex; align-items: center; justify-content: center; }
 .bulk-dialog { width: 460px; max-width: 92vw; background: var(--bg-primary); border-radius: 12px; box-shadow: 0 8px 32px rgba(0, 0, 0, 0.25); overflow: hidden; }
@@ -1077,28 +964,6 @@ watch(() => route.query, () => applyRouteQuery())
 .bulk-input:focus { outline: none; border-color: var(--accent); }
 .bulk-hint { margin: 0; font-size: 12px; color: var(--text-tertiary); }
 .bulk-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 18px; border-top: 1px solid var(--border); }
-.print-workspace { display: grid; grid-template-columns: 350px minmax(0, 1fr); flex: 1; min-height: 0; }
-.print-settings { border-right: 1px solid var(--border); min-height: 0; padding: 16px; }
-.print-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-@media (max-width: 850px) {
-  .print-workspace { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
-  .print-settings { overflow: visible; border-right: 0; }
-  .print-footer { flex-wrap: wrap; }
-  .print-workspace :deep(.certificate-preview) { min-height: 480px; }
-}
-.print-sel-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.print-sel-list .pill { display: inline-block; background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 12px; padding: 2px 8px; font-size: 12px; }
-.print-warn { background: var(--warning-light); border: 1px solid var(--warning-light); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
-.print-warn .side-title { font-size: 13px; font-weight: 600; color: var(--warning); }
-.print-preflight { border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
-.print-preflight-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.print-preflight p { margin: 8px 0; line-height: 1.6; }
-.print-issue { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
-.print-issue-detail { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-.print-issue button { flex-shrink: 0; }
-.print-check-error, .print-issue-error { color: var(--danger); }
-.print-check-ok { color: var(--success, #26734d); }
-
 .number-summary { margin-top: 14px; padding: 10px 14px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; background: var(--accent-light); border-radius: 9px; font-size: 13px; overflow-wrap: anywhere; }
 .number-summary strong { color: var(--accent); margin-left: 6px; }
 .number-error { color: var(--danger); }

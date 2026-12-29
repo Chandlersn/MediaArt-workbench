@@ -34,7 +34,7 @@ const dateTo = ref('')
 
 const TYPE_LABELS = {
   projects: '项目', players: '选手', organizations: '机构', certificates: '证书',
-  finances: '财务', knowledge: '业务资料', printLogs: '打印记录', files: '文件',
+  finances: '财务', knowledge: '业务资料', printLogs: '历史打印归档', files: '文件',
 }
 
 const hasAnyFilter = () =>
@@ -43,7 +43,7 @@ const hasAnyFilter = () =>
 
 const empty = computed(() => !keyword.value.trim() && !hasAnyFilter())
 const links = computed(() => {
-  if (empty.value) return destinations.filter(item => ['/projects', '/players', '/events', '/delivery', '/print', '/settings'].includes(item.route))
+  if (empty.value) return destinations.filter(item => ['/projects', '/players', '/events', '/delivery', '/sheets', '/settings'].includes(item.route))
   if (hasAnyFilter() || !keyword.value.trim()) return []
   const pages = destinations.filter(item => item.title.includes(keyword.value.trim()))
   const tasks = taskLinks(keyword.value, user.can, project.value, router.currentRoute.value)
@@ -147,7 +147,9 @@ const close = () => {
 }
 
 const go = (item) => {
-  if (item && item.route) router.push(item.route)
+  if (item?.route === '/sheets' && project.value) {
+    router.push({ path: '/sheets', query: { project: project.value } })
+  } else if (item?.route) router.push(item.route === '/print' ? '/archive' : item.route)
   close()
   input.value?.blur()
   keyword.value = ''

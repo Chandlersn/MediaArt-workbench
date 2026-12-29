@@ -14,14 +14,30 @@
         >
           暂存返回
         </button>
+        <label v-if="ready && canArchive(store)" class="archive-choice">
+          <input type="checkbox" v-model="includeArchive" :disabled="blocked" />
+          保存时生成归档副本
+        </label>
+        <button
+          v-if="ready && !id"
+          type="button"
+          class="btn-secondary"
+          :disabled="blocked"
+          title="保存后录入同类资料，只沿用关联项目"
+          @click="save(true)"
+        >
+          保存并继续
+        </button>
         <button
           v-if="ready"
           class="btn-primary"
           type="submit"
           form="library-entry"
-          :disabled="saving || linking || !!pendingDraft || review?.busy || !draftReady"
+          :disabled="blocked"
         >
-          <WorkspaceIcon name="done" :size="16" />{{ saving ? '保存中…' : '保存资料' }}
+          <WorkspaceIcon name="done" :size="16" />{{
+            archiving ? '归档中…' : saving ? '保存中…' : '保存资料'
+          }}
         </button>
       </template>
     </PageHeader>
@@ -31,7 +47,12 @@
       <button class="btn-secondary" @click="initialize">重新加载</button>
     </div>
     <p v-else-if="!store.libraries.length" class="empty-state">请先到业务资料库创建一个资料库。</p>
-    <form v-else-if="ready" id="library-entry" novalidate @submit.prevent="save">
+    <form v-else-if="ready" id="library-entry" novalidate @submit.prevent="save()">
+      <LibraryArchiveNotice
+        v-if="previousArchive && canArchive(store)"
+        :result="previousArchive"
+        previous
+      />
       <div class="rescue" v-if="pendingDraft" role="status">
         <div>
           <strong>{{
@@ -79,6 +100,7 @@
             <label
               >资料标题
               <input
+                ref="titleInput"
                 v-model="form.title"
                 class="form-input title"
                 aria-label="资料标题"
@@ -97,7 +119,7 @@
             :links="form.links"
             :values="fields"
             :can-link="store.canLink('projects')"
-            :auto="!id && !restored && !assisted[libraryId]"
+            :auto="!id && !continuation && !restored && !assisted[libraryId]"
             :count="assistedCount"
             @select="chooseProject"
             @fill="applyFacts"
@@ -271,12 +293,21 @@ import LibraryWriter from '../components/LibraryWriter.vue'
 import LibraryReview from '../components/LibraryReview.vue'
 import { reviewSource } from '../utils/libraryWriting.js'
 import { useLibraryDraft } from '../composables/useLibraryDraft.js'
-import { getUserInfo } from '../utils/auth-constants.js'
+import { getUserInfo, getAuthSession } from '../utils/auth-constants.js'
+import { canArchive } from '../services/libraryArchive.js'
+import LibraryArchiveNotice, { archiveCopy } from '../components/LibraryArchiveNotice.vue'
 
 const route = useRoute()
 const router = useRouter()
 const id = String(route.params.id || '')
 const query = route.query
+const prior = window.history.state?.libraryContinuation
+const continuation =
+  !id && prior?.session === getAuthSession() && prior.libraryId === query.library ? prior : null
+const previousArchive = continuation?.result
+const titleInput = ref(null)
+const includeArchive = ref(false)
+const archiving = ref(false)
 const store = useLibraryStore()
 const toast = useToast()
 const { confirm } = useConfirmDialog()
@@ -349,6 +380,15 @@ function selectLibrary(target) {
 }
 const sourcePanel = ref(null)
 const review = ref(null)
+const blocked = computed(
+  () =>
+    saving.value ||
+    linking.value ||
+    !!pendingDraft.value ||
+    review.value?.busy ||
+    !draftReady.value ||
+    committed
+)
 const sourceFields = computed(() =>
   (library.value?.fields || []).filter(f => reviewSource(libraryId.value, f) !== 'manual')
 )
@@ -601,6 +641,19 @@ async function load() {
     loading.value = false
   }
   // A failed optional lookup must never block a draft or overwrite an edited record.
+  if (continuation) {
+    // Recheck project visibility. Never retain a previous record's names, fields or notes.
+    if (!continuation.projectIds.length || !linkTypes.value.includes('project')) return
+    linkType.value = 'project'
+    await loadLinks()
+    const ids = new Set(continuation.projectIds)
+    const unchanged = initial === snapshot()
+    for (const row of options.value) if (ids.has(row.id)) addLink(row)
+    if (form.value.links.length < ids.size)
+      linkProblem.value ||= '有项目无法继续关联，请核对后保存。'
+    if (unchanged) initial = snapshot()
+    return
+  }
   if (id || typeof query.linkId !== 'string' || !query.linkId) return
   if (linkTypes.value.includes(query.linkType)) {
     linkType.value = query.linkType
@@ -628,16 +681,8 @@ async function showProblem(message) {
   await nextTick()
   alert.value?.focus()
 }
-async function save() {
-  if (
-    !ready.value ||
-    !draftReady.value ||
-    saving.value ||
-    linking.value ||
-    review.value?.busy ||
-    pendingDraft.value
-  )
-    return
+async function save(another = false) {
+  if (!ready.value || blocked.value || (another && id)) return
   problem.value = ''
   if (!library.value) return showProblem('请选择所属资料库')
   const draft = form.value
@@ -670,27 +715,57 @@ async function save() {
   }
   saving.value = true
   const path = route.fullPath
+  const session = getAuthSession()
   try {
     if (
       pending.value.length &&
       !(await confirm({
         title: '只保存当前资料库的内容？',
-        message:
-          '保存后将离开表单。「' + pending.value.map(l => l.name).join('、') + '」的草稿不会保存。',
+        message: '「' + pending.value.map(l => l.name).join('、') + '」的草稿不会保存。',
         confirmText: '只保存当前内容',
         cancelText: '返回检查'
       }))
     )
       return
-    if (route.fullPath !== path || !store.canEdit) return
+    if (route.fullPath !== path || !store.canEdit || session !== getAuthSession()) return
     const saved = await store.saveItem(payload)
-    committed = true
     finishDraft()
-    toast.success('资料已保存')
-    if (route.fullPath === path)
-      await router.replace({ name: 'LibraryRecord', params: { id: saved.id } })
+    if (session !== getAuthSession()) return
+    let result
+    if (includeArchive.value) {
+      archiving.value = true
+      result = canArchive(store) ? await archiveCopy(saved) : { error: '归档权限已变更' }
+      archiving.value = false
+    }
+    committed = true
+    if (route.fullPath !== path || session !== getAuthSession()) return
+    if (result?.error) toast.warning('资料已保存，归档未完成。可在详情页重试归档。')
+    else toast.success('资料已保存')
+    if (another && !result?.error) {
+      // LibraryNew is keyed by fullPath. Remount to start an independent, empty draft.
+      const projectIds = saved.links.filter(l => l?.type === 'project').map(l => String(l.id))
+      await router.replace({
+        name: 'LibraryNew',
+        query: { library: saved.type, next: query.next === '1' ? '2' : '1' },
+        state: { libraryContinuation: { session, libraryId: saved.type, projectIds, result } }
+      })
+    } else {
+      await router.replace({
+        name: 'LibraryRecord',
+        params: { id: saved.id },
+        state: {
+          libraryArchive: result
+            ? { session, id: String(saved.id), updatedAt: saved.updatedAt, result }
+            : null
+        }
+      })
+    }
   } catch (error) {
-    await showProblem(error.message || '保存失败，请重试')
+    await showProblem(
+      committed
+        ? '资料已保存，未能打开新页面。请返回资料库查看。'
+        : error.message || '保存失败，请重试'
+    )
   } finally {
     saving.value = false
   }
@@ -700,6 +775,7 @@ async function initialize() {
   if (ready.value) {
     startDraft(original.value ? JSON.stringify(original.value) : '')
     draftReady.value = true
+    if (continuation && !pendingDraft.value) titleInput.value?.focus()
   }
 }
 onMounted(initialize)
@@ -745,6 +821,17 @@ onMounted(initialize)
 }
 .library-form {
   overflow-wrap: anywhere;
+}
+.archive-choice {
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+.archive-choice input {
+  accent-color: var(--accent);
+  width: 16px;
+  height: 16px;
 }
 fieldset {
   margin: 0;

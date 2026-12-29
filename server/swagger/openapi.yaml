@@ -5,7 +5,7 @@ info:
     工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
     登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
     角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
-  version: 2.28.0
+  version: 2.32.0
 
 servers:
   - url: http://localhost:8080
@@ -224,7 +224,8 @@ paths:
                       enum: [rank, score]
                     round:
                       type: string
-                      enum: [省级展演, 全国展演]
+                      description: 证书阶段，可使用自定义赛段
+                      maxLength: 50
                     tiers:
                       type: array
                       minItems: 1
@@ -247,13 +248,17 @@ paths:
                       award:
                         type: string
                         nullable: true
-                      workName:
-                        type: string
-                      instructor:
-                        type: string
+                      category: {type: string, maxLength: 200, description: 证书艺术类别。仅修改证书文字，保留排名分组。}
+                      level: {type: string, maxLength: 200, description: 证书专业等级}
+                      groupName: {type: string, maxLength: 200, description: 独立参赛组别}
+                      workName: {type: string, maxLength: 200}
+                      instructor: {type: string, maxLength: 200}
       responses:
         '200':
-          description: 预览返回 policy、rows 和 previewVersion，生成返回 sessionId、created 和 missing
+          description: |
+            预览返回 policy、rows 和 previewVersion。rankCategory 与 rankLevel 是原始排名字段。
+            证书的 category、level、groupName、projectName、certRound 独立保存。
+            生成返回 sessionId、created 和 missing。
         '400':
           description: 评奖规则或补录内容无效
         '401':
@@ -262,6 +267,29 @@ paths:
           description: 缺少查看或生成证书权限
         '409':
           description: 场次、名单或编号发生变化，或当前无可新增证书
+  /api/data/events:
+    get:
+      tags: [数据管理]
+      summary: 查询场次与节目单数据
+      description: |
+        需要项目、选手及机构查看权限。省略 projectId 时返回项目与赛段列表。
+        view=program 时包含未填赛段。指定项目和赛段后在同一事务读取原场次和报名资料，
+        players 只提供当前项目的报名及该场次对应的选手信息、作品、老师和节目相关自定义字段。
+        不含电话、证件号或其他自定义字段。节目单使用已保存的出场号、时间和分组。
+      security:
+        - BearerAuth: []
+      parameters:
+        - {name: view, in: query, schema: {type: string, enum: [program]}}
+        - {name: projectId, in: query, schema: {type: string}}
+        - {name: stage, in: query, schema: {type: string}, allowEmptyValue: true}
+        - {name: playerId, in: query, schema: {type: string}, description: 单独查询选手的历史场次。}
+      responses:
+        '200':
+          description: 项目与赛段列表，或 roster、run、entries 以及可选的 players。
+        '401':
+          description: 请先登录。
+        '403':
+          description: 没有赛事数据查看权限。
   /api/data/project-report:
     get:
       tags:
@@ -393,13 +421,14 @@ paths:
         - name: view
           in: query
           description: |
-            可选只读视图，需要 players:view 权限。roster 搭配 sections=config,materialTypes,organizations,players,projects，
+            sheetProjects 搭配 sections=projects，需要项目查看权限，仅返回项目编号、名称、状态和开始日期。
+            其他选手视图需要 players:view 权限。roster 搭配 sections=config,materialTypes,organizations,players,projects，
             仅返回展示字段、资料规则、按权限可见的项目及机构名称。可删除时每行含 rowVersion。
             playerChoices 搭配 sections=organizations,projects，返回可见的项目和机构选项、项目阶段及名单已有的艺术类别。
-            两种视图均不提供整段版本，不能作为快照提交。
+            只读视图不提供整段版本，不能作为快照提交。
           schema:
             type: string
-            enum: [roster, playerChoices]
+            enum: [roster, playerChoices, playerImport, sheetProjects]
         - name: playerId
           in: query
           description: 仅适用于 playerChoices，需另有 players:edit 权限。返回选手原始记录供单行编辑，编号不存在时返回 404。
@@ -435,7 +464,7 @@ paths:
                     description: 数据文件是否存在
                   view:
                     type: string
-                    enum: [roster, playerChoices]
+                    enum: [roster, playerChoices, playerImport, sheetProjects]
                   playerDelete:
                     type: boolean
                     description: 仅在 roster 视图且具备选手查看、编辑和删除权限时为真
@@ -575,7 +604,30 @@ paths:
                     type: string
       responses:
         '200':
-          description: rows 是八列名单，withdrawn 是排除的退赛证书号
+          description: |
+            columns 对应证书编号、姓名、组别、奖项、赛段、作品名称、指导老师、选送机构、艺术类别、专业等级、项目名称。
+            每行均为十一列文本。withdrawn 仅含退赛证书号。无法核实原分组时保留旧值，reviewGroups 标出需核对的证书号。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [columns, rows, withdrawn]
+                properties:
+                  columns:
+                    type: array
+                    minItems: 11
+                    maxItems: 11
+                    uniqueItems: true
+                    items: {type: string}
+                  rows:
+                    type: array
+                    items:
+                      type: array
+                      minItems: 11
+                      maxItems: 11
+                      items: {type: string}
+                  withdrawn: {type: array, items: {type: string}}
+                  reviewGroups: {type: array, items: {type: string}}
         '400':
           description: 批次或证书号无效
         '409':
@@ -687,7 +739,7 @@ paths:
                     changes:
                       type: object
                       minProperties: 1
-                      description: 允许修改 playerName、groupName、award、certRound、workName、instructor、language、promotion、packed、orgName、receivingOrg。缺作品和退赛标记由服务端推导。
+                      description: 允许修改 playerName、groupName、category、level、projectName、award、certRound、workName、instructor、language、promotion、packed、orgName、receivingOrg。缺作品和退赛标记由服务端推导。
                       example: {workName: 晨光}
                 _playerEdit:
                   type: object
@@ -792,6 +844,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+
+  /api/data/archive-record:
+    post:
+      tags: [数据管理, 归档管理]
+      summary: 为已保存的业务资料生成 UTF-8 文本副本
+      description: |
+        需要同时具备 knowledge:view、knowledge:edit 和 resources:edit 权限。
+        服务端按编号读取本地已保存的资料，核对所属库及更新时间。请求不接受查询参数、文件路径或正文。
+        副本包含标题、资料库、作者、标签、时间、按资料库顺序排列的字段和备注，省略业务关联。
+        lib_reviews 写入归档目录下的 05_知识资源/03_经验总结，其他库写入 05_知识资源/04_业务资料/安全库名。
+        同一条资料的相同副本可复用。内容变化后另存新文件，已有文件不会被覆盖。
+        归档失败不影响已收录的资料，重试时只需再次调用本接口。
+      security: [{BearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id, libraryId, updatedAt]
+              properties:
+                id:
+                  type: string
+                  pattern: '^(?=[^\u0000]*\S)[^\u0000]+$'
+                  description: 已保存的资料编号，数字编号也需转为字符串
+                  example: record_123
+                libraryId:
+                  type: string
+                  pattern: '^lib_[a-z0-9_]{1,60}$'
+                  description: 资料所属库的编号。旧分类中尚未迁移的资料使用 lib_history
+                  example: lib_reviews
+                updatedAt:
+                  type: string
+                  pattern: '^[^\u0000]*$'
+                  description: 原样传入已保存资料的更新时间。旧资料没有更新时间时传空字符串
+                  example: '2026-12-21T09:22:56.123Z'
+      responses:
+        '200':
+          description: 副本已生成或复用
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, relativePath, reused]
+                properties:
+                  success: {type: boolean, enum: [true]}
+                  relativePath:
+                    type: string
+                    description: 相对于当前归档目录的文件路径，使用正斜杠分隔
+                    example: 05_知识资源/03_经验总结/冬季展演-2a19be364cf810ba.txt
+                  reused:
+                    type: boolean
+                    description: 为 true 时已复用内容完全相同的文件
+        '400':
+          description: 请求参数、资料内容或字段格式无效
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}
+        '401':
+          description: 未登录或凭据无效
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}
+        '403':
+          description: 缺少业务资料库查看、编辑或归档写入权限
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}
+        '404':
+          description: 资料已不存在
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}
+        '409':
+          description: 资料已更新或移库、所属库已变更、归档位置无效或被其他内容占用
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}
+        '500':
+          description: 读取本地数据或写入归档副本失败，请检查目录权限和可用空间
+          content:
+            application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}
 
   /api/data/backup:
     post:

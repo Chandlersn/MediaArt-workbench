@@ -21,12 +21,12 @@
     </div>
     <div class="ev-table">
       <table>
-        <thead><tr><th v-if="editable">选择</th><th>分组</th><th>名次</th><th>姓名 / 机构</th><th>出场号</th><th>成绩</th><th>状态</th></tr></thead>
+        <thead><tr><th v-if="editable">选择</th><th>艺术类别</th><th>专业等级</th><th>名次</th><th>姓名</th><th>选送机构</th><th>出场号</th><th>成绩</th><th>状态</th></tr></thead>
         <tbody>
           <tr v-for="r in visible" :key="r.id">
             <td v-if="editable"><input type="checkbox" v-model="selected" :value="r.id" :disabled="busy || !eligible(r)" :aria-label="'选择 ' + r.number + ' 号晋级'"></td>
-            <td>{{ r.group }}</td><td><b class="ev-rank" :class="{ leader: r.rank === 1 }">{{ r.rank ?? '—' }}</b></td>
-            <td>{{ r.name }}<small>{{ r.orgName || '未分配机构' }}</small></td>
+            <td>{{ r.category || '—' }}</td><td>{{ r.level || '—' }}</td><td><b class="ev-rank" :class="{ leader: r.rank === 1 }">{{ r.rank ?? '—' }}</b></td>
+            <td>{{ r.name }}</td><td>{{ r.orgName || '—' }}</td>
             <td>{{ r.number }}</td><td class="ev-no">{{ scoreText(r.score) || '—' }}</td>
             <td>
               <span v-if="r.advancedTo" class="ev-tag present">晋级 · {{ r.advancedTo }}</span>

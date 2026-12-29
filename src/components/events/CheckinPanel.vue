@@ -16,12 +16,12 @@
     <div v-if="feedback" role="status" class="ev-hint">{{ feedback }}</div>
     <div class="ev-table">
       <table>
-        <thead><tr><th>出场号</th><th>预计时间</th><th>姓名 / 机构</th><th>分组</th><th>状态</th><th v-if="editable">操作</th></tr></thead>
+        <thead><tr><th>出场号</th><th>预计时间</th><th>姓名</th><th>选送机构</th><th>艺术类别</th><th>专业等级</th><th>状态</th><th v-if="editable">操作</th></tr></thead>
         <tbody>
           <tr v-for="r in visible" :key="r.id">
             <td class="ev-no">{{ r.number }}</td><td>{{ r.time }}</td>
-            <td><RouterLink :to="'/players/' + encodeURIComponent(r.playerId)">{{ r.name }}</RouterLink><small>{{ r.orgName || '未分配机构' }}</small></td>
-            <td>{{ r.group }}</td>
+            <td><RouterLink :to="'/players/' + encodeURIComponent(r.playerId)">{{ r.name }}</RouterLink></td><td>{{ r.orgName || '—' }}</td>
+            <td>{{ r.category || '—' }}</td><td>{{ r.level || '—' }}</td>
             <td>
               <span class="ev-tag" :class="r.attendance">{{ attendanceNames[r.attendance] }}</span>
               <small v-if="r.checkedAt">{{ r.checkedAt.slice(11, 19) }}</small>

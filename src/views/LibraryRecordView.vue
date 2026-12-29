@@ -1,23 +1,41 @@
 <template>
-  <div class="desk-page record" :aria-busy="loading || removing">
+  <div class="desk-page record" :aria-busy="loading || removing || archiving">
     <PageHeader :title="item?.title || '资料详情'" :description="library?.name || '业务资料库'">
       <template #actions>
         <RouterLink class="btn-secondary" :to="back">
           <WorkspaceIcon name="back" :size="16" />{{ library ? '返回所属库' : '返回业务资料库' }}
         </RouterLink>
-        <RouterLink v-if="item && store.canEdit && !removing" class="btn-primary" :to="edit">
+        <button
+          v-if="item && allowed && !archive?.error"
+          class="btn-secondary"
+          :disabled="removing || archiving"
+          @click="makeCopy"
+        >
+          <WorkspaceIcon name="archive" :size="16" />{{ archiving ? '归档中…' : '生成归档副本' }}
+        </button>
+        <RouterLink
+          v-if="item && store.canEdit && !removing && !archiving"
+          class="btn-primary"
+          :to="edit"
+        >
           <WorkspaceIcon name="edit" :size="16" />编辑资料
         </RouterLink>
         <button
           v-if="item && store.canDelete"
           class="btn-danger"
-          :disabled="removing"
+          :disabled="removing || archiving"
           @click="remove"
         >
           <WorkspaceIcon name="trash" :size="16" />删除资料
         </button>
       </template>
     </PageHeader>
+    <LibraryArchiveNotice
+      v-if="item && allowed"
+      :result="archive"
+      :busy="archiving || removing"
+      @retry="makeCopy"
+    />
     <div v-if="loading" class="empty-state" role="status">正在读取资料…</div>
     <div v-else-if="failure || !item" class="empty-state" role="alert">
       <p>{{ failure || '未找到这条资料，可能已被删除。' }}</p>
@@ -86,6 +104,9 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import LibraryArchiveNotice, { archiveCopy } from '../components/LibraryArchiveNotice.vue'
+import { canArchive } from '../services/libraryArchive.js'
+import { getAuthSession } from '../utils/auth-constants.js'
 import { useConfirmDialog } from '../composables/useConfirmDialog.js'
 import { useToast } from '../composables/useToast.js'
 import { useLibraryStore } from '../stores'
@@ -101,6 +122,9 @@ const { confirm } = useConfirmDialog()
 const loading = ref(true)
 const failure = ref('')
 const removing = ref(false)
+const archiving = ref(false)
+const archive = ref(null)
+const allowed = computed(() => canArchive(store))
 const item = computed(() => (!loading.value && !failure.value ? store.getItemById(id) : null))
 const library = computed(() => store.libraries.find(l => l.id === item.value?.type))
 const back = computed(() =>
@@ -162,9 +186,29 @@ async function load() {
   } finally {
     loading.value = false
   }
+  const receipt = window.history.state?.libraryArchive
+  if (
+    item.value &&
+    receipt?.id === id &&
+    receipt.session === getAuthSession() &&
+    receipt.updatedAt === item.value.updatedAt &&
+    allowed.value
+  ) {
+    archive.value = receipt.result
+    window.history.replaceState({ ...window.history.state, libraryArchive: null }, '')
+  }
+}
+async function makeCopy() {
+  if (!item.value || !allowed.value || archiving.value || removing.value) return
+  archiving.value = true
+  try {
+    archive.value = await archiveCopy(item.value)
+  } finally {
+    archiving.value = false
+  }
 }
 async function remove() {
-  if (removing.value || !item.value || !store.canDelete) return
+  if (removing.value || archiving.value || !item.value || !store.canDelete) return
   const destination = back.value
   const path = route.fullPath
   removing.value = true

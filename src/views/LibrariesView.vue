@@ -5,6 +5,7 @@
         <button v-if="store.canEdit" class="btn-primary" @click="create('')">
           <WorkspaceIcon name="plus" :size="16" />新建资料库
         </button>
+        <AgentEntryButton v-if="store.canEdit && !sorting" />
         <button class="btn-secondary" :disabled="store.loading" @click="reload">
           <WorkspaceIcon name="refresh" :size="16" />刷新
         </button>
@@ -110,6 +111,14 @@
                 <WorkspaceIcon name="arrow" :size="17" />
               </span>
             </router-link>
+            <router-link
+              v-if="store.canEdit && !sorting"
+              class="quick-entry"
+              :to="{ name: 'LibraryNew', query: { library: lib.id } }"
+              :aria-label="'新增' + lib.name + '资料'"
+            >
+              <WorkspaceIcon name="plus" :size="14" />新增
+            </router-link>
             <button
               v-if="store.canEdit"
               class="settings plain"
@@ -201,7 +210,7 @@
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted, watch, defineAsyncComponent } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch, defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
 import { useLibraryStore, useUserStore, useFinanceStore } from '../stores'
 import { useToast } from '../composables/useToast'
@@ -215,6 +224,7 @@ import {
 } from '../utils/libraryRecords.js'
 import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
+import AgentEntryButton from '../components/AgentEntryButton.vue'
 import LibrarySettings from '../components/LibrarySettings.vue'
 const CostDirectory = defineAsyncComponent(() => import('../components/CostDirectory.vue'))
 const store = useLibraryStore()
@@ -235,7 +245,14 @@ async function reload() {
   ready.value = await store.loadItems()
   failed.value = !ready.value
 }
-onMounted(reload)
+function refreshEntries() {
+  if (!settings.value && !sorting.value) reload()
+}
+onMounted(() => {
+  reload()
+  window.addEventListener('workbench:entries-saved', refreshEntries)
+})
+onBeforeUnmount(() => window.removeEventListener('workbench:entries-saved', refreshEntries))
 watch(term, () => {
   limit.value = 8
   sorting.value = false
@@ -524,6 +541,29 @@ async function openCosts(kind) {
 .plain:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+.quick-entry {
+  position: absolute;
+  top: 21px;
+  right: 51px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  padding: 4px 8px;
+  color: var(--accent);
+  text-decoration: none;
+  border-radius: 8px;
+  background: var(--accent-light);
+  font-weight: 500;
+}
+.quick-entry:hover {
+  background: var(--accent);
+  color: var(--text-inverse);
+}
+.library-card:has(.quick-entry) .card-head {
+  padding-right: 92px;
 }
 .settings {
   position: absolute;

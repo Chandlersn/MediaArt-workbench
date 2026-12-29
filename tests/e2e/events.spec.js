@@ -102,9 +102,9 @@ test('编排出场、重名签到、批量记分、并列晋级、撤销和首�
     await expect(page.getByText('晋级 · 决赛', { exact: true })).toHaveCount(2)
     const results = await exportBook('导出成绩表')
     const scores = XLSX.utils.sheet_to_json(results.Sheets['成绩与晋级'], { header: 1 })
-    expect(scores[2][6]).toBe(98.25)
-    expect(scores[4][6]).toBe(0)
-    expect(scores[3][8]).toBe('决赛')
+    expect(scores[2][scores[1].indexOf('分数')]).toBe(98.25)
+    expect(scores[4][scores[1].indexOf('分数')]).toBe(0)
+    expect(scores[3][scores[1].indexOf('晋级赛段')]).toBe('决赛')
     const roster = async () => (await (await request.get('/api/data/load?sections=players', { headers })).json()).data.players
     const advanced = (await roster()).filter(p => p.stage === '决赛')
     expect(advanced).toHaveLength(2)

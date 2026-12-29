@@ -128,7 +128,7 @@ describe('本机批印坊检测', () => {
     assert.equal((await bridge.manage(context, 'disabled')).error, 'busy')
     assert.ok((await waiting).cancelled)
     await discovery.change('disabled')
-    const data = { sessionId: 's', title: '示例', rows: [['01', '甲', '', '', '', '', '', '']] }
+    const data = { sessionId: 's', title: '示例', rows: [['01', '甲', '', '', '', '', '', '', '', '', '']] }
     assert.equal((await bridge.handoff(context, data)).state, 'unavailable')
   })
 

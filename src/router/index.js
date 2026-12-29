@@ -196,17 +196,13 @@ const routes = [
     meta: { title: '素材库', requiresAuth: true }
   },
   {
-    path: '/templates',
-    name: 'Templates',
-    component: () => import('../views/TemplatesView.vue'),
-    meta: { title: '模板管理', requiresAuth: true }
+    path: '/sheets',
+    name: 'Sheets',
+    component: () => import('../views/SheetsView.vue'),
+    meta: { title: '物料清单', requiresAuth: true }
   },
-  {
-    path: '/print',
-    name: 'PrintCenter',
-    component: () => import('../views/PrintCenterView.vue'),
-    meta: { title: '打印中心', requiresAuth: true }
-  },
+  { path: '/templates', redirect: '/sheets' },
+  { path: '/print', redirect: '/sheets' },
   {
     path: '/archive',
     name: 'Archive',
@@ -278,6 +274,9 @@ function clearPending() {
 
 router.beforeEach(to => {
   clearPending()
+  if (to.path === '/sheets' && to.query.tab === 'program') {
+    return { path: '/events', query: to.query, replace: true }
+  }
   if (to.meta.requiresAuth && !isAuthenticated()) {
     globalShowLogin?.()
     return '/'

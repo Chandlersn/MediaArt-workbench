@@ -4,6 +4,7 @@ import json
 import unicodedata
 
 from server.database.store import data_store
+from server.database.certificate_fields import PRINT_COLUMNS, legacy_snapshots, print_values
 from server.print.routes import MAX_PRINT_RECORDS
 from server.resources.delivery import LEGACY, _name as session_name
 from server.resources.http import _json_body, _ok
@@ -105,9 +106,10 @@ def review_scope(conn, project_id, session_id, *, award=None, cert_round=None, p
     numbers = []
     # The handoff endpoint resolves by session + number, including BOTH historical aliases.
     # An alias in a different project or outside the current filter is still a collision.
-    rows = conn.execute("""
-        SELECT c.cert_number,c.player_name,c.group_name,c.award,c.cert_round,c.work_name,
-               c.instructor,c.org_name,c.is_withdrawn,c.session_id,
+    alias = '' if session_id == LEGACY else session_id
+    legacy = legacy_snapshots(conn, sessions=(session_id, alias), project=project_id)
+    rows = conn.execute(f"""
+        SELECT {', '.join('c.' + key for key in PRINT_COLUMNS)},c.is_withdrawn,c.session_id,c.import_id,
                CASE WHEN :sid=:legacy THEN EXISTS (
                    SELECT 1 FROM certificates other WHERE other.cert_number=c.cert_number
                      AND other.session_id=CASE WHEN c.session_id='' THEN :legacy ELSE '' END
@@ -117,9 +119,11 @@ def review_scope(conn, project_id, session_id, *, award=None, cert_round=None, p
           AND (:award IS NULL OR c.award=:award) AND (:round IS NULL OR c.cert_round=:round)
         ORDER BY c.cert_number,c.session_id
     """, {'project': project_id, 'sid': session_id, 'legacy': LEGACY,
-          'alias': '' if session_id == LEGACY else session_id, 'award': award, 'round': cert_round})
+          'alias': alias, 'award': award, 'round': cert_round})
     for row in rows:
-        digest.update(json.dumps(tuple(row), ensure_ascii=False, separators=(',', ':')).encode())
+        values, review_group = print_values(row, legacy)
+        reviewed = [values, review_group, row['is_withdrawn'], row['session_id'], row['ambiguous']]
+        digest.update(json.dumps(reviewed, ensure_ascii=False, separators=(',', ':')).encode())
         counts['total'] += 1
         number = row['cert_number']
         if row['ambiguous'] or not number.strip():

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { read, utils } from 'xlsx'
 import { readFile } from 'node:fs/promises'
 import { STORAGE_KEYS } from '../../src/utils/auth-constants.js'
 
@@ -27,7 +28,7 @@ async function saveAndWait(page, button) {
   expect((await response).status()).toBe(200)
 }
 
-test('创建项目与选手、收集资料、同步证书、打印归档并恢复备份', async ({ page, context }, testInfo) => {
+test('创建项目与选手、收集资料、同步证书、交接名单并恢复备份', async ({ page, context }, testInfo) => {
   const pageErrors = []
   const failedRequests = []
   page.on('pageerror', error => pageErrors.push(error.message))
@@ -37,7 +38,7 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     }
   })
   // Exercise preview windows without sending anything to an actual printer.
-  await context.addInitScript(() => { window.print = () => {} })
+  await context.addInitScript(() => { window.print = () => { throw new Error('工作台不能自动打印') } })
 
   let projectId, playerId, certificateNumber, sessionId, backupName
 
@@ -157,54 +158,22 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     expect(again.sessionId).toBe(sessionId)
   })
 
-  await test.step('通过模板编辑器创建可用的打印模板', async () => {
-    await page.goto('/#/templates')
-    await page.getByRole('button', { name: '新建打印模板' }).click()
-    await page.getByPlaceholder('如：2026 省级展演获奖证书').fill('浏览器验收模板')
-    const uploaded = page.waitForResponse(r => r.url().endsWith('/api/print/background'))
-    await page.locator('input[type=file]').first().setInputFiles({
-      name: 'background.png', mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAADklEQVR4nGP4DwUMMAYAj4IP8TylVlEAAAAASUVORK5CYII=', 'base64'),
-    })
-    expect((await uploaded).status()).toBe(200)
-    await expect.poll(() => page.locator('.tpl-bg').evaluate(img => img.naturalWidth)).toBeGreaterThan(0)
-    await page.locator('label.chk').filter({ hasText: '选手姓名' }).getByRole('checkbox').check()
-    await saveAndWait(page, page.getByRole('button', { name: '保存模板', exact: true }))
-    await expect(page.locator('.tpl-card')).toHaveCount(1)
-    await page.reload()
-    await expect(page.locator('.tpl-card')).toContainText('浏览器验收模板')
-  })
-
-  await test.step('批量生成真实预览、归档并从打印中心回看', async () => {
-    await page.goto('/#/certificates')
-    await page.locator('.cert-table tbody input[type=checkbox]').check()
-    await page.getByRole('button', { name: /^批量打印/ }).click()
-    const preview = page.waitForEvent('popup')
-    const archived = page.waitForResponse(r => r.url().endsWith('/api/print/archive'))
-    await page.getByRole('button', { name: '生成并打印' }).click()
-    const popup = await preview
-    await expect(popup.locator('body')).toContainText('验收选手')
-    expect((await archived).status()).toBe(200)
-    await popup.close()
-    await page.goto('/#/print')
-    await expect(page.locator('.log-table tbody tr')).toHaveCount(1)
-    const archivedPreview = page.waitForEvent('popup')
-    await page.getByRole('button', { name: '查看', exact: true }).click()
-    const document = await archivedPreview
-    await expect(document.locator('body')).toContainText('验收选手')
-    await document.close()
-    await page.getByRole('button', { name: '重打', exact: true }).click()
-    const reprintedPreview = page.waitForEvent('popup')
-    const reprinted = page.waitForResponse(r => r.url().endsWith('/api/print/generate'))
-    const rearchived = page.waitForResponse(r => r.url().endsWith('/api/print/archive'))
-    await page.locator('.confirm-dialog').getByRole('button', { name: '重打', exact: true }).click()
-    const reprintResponse = await reprinted
-    expect(reprintResponse.request().postDataJSON().certNumbers).toEqual([{ certNumber: certificateNumber, sessionId }])
-    const reprintDocument = await reprintedPreview
-    await expect(reprintDocument.locator('body')).toContainText('验收选手')
-    expect((await rearchived).status()).toBe(200)
-    await reprintDocument.close()
-    await expect(page.locator('.log-table tbody tr')).toHaveCount(2)
+  await test.step('复核证书并导出批印坊备用单表，不发起打印任务', async () => {
+    const review = page.getByRole('dialog', { name: '批印坊名单' })
+    const checked = page.waitForRequest('**/api/print/handoff')
+    await page.getByRole('button', { name: '交给批印坊', exact: true }).click()
+    expect((await checked).postDataJSON()).toEqual({ sessionId, certNumbers: [certificateNumber] })
+    await expect(review).toContainText('本次 1 份')
+    await expect(review).toContainText('验收选手')
+    await expect(review.getByRole('button', { name: '交接并打开批印坊' })).toHaveCount(0)
+    const file = page.waitForEvent('download')
+    await review.getByRole('button', { name: '下载 Excel 单表' }).click()
+    const book = read(await readFile(await (await file).path()), { type: 'buffer' })
+    expect(book.SheetNames).toEqual(['证书名单'])
+    const rows = utils.sheet_to_json(book.Sheets['证书名单'], { header: 1 })
+    expect(rows).toHaveLength(2)
+    expect(rows[1].slice(0, 2)).toEqual([certificateNumber, '验收选手'])
+    await review.getByRole('button', { name: '关闭批印坊名单' }).click()
   })
 
   await test.step('按需加载设置弹窗，导出 CSV 时只包含选中的业务段', async () => {
@@ -255,7 +224,8 @@ test('创建项目与选手、收集资料、同步证书、打印归档并恢�
     expect(data.projects[0].name).toBe('浏览器验收项目')
     expect(data.players[0].id).toBe(playerId)
     expect(data.certificates[0].certNumber).toBe(certificateNumber)
-    expect(data.printTemplates[0].name).toBe('浏览器验收模板')
+    expect(data.certificates[0].sessionId).toBe(sessionId)
+    expect(data.certificates[0].projectId).toBe(projectId)
   })
 
   await test.step('退出登录后首页清空业务展示且不再请求受保护数据', async () => {

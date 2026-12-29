@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 # 数据库文件路径
 from server.config import BASE_DIR
-from server.database import extra_fields, libraries
+from server.database import certificate_fields, extra_fields, libraries
 from server.database.stages import validate_stages
 from server.database.costs import validate_catalog, validate_cost
 from server.database.request_connections import RequestConnections
@@ -429,6 +429,10 @@ class CertificateModel(Model):
     table_name = 'certificates'
     primary_key = 'cert_number'
 
+    def _deserialize(self, data):
+        # No certificate column is a JSON document. Keep text such as "[1]" literal.
+        return data
+
 
 class UserModel(Model):
     """用户模型"""
@@ -556,6 +560,9 @@ class DataStore:
             player_id TEXT,
             player_name TEXT,
             group_name TEXT,
+            category TEXT,
+            level TEXT,
+            project_name TEXT,
             award TEXT,
             cert_round TEXT,
             work_name TEXT,
@@ -599,7 +606,8 @@ class DataStore:
                 # 目标列顺序（与复合主键表一致）
                 target_cols = [
                     'cert_number', 'session_id', 'project_id', 'org_id', 'org_name',
-                    'player_id', 'player_name', 'group_name', 'award', 'cert_round',
+                    'player_id', 'player_name', 'group_name', 'category', 'level', 'project_name',
+                    'award', 'cert_round',
                     'work_name', 'instructor', 'language', 'promotion', 'packed',
                     'missing_work_name', 'is_withdrawn', 'receiving_org', 'source_sheet',
                     'import_id', 'created_at', 'updated_at'
@@ -615,6 +623,8 @@ class DataStore:
                         return f"'{legacy}'"
                     if c == 'updated_at':
                         return 'CURRENT_TIMESTAMP' if c not in cols else 'COALESCE(updated_at, CURRENT_TIMESTAMP)'
+                    if c in ('category', 'level', 'project_name'):
+                        return c if c in cols else 'NULL'
                     if c not in cols:
                         return '0' if c in int_cols else "''"
                     if c in int_cols:
@@ -628,7 +638,8 @@ class DataStore:
                             cert_number TEXT NOT NULL,
                             session_id TEXT NOT NULL DEFAULT '',
                             project_id TEXT, org_id TEXT, org_name TEXT, player_id TEXT,
-                            player_name TEXT, group_name TEXT, award TEXT, cert_round TEXT,
+                            player_name TEXT, group_name TEXT, category TEXT, level TEXT, project_name TEXT,
+                            award TEXT, cert_round TEXT,
                             work_name TEXT, instructor TEXT, language TEXT, promotion TEXT,
                             packed TEXT, missing_work_name INTEGER DEFAULT 0,
                             is_withdrawn INTEGER DEFAULT 0, receiving_org TEXT,
@@ -653,15 +664,13 @@ class DataStore:
         """补齐证书表后续新增字段（SQLite 无 ADD COLUMN IF NOT EXISTS，需自查 pragma）"""
         required = {
             'receiving_org': 'TEXT',   # 收件/打包单位：台账导出的分表维度
+            'category': 'TEXT', 'level': 'TEXT', 'project_name': 'TEXT',
         }
-        try:
-            rows = self.db.fetchall("PRAGMA table_info(certificates)")
-            existing = {r['name'] for r in rows}
+        with self.db.transaction(immediate=True) as conn:
+            existing = {r['name'] for r in conn.execute("PRAGMA table_info(certificates)")}
             for col, ddl in required.items():
                 if col not in existing:
-                    self.db.execute(f"ALTER TABLE certificates ADD COLUMN {col} {ddl}")
-        except Exception as e:
-            print(f"[DB] 证书表字段迁移失败（可忽略，不影响既有字段）: {e}")
+                    conn.execute(f"ALTER TABLE certificates ADD COLUMN {col} {ddl}")
 
     def _ensure_knowledge_columns(self):
         """补齐业务资料库表新增字段（tags / fields / links）。
@@ -703,10 +712,12 @@ class DataStore:
         except Exception as e:
             print(f"[DB] users 表字段迁移失败（可忽略，不影响既有字段）: {e}")
 
-    def load_all_data(self, sections=None) -> Dict:
+    def load_all_data(self, sections=None, *, ledger=False) -> Dict:
         """读取同一 SQLite 快照，并返回各可写数据段的并发控制版本。"""
-        with self.db.transaction():
+        with self.db.transaction() as conn:
             data = self._read_snapshot(sections=sections)
+            if ledger and 'certificates' in data:
+                certificate_fields.project_ledger(conn, data['certificates'])
             data['_revisions'] = self._snapshot_revisions(data)
             return data
 
@@ -829,6 +840,8 @@ class DataStore:
                 names = row.get('stageNames', row.get('stage_names'))
                 if names is not None:
                     validate_stages(names)
+            if section == 'certificates':
+                certificate_fields.validate_dimensions(row)
             if section in extra_fields.BUILTINS:
                 if 'extraFields' in row and 'extra_fields' in row:
                     raise ValueError('自定义字段重复提交')
@@ -877,7 +890,8 @@ class DataStore:
         from server.database.row_commands import edit_player
         return edit_player(self, before, changes)
 
-    def save_all_data(self, data: Dict, revision_result: Optional[Dict] = None, *, import_revisions=None) -> bool:
+    def save_all_data(self, data: Dict, revision_result: Optional[Dict] = None, *,
+                      import_revisions=None, ledger=False) -> bool:
         """原子保存出现的数据段。HTTP 必须提供 _revisions；内部迁移可省略。"""
         conn = self.db.get_connection()
         if conn.in_transaction:
@@ -899,11 +913,16 @@ class DataStore:
                     if not isinstance(expected, dict):
                         raise ValueError('_revisions 必须是对象')
                     original = self._read_snapshot(sections=touched_sections)
+                    legacy = (certificate_fields.project_ledger(conn, original['certificates'])
+                              if ledger and 'certificates' in original else {})
                     current = self._snapshot_revisions(original)
                     conflicts = [key for key in touched_sections
                                  if expected.get(key) != current[key]]
                     if conflicts:
                         raise SnapshotConflictError(conflicts)
+                    if legacy:
+                        data = {**data, 'certificates': certificate_fields.preserve_legacy(
+                            data['certificates'], legacy)}
                     if data.get('knowledge', {}).get('libraries'):
                         libraries.validate_changes(data['knowledge'], original['knowledge'])
                     del original
@@ -960,8 +979,8 @@ class DataStore:
                 if check_links and self._foreign_key_violations(conn) - old_violations:
                     raise ValueError('关联校验失败：引用记录不存在，或删除的项目/机构仍被使用')
                 self._update_version(data.get('_version', '2.3'), conn)
-                saved_revisions = self._snapshot_revisions(
-                    self._read_snapshot(sections=touched_sections)) if revision_result is not None else {}
+                if revision_result is not None:
+                    saved_revisions = self.load_all_data(sections=touched_sections, ledger=ledger)['_revisions']
             if revision_result is not None:
                 revision_result.update({key: saved_revisions[key]
                                         for key in touched_sections})

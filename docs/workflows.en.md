@@ -4,7 +4,7 @@
 
 This guide follows an arts competition through a preliminary round and a final, from the first registration to the last certificate. For a first run, use a few fictional entries. Chinese labels in parentheses match the controls in the app.
 
-[Project setup](#project-setup) · [Registration and files](#registration-and-files) · [Event day](#event-day) · [Awards and printing](#awards-and-printing) · [Certificate delivery](#certificate-delivery) · [Project dashboard](#project-dashboard)
+[Project setup](#project-setup) · [Registration and files](#registration-and-files) · [Event day](#event-day) · [Event program](#event-program) · [Supply lists](#supply-lists) · [Awards and printing](#awards-and-printing) · [Certificate delivery](#certificate-delivery) · [Project dashboard](#project-dashboard)
 
 ## Project setup
 
@@ -43,6 +43,13 @@ Open **业务资料库** under **常用 → 基础资料** or **全部 → 资�
 Finance cards use finance permissions. Open the relevant card to search and maintain the people, expenses and vendors used in cost entry.
 
 **Upgrade**　Earlier records appear in **历史资料**. Old links redirect to the new screens. Browsing does not rewrite records. The new structure is persisted on the first successful save. Back up the database and upgrade all clients using it before making changes.
+
+### Batch filing and local copies
+
+- **Manual entry**　Use the add button on a library card. **保存并继续** keeps the linked project and clears all other links, values, tags and the archive option for the next entry.
+- **Assisted entry**　[Connect the desktop app](external-tools.en.md). Choose **复制助手指令** in a library or on a completed project dashboard. Paste it into the connected assistant with your notes. To request copies, add “Create one record per item and save local archive copies.” Each batch uses the current fields and choices and holds up to 20 items. Share only material appropriate for your assistant's service.
+- **Review**　Edit the proposed values in Workbench. Matching titles in the same scope start unchecked. Selecting a match creates another record. Correct or deselect invalid rows, then confirm once. Pending proposals last up to 10 minutes and clear when dismissed, declined or disconnected. Request a fresh preview if the library or project data changes.
+- **Local copies**　With archive edit access, opt in when saving or file a copy from the record details later. Under **归档管理 → 业务资料文件**, reviews go to **经验总结** and other records to **业务资料** under their library name. Anyone with directory access can read these UTF-8 text files. Workbench reuses matching copies and keeps previous versions even if a record changes or is removed. Retry only the missing copies after an archive failure.
 
 ### Write a project review
 
@@ -113,6 +120,10 @@ For example, add a venue to a project, a billing name to an organization or a co
 4. Check unrecognized columns and row errors during preview. Prefix additional columns with `自定义·`, as in `自定义·School`. If a reusable field was renamed, the old heading triggers a warning and retains the value as text. Update the heading to the new name to keep the field type.
 5. A field change after preview stops the entire batch before any rows are written. List imports keep your file so you can preview it again. Registration sheets are checked again automatically. Review the new results before confirming.
 
+**Enter proficiency level and competition group separately.** A registration could have “Piano” under 类别, “Grade 8” under 级别 and “Junior” under 参赛组别. Participant and registration templates use the saved field `自定义·参赛组别` or `自定义·组别` if available. Otherwise the template adds an optional text column called 参赛组别.
+
+The importer maps either 组别 or 参赛组别 to the participant field `自定义·参赛组别`. Keep one matching group column per sheet. If an older spreadsheet used 组别 for proficiency levels, rename that column 专业等级 before importing. Check previously saved values against the original registration.
+
 Use a full backup to retain field types, choices and reusable definitions on another machine.
 
 Both participant import screens use the selected project and its first stage for missing values. Check suspected duplicates and rows assigned to a different project before selecting them. Changes to the roster, projects, organizations or stage settings require a fresh preview.
@@ -152,7 +163,7 @@ Record the reply and a follow-up date to see a reminder on your home page. Each 
 1. Open 归档管理 to see file counts, disk usage and recent changes. Click a card to browse its local folder. The link below it opens the related workspace. For example, store receipts under 财务管理 and enter costs in 成本核算.
 2. Use 新建分类 to add a category. Open it to create folders, drop in multiple files and adjust their titles. Duplicate filenames receive a numeric suffix. Only failed uploads remain in the retry list.
 3. Search from the home view or within a folder. Click a file to preview it, 定位 to reveal its location or 打开 to use a local application. With participant viewing rights, search for a name to find folders stored by ID. Use the ID suffix to distinguish identical names and manage attachments on the participant’s profile.
-4. With the relevant permissions, rename items or move them to the recycle bin. Users who can edit settings can undo the latest deletion. Built-in categories, participant ID folders and registered print snapshots are protected.
+4. With the relevant permissions, rename items or move them to the recycle bin. Users who can edit settings can undo the latest deletion. Built-in categories, participant ID folders and registered print snapshots from older versions are protected.
 
 业务资料文件 keeps the original `05_知识资源` path on disk. Manage records in [Business libraries](#business-libraries). 系统备份 holds copies placed there manually. **Business data exports omit archive files.** To migrate, quit Workbench and copy the entire working directory, including hidden files and any separate archive and asset directories. Switching archive locations leaves existing files in place.
 
@@ -161,9 +172,27 @@ Record the reply and a follow-up date to see a reminder on your home page. Each 
 ### Scheduling and check-in
 
 1. Open 赛事现场 from the project details. Select a round, then enter the venue, start time, time per participant and break schedule. Each project has one running order per round.
-2. Group participants by category, by category and level, or keep everyone together. You can space out participants from the same organization, draw lots or sort by name. Adjust the order and save.
+2. Group participants by category, by category and level, or keep everyone together. You can space out participants from the same organization, draw lots or sort by name. Adjust the order and click 保存编排.
 3. Under 现场签到, enter a participant’s running number and press `Enter`. Check the organization and running number when names match. The bulk absence action covers pending check-ins on **all pages of the filtered results**. It skips entries with changed registration details.
 4. You can rearrange the schedule until the first check-in or absence. After that, append late entries under 出场编排 to keep existing numbers unchanged.
+
+### Event program
+
+![Preview saved running numbers, times and program details for a group](images/program-sheet.png)
+
+1. Open 赛事现场 and select a project and round. For a new session, set the order under 出场编排 and click 保存编排. For a saved session, go straight to the 节目单 tab or search for 节目单 with `Ctrl+K`. Viewing a program requires access to projects, participants and organizations.
+2. Select all ranking groups (全部分组) or one group. The program displays the scheduled art category and proficiency level separately from the group entered at registration. It includes performers awaiting check-in and those present. It skips absences and changed registrations. Filtering preserves running numbers and times. If number 8 is absent, number 9 still appears at the scheduled time.
+3. Check titles, performers and instructors. The title defaults to 作品名称 and the instructor comes from the same registration for this project and round. The preview is read-only. Use [scheduling](#scheduling-and-check-in) to change the running order or append a late entry.
+4. Select an output format (输出用途), then choose 导出 Excel or 交给批印坊. Both include all pages for the current group and format. Windows desktop supports up to 10,000 rows per handoff. Confirm the local program path, choose a template in PrintPress, check a proof and start printing manually. Excel export remains available without PrintPress. See [PrintPress handoff](#printpress-handoff) for setup.
+
+If the registration for the current round has no title, add a [custom field](#custom-fields) named 节目名称 or 曲目 to the participant profile. Use 舞台提示 or 舞台备注 for stage cues. Check registration details again when changing rounds.
+
+| Output format | Contents |
+| --- | --- |
+| Full program (完整节目单) | Running number, title, performer, art category, proficiency level, group, estimated start, slot duration, submitting organization, instructor, stage cues, project, round and venue |
+| Host cue sheet (主持人提示单) | Running number, estimated start, title, performer, submitting organization, instructor and slot duration |
+| Stage crew sheet (舞台执行单) | Running number, estimated start, slot duration, title, performer, stage cues and venue |
+| Audience program (观众节目单) | Only running number, title, performer and submitting organization |
 
 ### Scoring and advancement
 
@@ -175,9 +204,32 @@ Record the reply and a follow-up date to see a reminder on your home page. Each 
 
 If another window saves changes first, the app may reject your submission. Keep a copy of your draft before refreshing and reviewing the changes.
 
+## Supply lists
+
+![Reuse supplies across projects and review quantities grouped by unit](images/supply-sheet.png)
+
+1. Open 物料清单 from the sidebar or project dashboard (项目看板), or find it with `Ctrl+K`. Choose a project or a general list (通用清单 · 不关联项目) and give the list a name. Under 已有清单, you can also open a project list or copy a reusable list from a previous event.
+2. Use 添加物料 to enter items. If the equipment library already has entries, search by keyword, select an item and check the quantity. Adding it leaves stock levels unchanged.
+3. For bulk entry, choose 下载模板 and keep column headers such as 物料名称 in the first row. Select 导入 Excel / CSV. If prompted, check the row count and ignored columns, then choose 加入当前清单. Rows are appended, including repeated names. Files must be at most 16 MB. Keep one visible worksheet per workbook and up to 1,000 items per list.
+4. Enter positive quantities up to 1,000,000 with at most two decimal places. The summary totals each unit separately. For example, two speaker sets, three microphones and two spare microphones give two sets and five individual items. Items with no unit form a separate group.
+5. Save to the project (保存到项目) to retain notes. Reopen the project list to save changes (保存修改) or make a copy (另存为新清单). Choose 存为常用 to reuse only item names, specifications, units and quantities across projects. Editing a copy leaves the original intact.
+6. Select an output format (输出用途), then export Excel (导出 Excel) or [send to PrintPress](#printpress-handoff). Both use the same columns. When a project is selected and you have event view access, save your changes and choose 现场节目单 at the top to see the running order.
+
+All three formats include sequence, item name, specification, unit and quantity. Only the full list includes notes. The checklists provide blank columns for staff to fill in on site.
+
+| Output format | When to use it |
+| --- | --- |
+| Full list (完整物料表) | Review requirements and notes internally. |
+| Preparation checklist (备货核对表) | Record quantities ready, quantities outstanding and the verifier. |
+| Issue checklist (领用核对表) | Record quantities issued, recipients, quantities returned and the verifier. |
+
+**Prices in earlier lists.** Starting with 2.31.0, Workbench ignores price and amount columns when opening or importing older lists. Saving or exporting the list also omits these columns. Keep the original file if you need its prices. See [Project costs and payments](#project-costs-and-payments) for accounting.
+
+Lists are stored in 业务资料库 → 常用物料清单. Reading and saving require the corresponding library permissions. You can still prepare and export a temporary list without library access. If the data has changed, use 刷新资料 to review the stored list before saving.
+
 ## Certificate numbering
 
-1. Press `Ctrl+K` and search for 证书编号, open 证书管理 → 更多 → 编号规则, or select 调整编号规则 next to the sample in the roster sync panel.
+1. Press `Ctrl+K` and search for 证书编号, open 证书管理 → 编号规则, or select 调整编号规则 next to the sample in the roster sync panel.
 2. Edit the two rules independently. Stage names containing 国赛 or 全国展演 use the national rule. All others use 常规阶段. Saving applies to future certificates across all projects during roster sync and award issuance. Existing certificates and imported ledgers retain their numbers.
 3. Choose 按年编号, enter prefix `YS`, year `2028`, start 1, minimum width 4 and increment 1. With an empty ledger the next three numbers are `YS-2028-0001`, `YS-2028-0002` and `YS-2028-0003`. Check them before clicking 保存规则.
 4. The app checks all batches for the highest matching number. With `YS-2028-0010` on record and an increment of 2, the next number is `YS-2028-0012`. You can choose a higher starting number. Previewing does not reserve numbers.
@@ -185,18 +237,40 @@ If another window saves changes first, the app may reject your submission. Keep 
 
 ## Awards and printing
 
-1. Save the scores and open 评奖与制证. Confirm whether the certificates are for the provincial or national showcase. Numbering follows the template in 证书管理.
+![Award review showing the scheduled category, level, score, group rank and award](images/awards.png)
+
+1. Save scores and open 赛事现场 → 评奖与制证. Check the project and certificate stage. Workbench applies the [certificate numbering rules](#certificate-numbering).
 2. Set up to 10 award tiers by group rank or minimum score. For rank, enter the last qualifying place for each award. If gold goes to first place and silver extends through third, two people tied for first both receive gold and the third-place participant receives silver. Score thresholds apply from highest to lowest and include the cutoff score.
-3. For each participant, apply the rules (按规则), choose an award manually or defer the certificate (暂不发证). The app fills in the work title and instructor from the registration for that participant, project and round. Edit or clear them, then refresh the preview (重新预览). Check the work again after advancement. Export the rules and individual results for a second reviewer.
-4. Confirm to create a new batch containing **every entry marked 待生成 across all pages**. Filters affect only what you see. The app skips participants who have yet to check in, are absent, lack a score, have changed registration details or already have a certificate. Manually check older certificates that match by name but lack a linked participant ID.
-5. The app saves the rules and deferrals when it successfully creates the batch. Leaving earlier discards unsaved changes. If scores, rankings, advancement or awards change after issuance, reopen the original session and review the 生成后有变化 flags.
-6. Follow the link for missing work titles if needed. Choose PrintPress or Workbench for printing.
+3. Under 评奖核对, check the scheduled category, level, score, group rank and suggested award. Apply the rules (按规则), choose an award manually or defer the certificate (暂不发证).
+4. Switch to 证书字段. With edit permission, you can change or clear the group, art category, proficiency level, work title and instructor for eligible entries. Press Enter to move to the next person, then select 重新预览 to refresh awards and numbers. Use 导出评奖核对表 for a second review. The spreadsheet lists event results separately from the 11 certificate fields.
+5. Confirm to create a batch containing **every entry marked 待生成 across all pages**. Filters affect only what you see. The app skips participants who have yet to check in, are absent, lack a score, have changed registration details or already have a certificate. Check older certificates that match by name but lack a linked participant ID.
+6. Workbench saves rules and deferrals when the batch is created. If scores, rankings, advancement or awards change later, reopen the original session and review the 生成后有变化 flags. Follow the link for missing titles if needed, then [hand the list to PrintPress](#printpress-handoff).
 
 If you already use Codex or WorkBuddy locally, ask your assistant to check a batch and open the review below. See [setup and prompts](external-tools.en.md).
 
+### Certificate fields and sync
+
+![Check group, category, proficiency level, work title, instructor and project name before issuing certificates](images/awards-fields.png)
+
+An event can rank performers under “Piano · Grade 8” and print “Piano”, “Grade 8” and “Junior” as separate values. Editing certificate text leaves scores and rankings intact.
+
+| Certificate field | Source |
+| --- | --- |
+| Art category (艺术类别) and proficiency level (专业等级) | Event issuance uses the saved running order. Participant sync uses the corresponding profile fields. |
+| Group (组别) | The participant’s 参赛组别 field, then 组别, for the same project and current round. It stays blank if no value is available or the participant has advanced to another round. |
+| Project name (项目名称) | The name saved with the event or the participant’s linked project during sync. You can change the printed name in certificate management while keeping the project link. |
+| Work title (作品名称) and instructor (指导老师) | The registration for that participant, project and round. Check the new round’s work after advancement. |
+| Round (赛段) | The handoff uses the certificate stage. A preliminary session (初赛) can issue certificates labeled 省级展演. |
+
+**Sync from participants.** Under 证书管理 → 从选手同步, select the project and certificate stage. To include only participants currently in that stage, select 仅同步当前阶段与证书阶段相同的选手. New certificates form a new batch. For a unique participant, project and stage match, ordinary certificates refresh the name and organization. Category, level, group, project name, title and instructor only fill blank fields. Sync skips confirmed event certificates entirely, including intentionally cleared fields.
+
+**Review earlier event certificates.** When Workbench can verify the original entry, it displays the category, level and project name saved with that event. If the old group exactly matches the automatically generated ranking label, the certificate group appears blank. Other text stays intact. Viewing or exporting leaves the stored record unchanged. If the source cannot be verified, the [PrintPress review](#printpress-handoff) flags the original group text. Select 核对 to correct each field. If the original group text is correct, check 本次沿用原文 to send or download this list as shown. A changed list requires a new confirmation. Workbench never guesses by splitting text or borrowing current profile details.
+
 ### Import an existing certificate ledger
 
-In 证书管理, click 导入台账 or drop an Excel workbook (.xlsx or .xls) onto the page. Check the preview for missing fields and duplicate numbers. When the same number appears twice in the import, the last row wins. Review missing participant or organization links before accepting blank associations. Confirm the active certificate batch before selecting a print range.
+1. In 证书管理, select 导入台账 or drop an Excel ledger (.xlsx or .xls) with one sheet per recipient organization onto the page. The importer reads the earlier 12-column layout. The new layout appends 艺术类别, 专业等级 and 项目名称 after 打包核对 for a total of 15 columns. Columns are matched by label. Keep 赛事阶段, 证书编号 and 选手姓名. The original 组别 text stays intact.
+2. Select 归属项目 to prioritize matches within that project by participant and organization name. The project name in the workbook takes precedence. If blank, the selected project can supply it. Leave the selection empty for independent certificates.
+3. Check missing fields and duplicate numbers. The last row for each number wins within the imported file. Resolve missing links or confirm blank associations. Each import creates a fresh batch. Keep the ledger for future imports and use the 11-column PrintPress sheet for layout.
 
 ### PrintPress handoff
 
@@ -204,15 +278,26 @@ In 证书管理, click 导入台账 or drop an Excel workbook (.xlsx or .xls) on
 
 - For a custom installation, use 选择程序 to select a trusted `批印坊.exe`. The choice is local to the Windows user. If a pinned path breaks, choose the new executable or select 恢复自动检测 to resume discovery.
 - Select 测试连接 and confirm the path to read the CLI environment and an empty list in a temporary directory. The test cleans up on exit. Check the real database, template match and printed output separately.
-- Select 停用联动 to stop detection and handoff across restarts. Built-in printing and Excel export stay available. Use 恢复自动检测 or 选择程序 to enable the integration again.
+- Select 停用联动 to stop detection and handoff across restarts. You can still review the list and export Excel. Use 恢复自动检测 or 选择程序 to enable the integration again.
 
-![Review the batch, withdrawn participants, missing work titles and eight fields before transfer](images/printpress.png)
+![Review the batch, withdrawn participants, blank columns and all 11 fields before transfer](images/printpress.png)
 
-1. Select 核对批印坊名单 after issuing certificates or choose a batch under 证书管理 and select 交给批印坊. With no rows checked, the default includes all pages of the filtered list. If any checked entries fall outside the filter, the app defaults to the filtered list. Choose 已勾选 to include those checked entries instead.
-2. Review up to 10,000 certificates per transfer. Withdrawn participants are excluded. A missing name blocks the transfer. The only fields shared are certificate number, name, group, award, round, work title, instructor and submitting organization. The missing-title filter changes the preview only. The app checks the ledger again before transfer and asks you to review any changes.
-3. When the Windows desktop app detects PrintPress (批印坊), select 交接并打开批印坊 and confirm the local program path. Identical batches with the same content and row order reuse the existing list. Changed content creates a new list. If someone edited the original list in PrintPress, review it manually. Workbench enables populated columns on new lists only and suggests a compatible template when available.
-4. In PrintPress, choose the list and template, check a proof and confirm printing. The handoff leaves templates, Workbench print history and delivery status unchanged. Each app stores its own copy. Send a new list after changes.
-5. Reusing a list automatically checks its recorded jobs. For a separate check, select the same batch, filters and order, click 核对批印坊进度 and confirm the local application path. A renamed list still matches by source file and all eight columns. Manual imports, duplicate sources and content edits can prevent a match.
+**Check template bindings by column name.** The certificate section of the award review workbook, the list preview, the Excel download and the desktop handoff share the same 11 columns. The first eight keep their original names and positions. Running numbers, scores, ranks and status stay in the event review.
+
+| Positions | Field names in PrintPress |
+| --- | --- |
+| 1–4 | 证书编号 (certificate number), 姓名 (name), 组别 (group), 奖项 (award) |
+| 5–8 | 赛段 (certificate stage), 作品名称 (work title), 指导老师 (instructor), 选送机构 (submitting organization) |
+| 9–11 | 艺术类别 (art category), 专业等级 (proficiency level), 项目名称 (project name) |
+
+1. In 证书管理, choose a batch, check the certificates you want and select 交给批印坊. With no boxes checked, the app uses all pages of the filtered list. If any checked entries fall outside that filter, review the filtered list first or switch to 已勾选 to use the checked entries.
+2. On Windows desktop, Workbench can go straight to local program confirmation if PrintPress is available, the list matches the ledger, names and titles are complete and there are no withdrawals, hidden selections or earlier groups awaiting review. To inspect the list first, use 导出台账 → 批印坊名单. Selecting 核对批印坊名单 after issuance or using an external assistant always opens the review first.
+3. Review up to 10,000 certificates per transfer. Workbench excludes withdrawals. Missing names block transfer and download. Check any warnings about entirely blank columns. With edit access, open the review manually and select 补录 in a blank name, group, title, instructor, organization, category, level or project name cell. Select 核对 for a flagged group. 保存并返回名单 rechecks the original selection. Filtering the preview for missing titles leaves that selection intact.
+4. From the review, select 交接并打开批印坊 and confirm the program path. If ledger data has changed, check it again before proceeding. Identical batches with the same content and row order reuse the existing list. Changed content creates a new list. If someone edited the original list in PrintPress, review it manually. Workbench enables populated print columns on new lists only.
+5. In PrintPress, choose the list and template, adjust the layout, check a proof and start printing manually. Handoff never starts printing and leaves existing templates and delivery status unchanged. Each app keeps a separate copy. Send a new list after changes.
+6. Reusing a list automatically checks its recorded jobs. For a separate check, select the same batch, filters and order, open 导出台账 → 批印坊名单, choose 核对批印坊进度 and confirm the program path. A renamed list still matches by source file and all 11 columns. Manual imports, duplicate sources and content edits can prevent a match.
+
+**Upgrading from eight columns.** Workbench creates a separate 11-column list. Check earlier jobs against the original list in PrintPress. Existing templates keep their bindings. If a template used 组别 to print “Piano · Grade 8”, bind 艺术类别 and 专业等级 separately. Bind 组别 for “Junior”. Check one proof before printing the batch.
 
 **Before reprinting, check full and partial submissions.** Counts cover all recognized jobs, deduplicated by ID. Details show the latest five. Trials, exports, failures, cancellations and unrecognized records are reported separately. Jobs can overlap. Check the physical output by certificate number before deciding what to reprint. Looking up history leaves packing, delivery and receipt status unchanged.
 
@@ -220,9 +305,7 @@ Workbench checks up to three template candidates, favoring active columns and th
 
 If PrintPress has its database open, close it and retry or download the single-sheet Excel file for manual import. In a browser or when PrintPress is unavailable, use 证书管理 → 导出台账 → 批印坊名单. Keep downloaded files private.
 
-### Built-in printing
-
-Upload the background and arrange fields under 模板管理. Select certificates and click 批量打印. If PrintPress is detected, use 更多 → 内置批量打印. Fill missing values or remove unused fields and check the preview. View archived output in 打印中心. A reprint uses the original roster and template ID with current ledger values and creates a new print record.
+**Upgrading from an earlier version.** Version 2.30 preserves `printTemplates` data from older backups. When moving to another computer, copy the entire archive directory separately to keep earlier print files. See [Archive management](#archive-management).
 
 ## Certificate delivery
 

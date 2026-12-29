@@ -40,7 +40,7 @@
     </div>
     <div class="wb-nav-mode" role="group" aria-label="导航范围">
       <button :aria-pressed="mode === 'common'" title="常用导航，按办赛流程排列" @click="setMode('common')">常用</button>
-      <button :aria-pressed="mode === 'all'" title="全部导航，包含模板、打印、运营和系统设置" @click="setMode('all')">全部</button>
+      <button :aria-pressed="mode === 'all'" title="全部导航，包含运营、归档管理和系统设置" @click="setMode('all')">全部</button>
     </div>
     <div class="wb-nav-scroll">
       <section v-for="group in groups" :key="group.label" class="wb-nav-group" :aria-label="group.label">
@@ -72,7 +72,8 @@ const emit = defineEmits(['login', 'logout', 'notifications', 'update:drawer', '
 const route = useRoute()
 const project = inject('workspaceProject')
 function destination(path) {
-  if (project.value && (path === '/reports' || path === '/')) {
+  if (path === '/sheets' && route.path === path) return route.fullPath
+  if (project.value && (path === '/reports' || path === '/' || path === '/sheets')) {
     return { path, query: { project: project.value } }
   }
   return path
