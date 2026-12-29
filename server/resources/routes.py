@@ -49,6 +49,7 @@ from server.resources.file_names import (
     _safe_under, _sanitize_filename, valid_entity_name,
 )
 from server.resources.snapshots import BusinessData
+from server.archive.scan import InvalidPath, protected, resolve as archive_path, valid_name
 from server.archive.taxonomy import ARCHIVE_TOP_DIRS, resolve_subdir_for_type
 from server.utils.auth_middleware import extract_user_from_request
 from server.utils.permissions import has_permission
@@ -103,6 +104,55 @@ def _open_in_os(path: str) -> bool:
     except Exception as e:
         logger.warning(f"打开路径失败（可忽略）: {e}")
         return False
+
+
+def _file_scope(request_context, fields):
+    query = _qp(request_context, 'scope')
+    body = fields.get('scope', '') if isinstance(fields, dict) else ''
+    if query and body and query != body:
+        return None
+    return query or body
+
+
+def _archive_upload(target, name, content, *, create_dirs=False):
+    """Only old, unscoped clients may implicitly create a built-in folder."""
+    if not target or not valid_name(name):
+        return _ok({'success': False, 'message': '请选择有效的归档目录和文件名'}, 400)
+    root = get_archives_dir()
+    try:
+        directory = archive_path(root, target)
+        if create_dirs:
+            os.makedirs(directory, exist_ok=True)
+        elif not os.path.isdir(directory):
+            return _ok({'success': False, 'message': '归档目录已变更，请刷新后重新选择'}, 404)
+        stem, extension = os.path.splitext(name)
+        index = 1
+        while True:
+            chosen = name if index == 1 else f'{stem}_{index}{extension}'
+            relative = target.replace('\\', '/') + '/' + chosen
+            path = archive_path(root, relative)
+            # A missing print snapshot still owns its recorded path.
+            if os.path.isdir(path) or protected(root, path):
+                index += 1
+                continue
+            try:
+                stream = open(path, 'xb')
+                break
+            except FileExistsError:
+                index += 1
+        try:
+            with stream:
+                stream.write(content)
+        except OSError:
+            os.remove(path)
+            raise
+    except InvalidPath:
+        return _ok({'success': False, 'message': '归档目录或文件名无效'}, 400)
+    except OSError:
+        logger.exception('写入归档文件失败')
+        return _ok({'success': False, 'message': '无法保存归档文件，请检查目录权限和可用空间'}, 500)
+    return _ok({'success': True, 'message': '已归档', 'path': chosen,
+                'relativePath': relative, 'renamed': chosen != name})
 
 
 # ==================== 路由 ====================
@@ -284,6 +334,7 @@ class ResourcesRouter:
 
         字段约定（来自各前端页面）：
           - ``targetPath``            素材库（或归档）相对目录，如 ``templates``、``images``
+          - ``scope``                 archive 指定已存在的归档目录，library 指定素材库
           - ``projectName``           项目资料 → 01_项目资料/<项目名>/<类型目录>/
           - ``playerName``            选手资料 → 02_选手档案/<姓名>/<类型目录>/
           - ``orgName``               机构资料 → 03_合作机构/<机构名>/<类型目录>/
@@ -302,6 +353,13 @@ class ResourcesRouter:
 
         title = (fields.get('title') or '').strip()
         material_type = (fields.get('materialType') or '').strip()
+        scope = _file_scope(request_context, fields)
+        if scope not in ('', 'archive', 'library'):
+            return _ok({'success': False, 'message': '无效的文件来源'}, 400)
+        if scope == 'archive':
+            if any(fields.get(key) for key in ('projectName', 'playerName', 'playerId', 'orgName')):
+                return _ok({'success': False, 'message': '请分别使用归档和业务资料上传'}, 400)
+            return _archive_upload(fields.get('targetPath'), _compose_filename(raw_filename, title), file_data)
 
         dest_dir: Optional[str] = None
         library_root = None
@@ -312,7 +370,7 @@ class ResourcesRouter:
         for kind, field in (('project', 'projectName'),
                             ('player', 'playerName'),
                             ('org', 'orgName')):
-            if fields.get('scope') == 'library':
+            if scope == 'library':
                 break
             entity = fields.get(field)
             if not entity:
@@ -343,16 +401,15 @@ class ResourcesRouter:
         if dest_dir is None:
             # 素材库 / 归档 / 模板：按 targetPath 落位
             target = fields.get('targetPath', '')
-            if fields.get('scope') != 'library':
+            if not scope:
                 target = _safe_rel(target)
             if target is None:
                 return _ok({'success': False, 'message': '非法目标路径'}, 400)
-            if fields.get('scope') != 'library' and target.split('/', 1)[0] in ARCHIVE_TOP_DIRS:
-                dest_dir = _safe_under(get_archives_dir(), *target.split('/'))
-            else:
-                library_root = get_resources_dir()
-                dest_dir = library_path(library_root, target) if target else library_root
             final_name = _compose_filename(raw_filename, title=title)
+            if not scope and target.split('/', 1)[0] in ARCHIVE_TOP_DIRS:
+                return _archive_upload(target, final_name, file_data, create_dirs=True)
+            library_root = get_resources_dir()
+            dest_dir = library_path(library_root, target) if target else library_root
 
         if not dest_dir:
             return _ok({'success': False, 'message': '目标路径越界'}, 400)
@@ -380,7 +437,7 @@ class ResourcesRouter:
     def get_file(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """下载 / 预览文件，返回二进制。"""
         rel = _qp(request_context, 'path', '')
-        target = _resolve_material_path(rel, library_only=_qp(request_context, 'scope') == 'library')
+        target = _resolve_material_path(rel, scope=_qp(request_context, 'scope'))
         if not target or not os.path.isfile(target):
             return _ok({'success': False, 'message': '文件不存在'}, 404)
         try:
@@ -402,13 +459,20 @@ class ResourcesRouter:
     def delete_file(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """删除文件（进回收站，可恢复）。"""
         rel = _qp(request_context, 'path', '')
-        target = _resolve_material_path(rel, library_only=_qp(request_context, 'scope') == 'library')
+        scope = _qp(request_context, 'scope')
+        root = get_archives_dir() if scope != 'library' else None
+        target = _resolve_material_path(rel, scope=scope, archive_root=root)
         if not rel or not target or not os.path.isfile(target):
             return _ok({'success': False, 'message': '文件不存在'}, 404)
         try:
-            if send_to_trash(target):
-                catalog.invalidate()
-                return _ok({'success': True, 'message': 'File deleted'})
+            archived = root and os.path.normcase(target).startswith(os.path.normcase(os.path.join(root, '')))
+            if archived and protected(root, target):
+                return _ok({'success': False, 'message': '打印件请在打印记录中管理'}, 403)
+            rid = send_to_trash(target)
+            if rid:
+                if not archived:
+                    catalog.invalidate()
+                return _ok({'success': True, 'message': '文件已移入回收站', 'trash_id': rid})
             return _ok({'success': False, 'message': '删除失败'}, 500)
         except Exception as e:
             logger.error(f"删除文件失败: {e}", exc_info=True)
@@ -418,7 +482,8 @@ class ResourcesRouter:
         """用系统默认程序打开素材文件。"""
         payload = _json_body(request_context)
         rel = (payload or {}).get('path', '') if isinstance(payload, dict) else ''
-        target = _resolve_material_path(rel, library_only=_qp(request_context, 'scope') == 'library')
+        scope = _file_scope(request_context, payload)
+        target = _resolve_material_path(rel, scope=scope)
         if not target or not os.path.exists(target):
             return _ok({'success': False, 'message': '文件不存在'}, 404)
         if not _open_in_os(target):
@@ -426,18 +491,27 @@ class ResourcesRouter:
         return _ok({'success': True, 'message': f'Opened: {rel}'})
 
     def open_folder(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """打开本地素材文件夹（path 为空即素材库根目录）。"""
+        """按来源打开本地目录。归档目录失效时不得重新创建或改用素材库。"""
         payload = _json_body(request_context)
         rel = (payload or {}).get('path', '') if isinstance(payload, dict) else ''
-        norm = _safe_rel(rel)
-        if norm is None:
-            return _ok({'success': False, 'message': '非法路径'}, 400)
-        root = get_resources_dir()
-        target = library_path(root, norm) if norm else root
-        if not target:
-            return _ok({'success': False, 'message': '非法路径'}, 400)
-        if not os.path.isdir(target):
-            os.makedirs(target, exist_ok=True)
+        scope = _file_scope(request_context, payload)
+        if scope == 'archive':
+            try:
+                target = archive_path(get_archives_dir(), rel)
+            except (InvalidPath, OSError):
+                return _ok({'success': False, 'message': '归档目录无效'}, 400)
+            if not os.path.isdir(target):
+                return _ok({'success': False, 'message': '找不到归档目录，请刷新后重试'}, 404)
+        elif scope in ('', 'library') and isinstance(rel, str):
+            root = get_resources_dir()
+            norm = rel if scope == 'library' else _safe_rel(rel)
+            target = root if norm == '' else library_path(root, norm)
+            if not target:
+                return _ok({'success': False, 'message': '非法路径'}, 400)
+            if not os.path.isdir(target):
+                os.makedirs(target, exist_ok=True)
+        else:
+            return _ok({'success': False, 'message': '目录来源或路径无效'}, 400)
         if not _open_in_os(target):
             return _ok({'success': False, 'message': '无法打开本地文件夹'}, 500)
         return _ok({'success': True, 'message': '已打开本地文件夹', 'path': target})

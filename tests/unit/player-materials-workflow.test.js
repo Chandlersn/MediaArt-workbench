@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { ref, computed, reactive, watch, shallowRef, toRaw } from 'vue'
 import { defineStore, createPinia, setActivePinia } from 'pinia'
 import { stageError, stagesFor, withHistory, nextStage } from '../../src/utils/stages.js'
+import { artCategories, categoryKey, cleanCategory } from '../../src/utils/artCategories.js'
 
 const read = path => fs.readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
 const strip = text => text.replace(/^import .*$/mg, '').replace(/^export /mg, '')
@@ -55,6 +56,7 @@ function listView({ store, dataService, io }) {
   let unmount
   const env = {
     ref, computed, watch, shallowRef, toRaw, dataService, useRoute: () => ({ query: {} }),
+    artCategories, categoryKey, cleanCategory,
     usePlayerStore: () => store, useToast: () => ({ error: assert.fail }), useConfirmDialog: () => ({}),
     fetchWithAuth: async (url, options) => {
       const { players } = JSON.parse(options.body)
@@ -79,6 +81,7 @@ function detailView(workflow) {
     onMounted: fn => { mount = fn }, onActivated() {},
     useRoute: () => ({ params: { id: 'p1' } }), useRouter: () => ({ push() {} }),
     usePlayerStore: () => store,
+    useUserStore: () => ({ loadPermissions: async () => {}, can: () => false }),
     useProjectStore: () => ({ loadProjects: async () => {}, getProjectById: () => null }),
     useOrganizationStore: () => ({ loadOrganizations: async () => {}, getOrgById: () => null }),
     useToast: () => ({ success: text => messages.success.push(text), error: text => messages.error.push(text), warning() {} }),

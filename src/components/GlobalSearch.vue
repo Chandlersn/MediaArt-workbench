@@ -30,7 +30,7 @@ const dateTo = ref('')
 
 const TYPE_LABELS = {
   projects: '项目', players: '选手', organizations: '机构', certificates: '证书',
-  finances: '财务', knowledge: '知识', printLogs: '打印记录', files: '文件',
+  finances: '财务', knowledge: '业务资料', printLogs: '打印记录', files: '文件',
 }
 
 const hasAnyFilter = () =>

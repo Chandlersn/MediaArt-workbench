@@ -11,6 +11,7 @@ from pathlib import Path
 import struct
 import sys
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlsplit
 import zlib
 
@@ -114,7 +115,7 @@ def workflow_api(tmp_path, monkeypatch):
         resources = importlib.import_module('server.resources.routes')
         printing = importlib.import_module('server.print.routes')
         assert Path(resources.BACKUP_DIR).resolve().is_relative_to(tmp_path.resolve())
-        assert Path(printing.ARCHIVES_DIR).resolve().is_relative_to(tmp_path.resolve())
+        assert Path(printing.get_archives_dir()).resolve().is_relative_to(tmp_path.resolve())
         assert Path(printing.BASE_DIR).resolve() == tmp_path.resolve()
         login = api.json('/api/auth/login', 'POST', {
             'username': 'workflow-admin', 'password': password,
@@ -129,6 +130,46 @@ def workflow_api(tmp_path, monkeypatch):
             if name == 'server' or name.startswith('server.'):
                 sys.modules.pop(name, None)
         sys.modules.update(previous)
+
+
+def test_materials_and_printing_use_one_live_archive_root_per_request(workflow_api):
+    api = workflow_api
+    locations = importlib.import_module('server.resources.locations')
+    old_root = Path(locations.get_archives_dir())
+    saved = api.json('/api/print/archive', 'POST', {'html': '<p>before</p>'})
+    old_document = old_root / saved['snapshotPath']
+    new_root = api.root / '切换后的归档'
+    api.json('/api/config/archive-path', 'POST', {'path': str(new_root)})
+    for name in ('甲', '乙'):
+        folder = new_root / '02_选手档案' / name / '01_个人信息'
+        folder.mkdir(parents=True)
+        (folder / '报名%20表.txt').write_bytes(b'current')
+    with patch.object(locations, '_load_config_json', wraps=locations._load_config_json) as read:
+        result = api.json('/api/scan-player-files', 'POST', {
+            'names': ['甲', '乙', '甲'], 'owners': [['1'], ['2'], []]})
+        assert [r['materials'][0]['name'] for r in result['results']] == ['报名%20表.txt'] * 3
+        read.assert_called_once()
+        read.reset_mock()
+        download = api.response('/api/download-player-material', query={
+            'playerName': '乙', 'fileName': '报名%20表.txt', 'materialType': '个人信息'})
+        assert download['status'] == 200 and download['body'] == b'current'
+        read.assert_called_once()
+        read.reset_mock()
+        printed = api.json('/api/print/archive', 'POST', {'html': '<p>after</p>'})
+        read.assert_called_once()
+        read.reset_mock()
+        assert (new_root / printed['snapshotPath']).is_file()
+        assert api.json('/api/print/doc/' + printed['logId'])['html'] == '<p>after</p>'
+        read.assert_called_once()
+        read.reset_mock()
+        assert api.json('/api/print/logs/' + printed['logId'], 'DELETE')['removedArchive']
+        read.assert_called_once()
+    assert not (new_root / printed['snapshotPath']).exists()
+    assert api.response('/api/print/doc/' + saved['logId'])['status'] == 404
+    assert old_document.read_text(encoding='utf-8') == '<p>before</p>'
+    api.json('/api/config/archive-path', 'POST', {'path': ''})
+    assert api.json('/api/print/doc/' + saved['logId'])['html'] == '<p>before</p>'
+    assert api.json('/api/scan-player-files', query={'name': '甲'})['materials'] == []
 
 
 def create_project_and_player(api):

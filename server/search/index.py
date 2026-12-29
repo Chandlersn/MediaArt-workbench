@@ -26,20 +26,18 @@ FTS5 自带的分词器对中文都不够用（均已实测）：
 """
 
 import json
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+from server.database import libraries
 
 # 索引覆盖的模块（顺序即前端展示顺序）
 MODULE_ORDER = ('projects', 'players', 'organizations', 'certificates',
                 'finances', 'knowledge', 'printLogs')
 
-# 知识库类型归一（与 db.py::_load_knowledge 的 LEGACY_MAP 保持一致）
-KNOWLEDGE_TYPES = ('guide', 'troubleshoot', 'case', 'tip', 'reference')
-LEGACY_TYPE_MAP = {'solutions': 'guide', 'practices': 'tip', 'training': 'reference'}
-
 INDEXED_REV_KEY = 'searchIndexedRev'
 # 改动索引格式、内容或 MODULE_ORDER 后递增，使旧库按需重建。
-INDEX_VERSION = 6
+INDEX_VERSION = 7
 MODULE_SPAN = 1 << 40
 
 
@@ -206,14 +204,16 @@ def _module_docs(conn, module: str) -> Iterator[Tuple]:
                 _join_text(f.get('title'), f.get('category'), f.get('note'), f.get('type')))
 
     if module == 'knowledge':
+        definitions = {lib['id']: lib for lib in libraries.definitions(conn) or []}
         for k in _rows(conn, 'SELECT * FROM knowledge'):
-            raw_type = k.get('type') or 'guide'
-            ktype = LEGACY_TYPE_MAP.get(raw_type, raw_type)
-            if ktype not in KNOWLEDGE_TYPES:
-                ktype = raw_type
+            library = definitions.get(k.get('type'), {})
+            category = library.get('name', '历史资料')
+            linked = _join_text([item.get('name') for item in _json(k.get('links'), [])
+                                 if isinstance(item, dict)])
+            route = '/libraries/records/' + quote(str(k['id']), safe='')
             yield doc(k.get('id'), k.get('title') or '(未命名)',
-                ktype, ktype, '', _date_of(k), f"/knowledge/{k.get('id')}",
-                _join_text(k.get('title'), k.get('description'),
+                category, category, linked, _date_of(k), route,
+                _join_text(category, library.get('group'), k.get('title'), k.get('description'), k.get('author'), linked,
                            _json(k.get('tags'), []), _json(k.get('fields'), {})))
 
     if module == 'printLogs':

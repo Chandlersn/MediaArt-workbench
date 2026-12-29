@@ -16,6 +16,7 @@ from typing import Dict, Any, List
 
 # 一级分类（归档根目录下的文件夹）
 PRINT_ARCHIVE_DIR = '07_打印归档'  # 打印归档专用常量（server/print/routes.py 落盘用）
+PLAYER_INDEX = '02_选手档案/.by-id'
 ARCHIVE_TOP_DIRS = (
     '01_项目资料', '02_选手档案', '03_合作机构',
     '04_财务管理', '05_知识资源', '06_系统备份', PRINT_ARCHIVE_DIR,
@@ -23,13 +24,13 @@ ARCHIVE_TOP_DIRS = (
 
 # 一级分类描述（供前端展示）
 TOP_DIR_DESCRIPTIONS = {
-    '01_项目资料': '策划文档、宣传物料、现场记录、项目成果',
-    '02_选手档案': '个人信息、参赛记录、作品、获奖证书、照片',
-    '03_合作机构': '合作协议、往来函件、结算单据、合作记录',
-    '04_财务管理': '收入凭证、支出凭证、财务报表、税务',
-    '05_知识资源': '赛事规则、培训教材、经验总结',
-    '06_系统备份': '自动备份、手动备份',
-    PRINT_ARCHIVE_DIR: '证书、名单、报表等批量打印件（按类型 / 年月归档）',
+    '01_项目资料': '策划方案、宣传物料、现场记录与成果',
+    '02_选手档案': '报名材料、作品、证书与照片',
+    '03_合作机构': '合作协议、往来函件与结算单据',
+    '04_财务管理': '成本清单、报销凭证、财务报表与税务资料',
+    '05_知识资源': '存放规则、教材和复盘附件，关联记录请到业务资料库查看。',
+    '06_系统备份': '存放手工留存的副本。自动备份请到备份管理查看。',
+    PRINT_ARCHIVE_DIR: '按类型和月份存放证书、名单与报表打印件',
 }
 
 # 二级目录（规范化清单）。项目/选手/机构 的二级是「实体目录」（项目名/姓名/机构名），
@@ -67,8 +68,11 @@ def describe(top_dir: str) -> str:
 
 def as_dict() -> dict:
     """给前端的序列化结构。"""
+    labels = {name: strip_seq(name) for name in ARCHIVE_TOP_DIRS}
+    labels['05_知识资源'] = '业务资料文件'
     return {
         'topDirs': list(ARCHIVE_TOP_DIRS),
+        'labels': labels,
         'descriptions': dict(TOP_DIR_DESCRIPTIONS),
         'subdirs': {k: list(v) for k, v in SUBDIRS.items()},
         'entityLevelDirs': list(ENTITY_LEVEL_DIRS),

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { ref, shallowRef, computed, watch, reactive } from 'vue'
 import { blankField, fieldError, fieldScopes } from '../../src/utils/extraFields.js'
 import { stageError, stagesFor, withHistory } from '../../src/utils/stages.js'
+import { today, categories } from '../../src/utils/costs.js'
+import * as libraryUtils from '../../src/utils/businessLibraries.js'
+import { artCategories, resolveCategory } from '../../src/utils/artCategories.js'
 import { createPinia, defineStore, setActivePinia } from 'pinia'
 
 // Execute the production script bodies with real Vue/Pinia and isolated I/O.
@@ -28,6 +31,7 @@ function fixture(initial = {}) {
   const revisions = Object.fromEntries(Object.keys(state).map(key => [key, 1]))
   const pending = new Map()
   const service = {
+    permissions: { knowledge: ['view', 'edit', 'delete'] },
     failLoad: false, failSave: false, loads: 0, saves: 0, writes: [], revisions,
     async load() {
       service.loads++
@@ -36,6 +40,7 @@ function fixture(initial = {}) {
     getData: key => clone(state[key] ?? []),
     getRevision: key => revisions[key],
     supportsPlayerEdit: () => false,
+    loadPlayerView: async () => null,
     setData(key, value, revision) {
       service.writes.push({ key, value: clone(value), revision })
       pending.set(key, { value: clone(value), revision })
@@ -58,9 +63,14 @@ function fixture(initial = {}) {
 }
 
 function loadStore(file, name, service) {
-  const factory = new Function('defineStore', 'ref', 'shallowRef', 'computed', 'dataService', 'useAuditLogStore', 'get', 'console',
+  const factory = new Function('defineStore', 'ref', 'shallowRef', 'computed', 'dataService', 'useAuditLogStore', 'get', 'console', 'libraryUtils',
     `${stripImports(read(`src/stores/${file}.js`))}\nreturn ${name};`)
-  return factory(defineStore, ref, shallowRef, computed, service, () => ({ addLog: async () => {} }), async () => ({}), quietConsole)()
+  const get = async path => {
+    if (path !== '/api/permissions/me') return {}
+    if (service.failPermissions) throw new Error('permissions unavailable')
+    return { success: true, permissions: service.permissions }
+  }
+  return factory(defineStore, ref, shallowRef, computed, service, () => ({ addLog: async () => {} }), get, quietConsole, libraryUtils)()
 }
 
 const storeCases = [
@@ -68,7 +78,7 @@ const storeCases = [
   ['finance', 'useFinanceStore', 'finances', 'loadRecords', 'saveRecord', { amount: 5 }],
   ['project', 'useProjectStore', 'projects', 'loadProjects', 'saveProject', { name: 'New project' }],
   ['player', 'usePlayerStore', 'players', 'loadPlayers', 'savePlayer', { name: 'New player' }],
-  ['knowledge', 'useKnowledgeStore', 'knowledge', 'loadItems', 'saveItem', { title: 'New knowledge', type: 'guide' }],
+  ['knowledge', 'useLibraryStore', 'knowledge', 'loadItems', 'saveItem', { title: 'New record', type: 'lib_history' }],
   ['certificate', 'useCertificateStore', 'certificates', 'loadCertificates', 'saveCert', { certNumber: 'C2', sessionId: 's1' }]
 ]
 
@@ -82,7 +92,7 @@ describe('Frontend data-loss regressions', () => {
       assert.equal(service.loads, 1)
       assert.equal(store.loaded, true)
       assert.equal(service.writes[0].revision, 1)
-      assert.equal((key === 'knowledge' ? state[key].guide : state[key]).length, 2)
+      assert.equal((key === 'knowledge' ? state[key].lib_history : state[key]).length, 2)
     })
 
     it(`${file}: failed loads never submit or mutate a record`, async () => {
@@ -120,23 +130,23 @@ describe('Frontend data-loss regressions', () => {
     assert.deepEqual(service.writes.map(write => write.revision), [1, 2])
   })
 
-  it('moving knowledge to another type preserves its ID and updated content', async () => {
+  it('moving a legacy record to another library preserves its ID and updated content', async () => {
     setActivePinia(createPinia())
     const { service, state } = fixture()
-    const store = loadStore('knowledge', 'useKnowledgeStore', service)
-    await store.updateItem('k1', { type: 'tip', title: 'Edited', fields: { point: 'Useful' } })
-    assert.deepEqual(state.knowledge.guide, [])
-    assert.equal(state.knowledge.tip.length, 1)
-    assert.equal(state.knowledge.tip[0].id, 'k1')
-    assert.equal(state.knowledge.tip[0].title, 'Edited')
-    assert.deepEqual(state.knowledge.tip[0].fields, { point: 'Useful' })
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    await store.saveItem({ id: 'k1', type: 'lib_reviews', title: 'Edited', fields: { result: 'Useful' } })
+    assert.deepEqual(state.knowledge.lib_history, [])
+    assert.equal(state.knowledge.lib_reviews.length, 1)
+    assert.equal(state.knowledge.lib_reviews[0].id, 'k1')
+    assert.equal(state.knowledge.lib_reviews[0].title, 'Edited')
+    assert.deepEqual(state.knowledge.lib_reviews[0].fields, { result: 'Useful' })
   })
 
-  it('updating missing knowledge reports an error without writing', async () => {
+  it('updating a missing library record reports an error without writing', async () => {
     setActivePinia(createPinia())
     const { service } = fixture()
-    const store = loadStore('knowledge', 'useKnowledgeStore', service)
-    await assert.rejects(store.updateItem('missing', { type: 'tip', title: 'Edited' }))
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    await assert.rejects(store.saveItem({ id: 'missing', type: 'lib_reviews', title: 'Edited' }))
     assert.equal(service.saves, 0)
   })
 
@@ -170,45 +180,126 @@ describe('Frontend data-loss regressions', () => {
     assert.equal(service.writes.at(-1).revision, 2)
   })
 
-  it('failed knowledge creation leaves no draft record or assigned ID and can be retried', async () => {
+  it('failed library record creation leaves no draft or assigned ID and can be retried', async () => {
     setActivePinia(createPinia())
     const { service, state } = fixture()
-    const knowledge = loadStore('knowledge', 'useKnowledgeStore', service)
-    await knowledge.loadItems()
-    const input = { type: 'guide', title: 'New item' }
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    await store.loadItems()
+    const input = { type: 'lib_history', title: 'New item' }
     service.failSave = true
-    await assert.rejects(knowledge.saveItem(input), /save unavailable/)
-    assert.equal(knowledge.knowledge.guide.length, 1)
+    await assert.rejects(store.saveItem(input), /save unavailable/)
+    assert.equal(store.itemsByCategory('lib_history').length, 1)
     assert.equal(input.id, undefined)
-    assert.equal(knowledge.loaded, false)
+    assert.equal(store.loaded, false)
     service.failSave = false
-    await knowledge.saveItem(input)
-    assert.equal(state.knowledge.guide.length, 2)
+    await store.saveItem(input)
+    assert.equal(state.knowledge.lib_history.length, 2)
     assert.equal(service.loads, 2)
   })
 
-  it('failed knowledge type migration restores both buckets', async () => {
+  it('failed library migration restores both buckets', async () => {
     setActivePinia(createPinia())
     const { service } = fixture()
-    const knowledge = loadStore('knowledge', 'useKnowledgeStore', service)
-    await knowledge.loadItems()
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    await store.loadItems()
     service.failSave = true
-    await assert.rejects(knowledge.updateItem('k1', { type: 'tip', title: 'Moved' }), /save unavailable/)
-    assert.equal(knowledge.knowledge.guide[0].title, 'Original knowledge')
-    assert.deepEqual(knowledge.knowledge.tip, [])
+    await assert.rejects(store.saveItem({ id: 'k1', type: 'lib_reviews', title: 'Moved' }), /save unavailable/)
+    assert.equal(store.itemsByCategory('lib_history')[0].title, 'Original knowledge')
+    assert.deepEqual(store.itemsByCategory('lib_reviews'), [])
   })
 
-  it('knowledge concurrent changes serialize mutations and advance revisions', async () => {
+  it('concurrent library changes serialize mutations and advance revisions', async () => {
     setActivePinia(createPinia())
     const { service, state } = fixture()
-    const knowledge = loadStore('knowledge', 'useKnowledgeStore', service)
+    const store = loadStore('knowledge', 'useLibraryStore', service)
     await Promise.all([
-      knowledge.updateItem('k1', { type: 'guide', title: 'Edited title' }),
-      knowledge.updateItem('k1', { type: 'guide', description: 'Edited description' })
+      store.saveItem({ id: 'k1', title: 'Edited title' }),
+      store.saveItem({ id: 'k1', description: 'Edited description' })
     ])
-    assert.equal(state.knowledge.guide[0].title, 'Edited title')
-    assert.equal(state.knowledge.guide[0].description, 'Edited description')
+    assert.equal(state.knowledge.lib_history[0].title, 'Edited title')
+    assert.equal(state.knowledge.lib_history[0].description, 'Edited description')
     assert.deepEqual(service.writes.map(item => item.revision), [1, 2])
+  })
+
+  it('queues definition changes, only reorders within a group, and saves an intentionally empty library list', async () => {
+    setActivePinia(createPinia())
+    const { service, state } = fixture({ knowledge: {} })
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    await store.loadItems()
+    const input = { name: '志愿者', group: '项目执行', icon: 'team', color: '#123456', desc: '', fields: [] }
+    const created = await store.saveLibrary(input)
+    assert.ok(!input.id && created.id.startsWith('lib_'))
+    await Promise.all([
+      store.moveLibrary(created.id, -1),
+      store.saveLibrary({ id: created.id, name: '志愿者名单' }),
+      store.loadItems()
+    ])
+    assert.deepEqual(store.libraries.map(lib => lib.id),
+      ['lib_reviews', created.id, 'lib_contacts', 'lib_venues', 'lib_gear'])
+    assert.equal(store.libraries[1].name, '志愿者名单')
+    assert.deepEqual(state.knowledge.libraries.map(lib => lib.position), [0, 1, 2, 3, 4])
+    await store.moveLibrary('lib_reviews', -1)
+    await assert.rejects(store.saveLibrary({ ...input, name: '志愿者名单' }), /同名/)
+    assert.equal(service.saves, 3)
+    for (const lib of store.libraries) await store.deleteLibrary(lib.id)
+    await store.loadItems()
+    assert.deepEqual(state.knowledge, { libraries: [] })
+    assert.deepEqual(store.libraries, [])
+  })
+
+  it('keeps existing answers through a field rename and refuses to delete a nonempty library', async () => {
+    setActivePinia(createPinia())
+    const { service, state } = fixture({ knowledge: {} })
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    const input = { type: 'lib_gear', title: '相机', fields: { quantity: '3' } }
+    const record = await store.saveItem(input)
+    const gear = clone(store.libraries.find(lib => lib.id === input.type))
+    gear.fields.find(f => f.key === 'quantity').label = '可用数量'
+    await store.saveLibrary(gear)
+    await store.saveItem({ id: record.id, fields: { location: '库房' } })
+    await assert.rejects(store.deleteLibrary(input.type), /库内资料/)
+    assert.deepEqual(store.getItemById(record.id).fields, { quantity: '3', location: '库房' })
+    assert.equal(store.getItemById(record.id).createdAt, record.createdAt)
+    service.failSave = true
+    await assert.rejects(store.deleteItem(record.id), /save unavailable/)
+    assert.equal(store.getItemById(record.id).title, '相机')
+    service.failSave = false
+    await store.deleteItem(record.id)
+    await store.deleteLibrary(input.type)
+    assert.equal(store.getItemById(record.id), null)
+    assert.equal(state.knowledge.lib_gear, undefined)
+  })
+
+  it('closes write access when permissions are unavailable and clears stale permissions on reload', async () => {
+    setActivePinia(createPinia())
+    const { service } = fixture()
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    service.permissions = { knowledge: ['view', 'edit'], finances: ['view'], projects: ['view'] }
+    await store.loadItems()
+    assert.ok(store.canEdit && !store.canDelete && store.canViewCosts && store.canLink('projects'))
+    await assert.rejects(store.deleteLibrary('lib_reviews'), /权限/)
+    await assert.rejects(store.deleteItem('k1'), /权限/)
+    service.failPermissions = true
+    assert.ok(await store.loadItems())
+    assert.equal(store.getAllFlat().length, 1)
+    assert.ok(!store.canEdit && !store.canDelete && !store.canViewCosts && !store.canLink('projects'))
+    await assert.rejects(store.saveItem({ id: 'k1', title: 'forbidden' }), /权限/)
+    assert.equal(service.saves, 0)
+  })
+
+  it('keeps only the finance directory when access to the library section is withdrawn', async () => {
+    setActivePinia(createPinia())
+    const { service, state } = fixture()
+    const store = loadStore('knowledge', 'useLibraryStore', service)
+    await store.loadItems()
+    assert.equal(store.getAllFlat().length, 1)
+    delete state.knowledge
+    delete service.revisions.knowledge
+    service.permissions = { finances: ['view'] }
+    assert.ok(await store.loadItems())
+    assert.ok(store.canViewCosts && !store.canEdit)
+    assert.deepEqual(store.libraries, [])
+    assert.deepEqual(store.getAllFlat(), [])
   })
 
   it('failed certificate import restores certificates, settings and active session before retry', async () => {
@@ -283,7 +374,8 @@ function loadForm(file, stores, params = {}) {
   const env = {
     ref, computed, watch, useExtraFields: stores.useExtraFields, dataService: stores.dataService, stageError, stagesFor, withHistory,
     onMounted: fn => { mounted = fn },
-    useRouter: () => ({ push() {} }),
+    useRouter: () => ({ push() {}, options: {history: {state: {}}} }),
+    today, categories, artCategories, resolveCategory, getAuthSession: () => 'test-session',
     useRoute: () => ({ params, query: {} }),
     useUserStore: () => ({ can: () => true, loadPermissions: async () => {} }),
     useProjectStore: () => stores.project,
@@ -309,6 +401,52 @@ function formStores(service) {
 }
 
 describe('Production form regressions', () => {
+  it('edits the original player using compact choices without loading or comparing against another roster', async () => {
+    setActivePinia(createPinia())
+    const { service } = fixture()
+    const original = { id: 'a', category: '  Hip   Hop ', name: '同名选手', note: '旧记录' }
+    service.loadPlayerView = async (choices, id) => {
+      assert.ok(choices)
+      assert.equal(id, 'a')
+      return { projects: [], organizations: [], artCategories: ['Hip Hop'], player: original }
+    }
+    service.supportsPlayerCreate = () => true
+    const edited = []
+    service.savePlayerEdit = async (before, changes) => {
+      edited.push({ before, changes })
+      return { ...before, ...changes }
+    }
+    const stores = formStores(service)
+    const form = loadForm('Player', stores, { id: 'a' })
+    await form.mount()
+    assert.ok(form.formReady.value)
+    assert.equal(stores.player.loaded, false)
+    stores.player.players = [{ ...original, note: '另一页已刷新' }]
+    form.formData.value.name = '修改姓名'
+    await form.handleSave()
+    assert.equal(edited.length, 1)
+    assert.deepEqual(edited[0].before, original)
+    assert.equal(edited[0].changes.category, original.category)
+    assert.equal(edited[0].changes.name, '修改姓名')
+    assert.equal(service.saves, 0)
+    await assert.rejects(stores.player.savePlayer({ name: '缺少编号' }, undefined, original), /编号/)
+    assert.equal(edited.length, 1)
+  })
+
+  it('does not convert a missing or mismatched player edit to a creation', async () => {
+    for (const player of [undefined, { id: 'another', name: '同名' }]) {
+      setActivePinia(createPinia())
+      const { service } = fixture()
+      service.loadPlayerView = async () => ({ projects: [], organizations: [], canCreate: true, player })
+      const form = loadForm('Player', formStores(service), { id: 'missing' })
+      await form.mount()
+      assert.ok(!form.formReady.value)
+      await form.handleSave()
+      assert.equal(service.saves, 0)
+      assert.equal(form.messages.length, 1)
+    }
+  })
+
   for (const [formName, storeName, key, id] of [['Project', 'project', 'projects', 'p1'], ['Player', 'player', 'players', 'pl1']]) {
     it(`${formName}: direct edit waits for load and updates the original ID`, async () => {
       setActivePinia(createPinia())
@@ -333,9 +471,14 @@ describe('Production form regressions', () => {
       const { service, state } = fixture()
       const form = loadForm(formName, formStores(service))
       await form.mount()
-      form.formData.value.name = 'New'
+      if (formName === 'Finance') {
+        await form.handleSave()
+        assert.equal(service.saves, 0)
+        Object.assign(form.formData.value, { category: '培训收入', amount: 120 })
+      } else form.formData.value.name = 'New'
       await form.handleSave()
       assert.equal(state[key].length, 2)
+      if (formName === 'Finance') assert.equal(state[key][1].title, '培训收入')
       assert.deepEqual(form.messages, [])
     })
 

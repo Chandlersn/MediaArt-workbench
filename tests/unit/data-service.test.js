@@ -12,6 +12,32 @@ const snapshot = () => ({ projects: [{ id: 'p1', name: 'Original' }],
   _revisions: { projects: 'p-v1', organizations: 'o-v1', users: 'u-v1' } })
 
 describe('数据保存与冲突保护', () => {
+  it('选手编辑只请求对应行，原始快照独立且缺失行或权限不足时拒绝降级新增', async () => {
+    const id = 'A+B&手工编号'
+    const player = { id, name: '同名', category: '国画' }
+    const data = { projects: [], organizations: [], artCategories: ['国画'], player }
+    const response = { success: true, view: 'playerChoices', playerEdit: true, playerCreate: true, data }
+    let reply = response
+    const service = createService(async url => {
+      nodeAssert.equal(url, '/api/data/load?sections=organizations,projects&view=playerChoices&playerId=' + encodeURIComponent(id))
+      return reply
+    })
+    const editor = await service.loadPlayerView(true, id)
+    nodeAssert.deepEqual(editor.player, player)
+    nodeAssert.deepEqual(editor.artCategories, ['国画'])
+    nodeAssert.deepEqual(service.getData('players'), [])
+    nodeAssert.equal(service.getRevision('players'), undefined)
+    reply = { ...response, playerEdit: false }
+    await nodeAssert.rejects(service.loadPlayerView(true, id), /权限/)
+    for (const value of [null, undefined, { ...player, id: 'B' }]) {
+      reply = { ...response, data: { ...data, player: value } }
+      await nodeAssert.rejects(service.loadPlayerView(true, id), /选手不存在/)
+    }
+    await nodeAssert.rejects(service.loadPlayerView(true, ' '), /编号/)
+    reply = { success: true, view: 'playerChoices', playerCreate: true, data: { projects: [], organizations: [] } }
+    nodeAssert.equal(await service.loadPlayerView(true, id), null)
+  })
+
   it('只读视图与可写快照隔离，旧版回退，删除回执不完整时拒绝确认', async () => {
     const view = { success: true, view: 'roster', playerDelete: true,
       data: { players: [{ id: 'p', rowVersion: 'r' }], projects: [], organizations: [], materialTypes: [], stageMaterials: {} } }

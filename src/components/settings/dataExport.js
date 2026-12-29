@@ -1,4 +1,6 @@
 import { extraHeader, extraPrefix, fieldKey } from '../../utils/extraFields.js'
+import { chargeUnitName } from '../../utils/costs.js'
+import { normalizeLibraries } from '../../utils/businessLibraries.js'
 
 // 字段中文名映射（未收录的字段回退显示原始键名，保证新字段不会被静默漏掉）
 const PROJECT_FIELD_LABELS = {
@@ -22,7 +24,7 @@ export const sections = [
   { key: 'organizations', title: '机构', labels: ORG_FIELD_LABELS },
   { key: 'players', title: '选手', labels: PLAYER_FIELD_LABELS },
   { key: 'finances', title: '财务' },
-  { key: 'knowledge', title: '知识库' }
+  { key: 'knowledge', title: '业务资料库' }
 ]
 
 export const configurable = sections.filter(section => section.labels)
@@ -95,23 +97,31 @@ export async function exportCSV(dataService, selected, fields = {}) {
     if (finances.length) {
       const orgs = names.organizations ?? nameMap(dataService.getData('organizations'))
       const projects = names.projects ?? nameMap(dataService.getData('projects'))
-      output.push('=== 财务数据 ===', 'ID,类型,分类,金额,日期,关联机构,关联项目,摘要,备注')
+      const extended = finances.some(f => f.costDetail)
+      output.push('=== 财务数据 ===', 'ID,类型,分类,金额,日期,关联机构,关联项目,摘要,备注' + (extended ? ',单据,状态,人员,阶段,商户,凭证索引,数量,次数,单价,加班费,登记日期,消费日期,来源测算,分摊序号,明细备注,数量来源,次数来源,人员识别标签,计费单位' : ''))
       for (const f of finances) {
+        const d = f.costDetail || {}
         output.push(line([f.id, f.type, f.category, f.amount, f.date,
-          orgs.get(f.orgId), projects.get(f.projectId), f.title, f.note]))
+          orgs.get(f.orgId), projects.get(f.projectId), f.title, f.note,
+          ...(extended ? [d.kind,d.status,d.person,d.stage,d.vendor,d.receipt,d.qty,d.times,d.unit,d.extra,d.submitted || f.date,d.occurred,d.planId,d.planId ? d.part || 1 : '',d.memo,d.qtyBasis,d.timesBasis,d.personLabel,chargeUnitName(d)] : [])]))
       }
       output.push('')
     }
   }
 
   if (selected.knowledge) {
-    const items = Object.values(dataService.getData('knowledge') || {}).flat()
-    if (items.length) {
-      output.push('=== 知识库数据 ===', 'ID,分类,标题,摘要,作者,日期,标签,内容,关联')
-      for (const item of items) {
+    const data = normalizeLibraries(dataService.getData('knowledge'))
+    const populated = data.libraries.filter(lib => data[lib.id]?.length)
+    if (populated.length) {
+      output.push('=== 业务资料库 ===', 'ID,资料库,标题,说明,记录人,日期,标签,内容,关联,分组')
+    }
+    for (const lib of populated) {
+      const labels = new Map(lib.fields.map(f => [f.key, f.label]))
+      for (const item of data[lib.id]) {
         const date = String(item.date || item.updatedAt || item.createdAt || '').slice(0, 10)
-        output.push(line([item.id, item.type, item.title, item.description, item.author, date,
-          item.tags || [], item.fields || {}, item.links || []]))
+        const values = Object.entries(item.fields || {}).map(([key,value]) => [labels.get(key) || key, value])
+        output.push(line([item.id, lib.name, item.title, item.description, item.author, date,
+          item.tags || [], Object.fromEntries(values), item.links || [], lib.group]))
       }
     }
   }

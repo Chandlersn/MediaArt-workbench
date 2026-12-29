@@ -39,6 +39,7 @@ from server.resources.access import authenticate as _auth, authorize as _perm
 from server.resources.file_names import _parse_multipart, _sanitize_filename
 from server.resources.http import _ok, _qp, _json_body
 from server.resources.locations import get_archives_dir
+from server.archive.scan import InvalidPath, resolve as resolve_archive
 from server.archive.taxonomy import PRINT_ARCHIVE_DIR
 from server.print.preflight import DEFAULT_FONT_PT, inspect_batch, empty_warnings, number as layout_number
 
@@ -135,9 +136,7 @@ def _detect_system_fonts() -> List[Dict[str, str]]:
 
 SYSTEM_FONTS = _detect_system_fonts()
 
-# 打印件归档目录：跟随 config.json 的 archivePath 配置 + taxonomy 单一定义源，
-# 不再写死 'MediaArt_Archives/07_打印归档'（配置漂移/改名会导致归档落错地方）。
-ARCHIVES_DIR = get_archives_dir()
+# 仅保留相对分类名称。归档根目录由每次请求读取，修改配置后即时生效。
 ARCHIVE_ROOT = PRINT_ARCHIVE_DIR
 ARCHIVE_TYPE_DIR = {
     'certificate': '证书',
@@ -248,16 +247,15 @@ def _record_value(rec: Dict[str, Any], column: str) -> Any:
     return rec.get(_record_key(column))
 
 
-def _resolve_snapshot(rel_path: str) -> str:
-    """把留痕里的 snapshot_path 解析成绝对路径。
-
-    兼容两种存量格式：归档根相对路径（新，跟随 archivePath 配置）与
-    仓库根相对路径（旧，'MediaArt_Archives/...' 开头）。
-    """
-    candidate = os.path.join(ARCHIVES_DIR, rel_path)
-    if os.path.isfile(candidate):
-        return candidate
-    return _abs(rel_path)
+def _resolve_snapshot(rel_path: str) -> Optional[str]:
+    """兼容旧前缀，切换配置后只在当前归档根内查找，避免回退到其他工作目录。"""
+    relative = rel_path.replace('\\', '/').removeprefix('MediaArt_Archives/')
+    if not relative.startswith(ARCHIVE_ROOT + '/') or not relative.lower().endswith('.html'):
+        return None
+    try:
+        return resolve_archive(get_archives_dir(), relative)
+    except (OSError, InvalidPath):
+        return None
 
 
 def _client_ip(request_context: Dict[str, Any]) -> str:
@@ -1021,8 +1019,9 @@ class PrintRouter:
 
         snapshot_path = ''
         try:
-            os.makedirs(os.path.join(ARCHIVES_DIR, rel_dir), exist_ok=True)
-            with open(os.path.join(ARCHIVES_DIR, rel_path), 'x', encoding='utf-8') as f:
+            path = resolve_archive(get_archives_dir(), rel_path)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'x', encoding='utf-8') as f:
                 f.write(html)
             snapshot_path = rel_path
         except Exception as e:
@@ -1091,7 +1090,7 @@ class PrintRouter:
         if not rel:
             return _ok({'success': False, 'message': '该批次没有归档件'}, 404)
         abs_path = _resolve_snapshot(rel)
-        if not os.path.isfile(abs_path):
+        if not abs_path or not os.path.isfile(abs_path):
             return _ok({'success': False, 'message': '归档件已丢失'}, 404)
         with open(abs_path, 'r', encoding='utf-8') as f:
             return _ok({'success': True, 'html': f.read(),
@@ -1115,14 +1114,9 @@ class PrintRouter:
         if rel:
             try:
                 abs_path = _resolve_snapshot(rel)
-                # 双保险：只删归档目录内的 HTML，绝不越界删到别处
-                root = os.path.realpath(ARCHIVES_DIR)
-                target = os.path.realpath(abs_path)
-                if os.path.isfile(target) and (target == root or target.startswith(root + os.sep)):
-                    os.remove(target)
+                if abs_path and os.path.isfile(abs_path):
+                    os.remove(abs_path)
                     removed_file = True
-                elif os.path.isfile(target):
-                    logger.warning(f"归档件路径越界，已跳过文件删除: {target}")
             except Exception as e:
                 logger.error(f"删除归档件失败（不阻断记录删除）: {e}")
 

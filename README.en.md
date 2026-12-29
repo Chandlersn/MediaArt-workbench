@@ -49,7 +49,11 @@ Select 批印坊 next to the date on Home to check the detected version, scan ag
 
 ### Windows desktop
 
-The local build `MediaArt-Workbench-2.17.0-win-x64.exe` supports [custom competition stages](docs/workflows.en.md#competition-stages) for all events or a specific project. The download links below point to the published 2.16.0 release.
+The local build `MediaArt-Workbench-2.24.0-win-x64.exe` lets you [enter an art category](docs/workflows.en.md#registration-and-files) once and reuse it across participants. [Browse the archive](docs/workflows.en.md#archive-management) to upload multiple files, keep both copies of a duplicate filename, locate a search result or undo a deletion.
+
+Version 2.23.0 introduced [business libraries](docs/workflows.en.md#business-libraries). Group cards by activity, define fields, link records to projects, organizations or participants and export filtered results to Excel. Start a linked review from the dashboard after closing a project.
+
+[Project costs and payments](docs/workflows.en.md#project-costs-and-payments) support [custom stages](docs/workflows.en.md#competition-stages). People, expenses and vendors share the same directory as finance, with multiple rates per person and [reusable groups for quick entry](docs/workflows.en.md#multiple-rates-quick-entry-and-reusable-groups). The download links below point to the published 2.16.0 release.
 
 Version 2.16.0 adds [custom fields](docs/workflows.en.md#custom-fields) to projects, organizations and entrants. Keep a field on one record or reuse it on new forms and import templates. Each new record starts with blank values.
 

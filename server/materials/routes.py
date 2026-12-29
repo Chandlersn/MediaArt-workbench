@@ -37,7 +37,6 @@ import hashlib
 import logging
 import mimetypes
 from typing import Dict, Any, List, Optional
-from urllib.parse import unquote
 
 from server.database.store import data_store
 from server.database.extra_fields import import_columns
@@ -120,18 +119,22 @@ def _entries(directory):
         return sorted(entries, key=lambda entry: entry.name)
 
 
+def _scan_root(cache):
+    # 批量扫描和项目核对都共用请求内的 cache。仅首个实体读取配置，不修改共享路由对象。
+    if 'archive_root' not in cache:
+        cache['archive_root'] = get_archives_dir()
+    return cache['archive_root']
+
+
 class MaterialsRouter:
     """Router for material scan/download/delete and player import endpoints."""
 
-    def __init__(self):
-        # 资料实体目录位于归档目录下（此前误接 resources/，故详情页恒为空）
-        self.root = get_archives_dir()
-
-    def _entity_dir(self, kind: str, name: str) -> Optional[str]:
+    @staticmethod
+    def _entity_dir(root: str, kind: str, name: str) -> Optional[str]:
         """解析 <归档分类>/<实体名> 目录，越界或非法返回 None。"""
         if not valid_entity_name(name):
             return None
-        return _safe_under(self.root, _SUB[kind], name)
+        return _safe_under(root, _SUB[kind], name)
 
     def _auth(self, request_context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         user = extract_user_from_request(request_context)
@@ -257,14 +260,15 @@ class MaterialsRouter:
         return _ok({'success': True, 'results': results})
 
     def _scan_entity(self, kind, name, cache):
-        return self._scan_directory(kind, name, cache, self._entity_dir(kind, name))
+        return self._scan_directory(kind, name, cache, self._entity_dir(_scan_root(cache), kind, name))
 
     def _with_owned(self, result, name, owners, cache):
         if not owners or not result.get('success'):
             return result
         files = list(result['materials'])
+        root = _scan_root(cache)
         for pid in owners:
-            owned = self._scan_directory('player', name, cache, player_directory(self.root, pid))
+            owned = self._scan_directory('player', name, cache, player_directory(root, pid))
             if not owned.get('success'):
                 return owned
             files.extend({**item, 'playerId': pid} for item in owned['materials'])
@@ -294,7 +298,7 @@ class MaterialsRouter:
                 except FileNotFoundError:
                     continue
                 exact = get_metadata(entry.path, cache['metadata'], file_stat=stat,
-                                     archive_root=self.root) or {}
+                                     archive_root=cache['archive_root']) or {}
                 # 历史文件的赛段仅存在于 {主体}_{赛段}__{标题}_{日期}.ext 中。
                 stage = ''
                 if kind == 'player' and '__' in entry.name:
@@ -317,10 +321,12 @@ class MaterialsRouter:
         供下载/删除与 system 路由的文本预览共用，避免各自实现一套定位逻辑
         （此前文本预览用硬编码的 resources/ 目录找，永远找不到归档文件）。
         """
-        root = (player_directory(self.root, player_id) if kind == 'player' and player_id
-                else self._entity_dir(kind, entity_name))
-        fn = _safe_component(unquote(file_name or ''))
-        mt = unquote(material_type or '').strip()
+        archive_root = get_archives_dir()
+        root = (player_directory(archive_root, player_id) if kind == 'player' and player_id
+                else self._entity_dir(archive_root, kind, entity_name))
+        # HTTP 层已解码查询参数。资料原名中的 %xx 也是文件名的一部分。
+        fn = _safe_component(file_name)
+        mt = (material_type or '').strip()
         if not root or not os.path.isdir(root) or not fn:
             return None
         # 精确类型优先；无元信息的旧文件才用目录名称/别名匹配。
@@ -336,7 +342,7 @@ class MaterialsRouter:
         exact_matches, legacy_matches = [], []
         alias_dir = MATERIAL_TYPE_TO_SUBDIR.get(_SUB[kind], {}).get(mt)
         for sub, path in candidates:
-            exact = get_metadata(path, metadata)
+            exact = get_metadata(path, metadata, archive_root=archive_root)
             if exact and exact.get('type'):
                 if exact['type'] == mt:
                     exact_matches.append(path)
@@ -463,7 +469,7 @@ class MaterialsRouter:
                 'id': str(uuid.uuid4()),
                 'name': name,
                 'gender': row.get('gender') or row.get('性别') or '',
-                'category': row.get('category') or row.get('类别') or '',
+                'category': ' '.join(str(row.get('category') or row.get('艺术类别') or row.get('类别') or '').split()),
                 'level': row.get('level') or row.get('级别') or '',
                 'phone': phone_val,
                 'note': row.get('note') or row.get('备注') or '',

@@ -71,20 +71,33 @@ export async function load(sections) {
 
 // Compact views never replace writable snapshots. An older server ignores
 // the view parameter and returns a full snapshot, handled by the legacy path.
-export function loadPlayerView(choicesOnly = false) {
+export function loadPlayerView(choicesOnly = false, playerId) {
   const session = generation
   const view = choicesOnly ? 'playerChoices' : 'roster'
   const sections = choicesOnly ? 'organizations,projects' : 'config,materialTypes,organizations,players,projects'
   return enqueue(async () => {
     if (session !== generation) throw new Error('登录状态已改变，请重新加载')
-    const result = await get('/api/data/load?sections=' + sections + '&view=' + view)
+    const editing = playerId !== undefined
+    if (editing && (!choicesOnly || typeof playerId !== 'string' || !playerId.trim())) {
+      throw new Error('缺少有效的选手编号')
+    }
+    const target = editing ? '&playerId=' + encodeURIComponent(playerId) : ''
+    const result = await get('/api/data/load?sections=' + sections + '&view=' + view + target)
     if (session !== generation) throw new Error('登录状态已改变，请重新加载')
     if (!result.view && result.data?._revisions) return null
     const data = result.data
     if (!result.success || result.view !== view || !Array.isArray(data?.projects) ||
-        !Array.isArray(data.organizations) || (!choicesOnly && (!Array.isArray(data.players) ||
+        !Array.isArray(data.organizations) || (data.artCategories != null && !Array.isArray(data.artCategories)) ||
+        (!choicesOnly && (!Array.isArray(data.players) ||
         !Array.isArray(data.materialTypes) || !data.stageMaterials))) {
       throw new Error('选手视图加载失败，请刷新后重试')
+    }
+    if (editing) {
+      // Older servers expose only choices. Only negotiate the legacy editor
+      // when neither the single-row field nor its capability was advertised.
+      if (!Object.hasOwn(result, 'playerEdit') && !Object.hasOwn(data, 'player') && result.playerCreate === true) return null
+      if (result.playerEdit !== true) throw new Error('没有编辑选手权限')
+      if (data.player?.id !== playerId) throw new Error('选手不存在或编号不一致，请返回列表')
     }
     _data ??= { _revisions: {} }
     playerCreate = result.playerCreate === true

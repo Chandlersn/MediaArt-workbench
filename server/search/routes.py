@@ -1,10 +1,10 @@
 """
 Global search API routes module.
 
-全局搜索：跨 项目 / 选手 / 机构 / 财务 / 知识库 的关键词检索，
+全局搜索：跨 项目 / 选手 / 机构 / 财务 / 业务资料库 的关键词检索，
 返回按模块分组的命中结果，供前端顶部搜索框调用。
 
-鉴权说明：同 KnowledgeRouter —— 不在方法上挂函数式装饰器，改为在 handle_request
+鉴权说明：不在方法上挂函数式装饰器，改为在 handle_request
 内联完成认证判定，避免 self 被误当 request_context。
 """
 

@@ -183,8 +183,9 @@
           <button class="btn-secondary" @click="openAdvance">
             晋级下一阶段
           </button>
-          <button class="btn-secondary" @click="sedimentKnowledge">
-            沉淀为知识
+          <button v-if="user.can('knowledge', 'view') && user.can('knowledge', 'edit')"
+            class="btn-secondary" @click="router.push(libraryEntryRoute('player', player))">
+            收录资料
           </button>
           <button class="btn-danger" @click="confirmDelete">
             删除选手
@@ -251,9 +252,9 @@ import PageHeader from '../components/PageHeader.vue'
 import ExtraFieldsDetail from '../components/ExtraFieldsDetail.vue'
 import { computed, onMounted, ref, reactive, onActivated, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores'
+import { usePlayerStore, useProjectStore, useOrganizationStore, useUserStore } from '../stores'
 import { fetchWithAuth, getBlob } from '../services/http.js'
-import { knowledgeSedimentRoute } from '../utils/dataHelpers'
+import { libraryEntryRoute } from '../utils/dataHelpers'
 import * as dataService from '../services/dataService.js'
 import { stageError, stagesFor, withHistory, nextStage } from '../utils/stages.js'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -268,6 +269,8 @@ const { confirm } = useConfirmDialog()
 const route = useRoute()
 const router = useRouter()
 const playerStore = usePlayerStore()
+const user = useUserStore()
+user.loadPermissions()
 const projectStore = useProjectStore()
 const orgStore = useOrganizationStore()
 
@@ -456,12 +459,6 @@ const confirmDelete = async () => {
     success('删除成功')
     router.push('/players')
   }
-}
-
-// 沉淀为知识：带着本选手跳进知识表单，自动预填关联与标题前缀
-const sedimentKnowledge = () => {
-  if (!player.value) return
-  router.push(knowledgeSedimentRoute('player', { id: player.value.id, name: player.value.name }))
 }
 
 // 资料上传相关函数

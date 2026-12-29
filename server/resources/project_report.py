@@ -110,8 +110,9 @@ def _finance(conn, project):
     # Round each item to cents before summing to avoid binary floating point drift.
     categories = {}
     totals = {'income': 0, 'expense': 0, 'count': 0, 'invalid': 0}
-    for row in conn.execute("SELECT type, category, amount FROM finances WHERE project_id=?", (project,)):
-        kind = {'收入': 'income', '支出': 'expense'}.get(row['type'])
+    for row in conn.execute("""SELECT type, category, amount FROM finances WHERE project_id=?
+                            AND (cost_detail IS NULL OR type NOT IN ('测算','待结算'))""", (project,)):
+        kind = {'收入': 'income', '支出': 'expense', 'income': 'income', 'expense': 'expense'}.get(row['type'])
         value = row['amount']
         if not kind or not isinstance(value, (int, float)) or not isfinite(value):
             totals['invalid'] += 1

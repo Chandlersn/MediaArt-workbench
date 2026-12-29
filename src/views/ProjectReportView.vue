@@ -46,6 +46,13 @@
       <ReportProgress :report="report" :project="project.id" />
       <ReportTable :key="project.id" :project="project.id" :report="report" />
       <p class="privacy">简报和报表汇总本项目的全部赛段与证书批次，均不含选手明细和收支金额。</p>
+      <section v-if="canReview" class="retrospective" aria-labelledby="retrospective-title">
+        <div>
+          <h3 id="retrospective-title"><WorkspaceIcon name="book" :size="18" />项目复盘</h3>
+          <p>把值得复用的做法和改进建议收录到业务资料库，自动关联本项目。</p>
+        </div>
+        <button class="btn-secondary" :disabled="busy" @click="startReview">记录复盘</button>
+      </section>
     </template>
     <div v-else-if="loading" role="status" class="notice">正在汇总项目数据…</div>
     <div v-else class="notice">
@@ -62,6 +69,7 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue
 import { useRoute, useRouter } from 'vue-router'
 import { get } from '../services/http.js'
 import { useToast } from '../composables/useToast.js'
+import { libraryEntryRoute } from '../utils/dataHelpers.js'
 import { projectBrief, reportTime, exportProjectReport } from '../utils/projectReport.js'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import ReportProgress from '../components/reports/ReportProgress.vue'
@@ -80,6 +88,11 @@ const busy = computed(() => loading.value || exporting.value)
 const problem = ref('')
 const summary = ref(null)
 const manualCopy = ref('')
+// 历史项目曾使用「已完成」。计划结束日期不代表实际结项。
+const concluded = computed(() => ['已结束', '已归档', '已完成'].includes(project.value?.status))
+const canEditLibrary = ref(false)
+const canReview = computed(() => report.value && project.value?.id === requested.value &&
+  concluded.value && canEditLibrary.value)
 let sequence = 0
 
 function chooseProject(event) {
@@ -92,9 +105,12 @@ async function load() {
   loading.value = true
   problem.value = ''
   manualCopy.value = ''
-  if (project.value?.id !== id) project.value = report.value = null
+  if (project.value?.id !== id) {
+    project.value = report.value = null
+    canEditLibrary.value = false
+  }
   try {
-    const data = await get('/api/data/project-report?' + new URLSearchParams({ projectId: id }))
+    const data = await get(`/api/data/project-report?${new URLSearchParams({ projectId: id })}`)
     if (ticket !== sequence || route.name !== 'ProjectReport') return
     projects.value = data.projects
     project.value = data.projects.find(p => p.id === data.projectId)
@@ -103,6 +119,16 @@ async function load() {
       // Keep the same project selected when returning from a task via Back.
       await router.replace({ path: '/reports', query: { project: data.projectId, sheet: route.query.sheet } })
     }
+    if (concluded.value) {
+      // 权限查询失败时保留看板，隐藏复盘入口，不复用之前的授权。
+      const access = await get('/api/permissions/me').catch(() => null)
+      if (ticket !== sequence || route.name !== 'ProjectReport') return
+      const actions = access?.permissions?.knowledge
+      canEditLibrary.value = access?.success === true && Array.isArray(actions) && actions.includes('edit')
+    } else {
+      canEditLibrary.value = false
+    }
+    return ticket
   } catch (e) {
     if (ticket !== sequence) return
     projects.value = []
@@ -111,6 +137,18 @@ async function load() {
   } finally {
     if (ticket === sequence) loading.value = false
   }
+}
+
+async function startReview() {
+  if (busy.value || !canReview.value) return
+  const id = requested.value
+  const ticket = await load()
+  if (ticket !== sequence || route.name !== 'ProjectReport' || requested.value !== id) return
+  if (!canReview.value) {
+    toast.warning(concluded.value ? '未能确认业务资料库编辑权限，请刷新后重试' : '项目状态已更新，结项后可复盘')
+    return
+  }
+  router.push(libraryEntryRoute('project', project.value))
 }
 
 async function copyBrief() {
@@ -133,7 +171,7 @@ async function download() {
     await exportProjectReport(project.value, report.value)
     toast.success('项目报表已生成')
   } catch (e) {
-    toast.error('报表生成失败，' + e.message)
+    toast.error(`报表生成失败，${e.message}`)
   } finally {
     exporting.value = false
   }
@@ -148,9 +186,9 @@ onBeforeUnmount(() => { sequence++ })
 <style scoped>
 .selector,.selector label,.dates,.detail { display:flex; align-items:center; gap:10px; min-width:0; }
 .selector,.dates { flex-wrap:wrap; }
-.subtle,.dates,.privacy { color:var(--text-secondary); font-size:13px; }
+.subtle,.dates,.privacy,.retrospective p { color:var(--text-secondary); font-size:13px; }
 .subtle { margin:6px 0 0; gap:6px; }
-.selector,.notice { background:var(--surface); border:1px solid var(--border); border-radius:15px; }
+.selector,.notice,.retrospective { background:var(--surface); border:1px solid var(--border); border-radius:15px; }
 .selector { padding:13px 18px; margin-bottom:16px; gap:14px; }
 .selector label { max-width:100%; color:var(--accent); }
 .selector select,.notice textarea { background-color:var(--bg-primary); border:1px solid var(--border); border-radius:9px; color:var(--text-primary); padding:9px 12px; }
@@ -161,6 +199,11 @@ onBeforeUnmount(() => { sequence++ })
 .notice { display:grid; justify-items:center; align-content:center; gap:15px; padding:42px 16px; color:var(--text-secondary); text-align:center; }
 .notice textarea { display:block; width:100%; margin-top:10px; }
 .privacy { text-align:center; margin:16px 0; }
+.retrospective { display:flex; align-items:center; gap:14px; padding:18px 20px; }
+.retrospective h3 { display:flex; align-items:center; gap:8px; margin:0; font-size:16px; }
+.retrospective svg { color:var(--accent); }
+.retrospective p { margin:6px 0 0; line-height:1.6; }
+.retrospective button { margin-left:auto; flex-shrink:0; }
 .spinning { animation:spin 1s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 @media(max-width:650px) {
@@ -170,5 +213,7 @@ onBeforeUnmount(() => { sequence++ })
   .actions { gap:6px; width:100%; }
   .actions button { flex:1 1 auto; padding:9px 7px; font-size:13px; gap:5px; }
   .dates { font-size:12px; gap:4px; }
+  .retrospective { padding:14px; flex-direction:column; align-items:stretch; }
+  .retrospective button { margin:0; }
 }
 </style>

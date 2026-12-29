@@ -166,7 +166,14 @@
               <div class="wf-step-dot"></div>
               <div class="wf-step-content">
                 <div class="wf-step-title">更新状态</div>
-                <div class="wf-step-desc">项目详情页 → 编辑 → 修改状态（筹备中/进行中/已完成/已归档）</div>
+                <div class="wf-step-desc">项目详情页 → 编辑项目 → 修改状态（筹备中 / 进行中 / 已结束 / 已归档）并保存</div>
+              </div>
+            </div>
+            <div class="wf-step">
+              <div class="wf-step-dot"></div>
+              <div class="wf-step-content">
+                <div class="wf-step-title">项目复盘</div>
+                <div class="wf-step-desc">项目已结束或已归档后，有资料编辑权限的成员可在项目看板底部点击「记录复盘」。系统会填好标题并关联当前项目。仅到达结束日期不会自动结项。</div>
               </div>
             </div>
           </div>
@@ -213,7 +220,7 @@
               <div class="wf-step-dot"></div>
               <div class="wf-step-content">
                 <div class="wf-step-title">添加选手</div>
-                <div class="wf-step-desc">选手管理 → 新建选手 / 批量导入</div>
+                <div class="wf-step-desc">打开「选手」后添加或批量导入。艺术类别可选「自定义类别…」手动填写，保存或导入后即可在下拉框和名单筛选中复用。</div>
               </div>
             </div>
             <div class="wf-step">
@@ -279,6 +286,10 @@
             <div class="feature-desc">记录每笔收入和支出，支持分类、备注、关联项目和机构</div>
           </div>
           <div class="feature-card">
+            <div class="feature-title"><WorkspaceIcon name="finance" :size="18" /> 成本与结算</div>
+            <div class="feature-desc">测算可带入报名人数、到场人次、有效证书数和项目天数。粘贴姓名后统一填单价，或粘贴事项和金额后统一填报销人。按人点选待办金额即可批量处理。实际付款后登记一次即可同步流水。</div>
+          </div>
+          <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="chart" :size="18" /> 统计图表</div>
             <div class="feature-desc">收支趋势图、分类占比图，直观展示财务状况</div>
           </div>
@@ -288,7 +299,7 @@
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="download" :size="18" /> 导出报表</div>
-            <div class="feature-desc">导出财务数据为 Excel 格式，方便汇报和存档</div>
+            <div class="feature-desc">收支流水按当前条件导出。在成本页，勾选后只导出所选项，筛选后只导出匹配项。清除明细筛选及选择可导出项目完整核算表。</div>
           </div>
         </div>
       </template>
@@ -302,19 +313,19 @@
         <div class="feature-cards">
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="folder" :size="18" /> 分类浏览</div>
-            <div class="feature-desc">按项目资料、选手档案、合作机构、财务管理等分类浏览归档文件</div>
+            <div class="feature-desc">按分类查看文件数量和占用空间。点击卡片浏览本地文件，点击卡片底部的业务入口可查看对应记录。</div>
           </div>
           <div class="feature-card">
-            <div class="feature-title"><WorkspaceIcon name="monitor" :size="18" /> 本地图标</div>
-            <div class="feature-desc">文件图标使用你电脑本地的真实图标，和打开文件夹体验一致</div>
+            <div class="feature-title"><WorkspaceIcon name="search" :size="18" /> 搜索和定位</div>
+            <div class="feature-desc">按文件名、文件夹名或选手姓名搜索。在结果和最近更新中点击「定位」，直接回到原目录。</div>
             <div class="feature-tip highlight">
               <span class="tip-icon"><WorkspaceIcon name="award" :size="18" /></span>
-              <span>Word显示Word图标，PDF显示PDF图标</span>
+              <span>业务数据备份不含附件，请另外复制归档目录并保留隐藏文件。</span>
             </div>
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="download" :size="18" /> 上传与新建</div>
-            <div class="feature-desc">支持上传文件到指定目录、新建文件夹</div>
+            <div class="feature-desc">首页可新建分类，进入分类后可建文件夹或一次上传多个文件。系统会为重名文件编号。</div>
           </div>
         </div>
 
@@ -332,14 +343,14 @@
               <div class="wf-step-dot"></div>
               <div class="wf-step-content">
                 <div class="wf-step-title">浏览文件</div>
-                <div class="wf-step-desc">点击文件夹进入子目录，点击文件用本地软件打开</div>
+                <div class="wf-step-desc">点击文件名预览，点击「打开」调用本地软件。按编号归档的选手资料请从选手详情维护。</div>
               </div>
             </div>
             <div class="wf-step">
               <div class="wf-step-dot"></div>
               <div class="wf-step-content">
                 <div class="wf-step-title">管理文件</div>
-                <div class="wf-step-desc">悬停文件/文件夹显示操作按钮：打开、重命名、删除</div>
+                <div class="wf-step-desc">有权限时可改名或移入回收站。有系统设置编辑权限时可撤销最近一次删除。请从打印中心管理打印记录。</div>
               </div>
             </div>
           </div>
@@ -354,8 +365,8 @@
 
         <div class="feature-cards">
           <div class="feature-card">
-            <div class="feature-title"><WorkspaceIcon name="book" :size="18" /> 知识库</div>
-            <div class="feature-desc">管理解决方案、最佳实践、培训资料，团队经验不再只存在于某人的脑子里</div>
+            <div class="feature-title"><WorkspaceIcon name="layout" :size="18" /> 业务资料库</div>
+            <div class="feature-desc">按业务分组管理资料库。点击卡片查看和新增资料，点设置修改字段、分组和外观。人才、费用和商户与成本核算共用。</div>
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="images" :size="18" /> 素材库</div>
@@ -428,8 +439,8 @@ const modules = [
   { name: '选手管理', icon: 'team', desc: '选手信息、资料检测、批量导入', tab: 'player' },
   { name: '机构管理', icon: 'building', desc: '合作机构信息与项目关联', tab: 'organization' },
   { name: '财务管理', icon: 'finance', desc: '收支记录、统计图表、导出报表', tab: 'finance' },
-  { name: '归档管理', icon: 'archive', desc: '文件归档、分类浏览、本地图标', tab: 'archive' },
-  { name: '更多模块', icon: 'parcel', desc: '知识库、素材库、模板、检查清单等', tab: 'other' }
+  { name: '归档管理', icon: 'archive', desc: '批量上传、分类浏览、搜索定位', tab: 'archive' },
+  { name: '更多模块', icon: 'parcel', desc: '业务资料库、素材库、模板、检查清单等', tab: 'other' }
 ]
 </script>
 

@@ -68,7 +68,7 @@ class APIRouter:
             logger.warning(f"Players module not available: {e}")
 
         # ⚠️ 已退役：/api/finances、/api/knowledge 两套 REST 路由前端从未调用
-        #    （财务/知识库数据统一走 POST /api/data/save 全量快照）。
+        #    （财务/业务资料库数据统一走 POST /api/data/save 全量快照）。
         #    对应 server/finances/、server/knowledge/ 已删除（备份在 backup_route_consolidation_*）。
 
         try:
@@ -146,7 +146,7 @@ class APIRouter:
             '/api/count-files', '/api/list-archives', '/api/open-archive',
             '/api/delete-folder', '/api/create-folder',
             '/api/rename-folder', '/api/rename-file', '/api/file-icon',
-            '/api/archive-taxonomy', '/api/search-archives'
+            '/api/archive-taxonomy', '/api/search-archives', '/api/archive-summary'
         ]
         return path in archive_paths
 

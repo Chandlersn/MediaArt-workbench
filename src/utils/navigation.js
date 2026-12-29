@@ -10,7 +10,7 @@ export const navigation = [
   ] },
   { label: '资源与工具', items: [
     ['/templates', '模板管理', 'layout'], ['/print', '打印中心', 'print'], ['/archive', '归档管理', 'archive'],
-    ['/resources', '资源中心', 'images'], ['/knowledge', '知识库', 'book'], ['/checklists', '检查清单', 'check']
+    ['/resources', '资源中心', 'images'], ['/libraries', '业务资料库', 'layout'], ['/checklists', '检查清单', 'check']
   ] },
   { label: '系统', items: [
     ['/material-config', '资料配置', 'sliders'], ['/users', '用户管理', 'user'], ['/audit-logs', '操作日志', 'clock'],
@@ -27,7 +27,7 @@ const itemsFor = (...paths) => paths.map(path => destinations.find(item => item.
 const commonNavigation = [
   { label: '工作台', items: itemsFor('/', '/projects', '/reports') },
   { label: '办赛流程', steps: true, items: itemsFor('/intake', '/events', '/certificates', '/delivery') },
-  { label: '基础资料', items: itemsFor('/organizations', '/players') }
+  { label: '基础资料', items: itemsFor('/organizations', '/players', '/libraries') }
 ]
 
 export function sidebarNavigation(mode, current) {

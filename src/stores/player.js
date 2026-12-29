@@ -143,9 +143,11 @@ export const usePlayerStore = defineStore('player', () => {
     currentPlayer.value = player
   }
 
-  const savePlayer = (playerData, defaults) => mutate(async () => {
+  const savePlayer = (playerData, defaults, original) => mutate(async () => {
     const isNew = !playerData.id
-    if (!isNew || !dataService.supportsPlayerCreate?.()) await ensureLoaded()
+    if (original !== undefined && (isNew || original?.id !== playerData.id))
+      throw new Error('选手编号已变化，请刷新后重试')
+    if (!original && (!isNew || !dataService.supportsPlayerCreate?.())) await ensureLoaded()
     loading.value = true
     error.value = null
     try {
@@ -156,15 +158,16 @@ export const usePlayerStore = defineStore('player', () => {
         saved = await dataService.createPlayer(fields, defaults)
         revision = null
         if (loaded.value) players.value.push(saved)
-      } else if (!isNew && singleEdit) {
+      } else if (original || (!isNew && singleEdit)) {
         const index = players.value.findIndex(p => p.id === playerData.id)
-        if (index === -1) throw new Error('选手不存在，请刷新后重试')
-        const before = persistedPlayer(players.value[index])
+        if (!original && index === -1) throw new Error('选手不存在，请刷新后重试')
+        // Compare the exact row the form opened, even if a list refreshed during editing.
+        const before = original ?? persistedPlayer(players.value[index])
         const changes = persistedPlayer(playerData)
         for (const key of ['id', 'createdAt', 'updatedAt']) delete changes[key]
         saved = await dataService.savePlayerEdit(before, changes, defaults)
         revision = null
-        players.value[index] = saved
+        if (index !== -1) players.value[index] = saved
         if (currentPlayer.value?.id === saved.id) currentPlayer.value = saved
       } else {
         if (revision === null && !await readPlayers()) throw new Error(error.value || '重新加载名单失败')

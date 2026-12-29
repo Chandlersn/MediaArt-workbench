@@ -27,7 +27,7 @@ MODULES: List[str] = [
     'players',         # 选手（人员）
     'finances',        # 财务
     'users',           # 用户与权限
-    'knowledge',       # 知识库
+    'knowledge',       # 业务资料库（沿用旧权限键）
     'resources',       # 资源 / 归档
     'settings',        # 系统设置
 ]
@@ -42,7 +42,7 @@ MODULE_LABELS: Dict[str, str] = {
     'players': '选手',
     'finances': '财务',
     'users': '用户与权限',
-    'knowledge': '知识库',
+    'knowledge': '业务资料库',
     'resources': '资源与归档',
     'settings': '系统设置',
 }

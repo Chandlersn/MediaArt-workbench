@@ -189,8 +189,9 @@
           <button class="btn-primary" @click="$router.push(`/organizations/${org.id}/edit`)">
             编辑机构
           </button>
-          <button class="btn-secondary" @click="sedimentKnowledge">
-            沉淀为知识
+          <button v-if="user.can('knowledge', 'view') && user.can('knowledge', 'edit')"
+            class="btn-secondary" @click="router.push(libraryEntryRoute('org', org))">
+            收录资料
           </button>
           <button class="btn-danger" @click="confirmDelete">
             删除机构
@@ -207,12 +208,12 @@ import PageHeader from '../components/PageHeader.vue'
 import ExtraFieldsDetail from '../components/ExtraFieldsDetail.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useOrganizationStore, usePlayerStore, useProjectStore } from '../stores'
+import { useOrganizationStore, usePlayerStore, useProjectStore, useUserStore } from '../stores'
 import { useCertificateStore } from '../stores/certificate'
 import { fetchWithAuth } from '../services/http.js'
 import { useEntityMaterials } from '../composables/useEntityMaterials'
 import FileDropArea from '../components/FileDropArea.vue'
-import { parseOrgIds, knowledgeSedimentRoute } from '../utils/dataHelpers'
+import { parseOrgIds, libraryEntryRoute } from '../utils/dataHelpers'
 import CustomSelect from '../components/CustomSelect.vue'
 import FilePreviewPanel from '../components/FilePreviewPanel.vue'
 import { useToast } from '../composables/useToast'
@@ -223,6 +224,8 @@ const { confirm } = useConfirmDialog()
 const route = useRoute()
 const router = useRouter()
 const orgStore = useOrganizationStore()
+const user = useUserStore()
+user.loadPermissions()
 const playerStore = usePlayerStore()
 const projectStore = useProjectStore()
 const certStore = useCertificateStore()
@@ -385,11 +388,6 @@ const confirmDelete = async () => {
     success('删除成功')
     router.push('/organizations')
   }
-}
-// 沉淀为知识：带着本机构跳进知识表单，自动预填关联与标题前缀
-const sedimentKnowledge = () => {
-  if (!org.value) return
-  router.push(knowledgeSedimentRoute('org', { id: org.value.id, name: org.value.name }))
 }
 </script>
 

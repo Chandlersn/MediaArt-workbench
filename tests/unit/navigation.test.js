@@ -14,11 +14,11 @@ describe('工作台导航', () => {
     assert.equal(read(), 'all')
   })
 
-  it('keeps nine links in event order and reuses the search destinations', () => {
+  it('includes the business libraries alongside players and organizations', () => {
     const common = sidebarNavigation('common')
     const links = common.flatMap(group => group.items)
     assert.deepEqual(links.map(item => item.route), [
-      '/', '/projects', '/reports', '/intake', '/events', '/certificates', '/delivery', '/organizations', '/players'
+      '/', '/projects', '/reports', '/intake', '/events', '/certificates', '/delivery', '/organizations', '/players', '/libraries'
     ])
     assert.ok(links.every(item => destinations.includes(item)))
     assert.deepEqual(common.find(group => group.steps).items.map(item => item.title),
@@ -31,9 +31,9 @@ describe('工作台导航', () => {
       assert.ok(active)
       const groups = sidebarNavigation('common', active)
       assert.deepEqual(groups.at(-1).items, [active])
-      assert.equal(groups.flatMap(group => group.items).length, 10)
+      assert.equal(groups.flatMap(group => group.items).length, 11)
       assert.equal(sidebarNavigation('all', active), navigation)
     }
-    assert.equal(sidebarNavigation('common', destinations[0]).flatMap(group => group.items).length, 9)
+    assert.equal(sidebarNavigation('common', destinations[0]).flatMap(group => group.items).length, 10)
   })
 })

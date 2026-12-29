@@ -57,8 +57,21 @@ export function getAuthSession() {
   return JSON.stringify([localStorage.getItem(STORAGE_KEYS.SESSION), user?.id, user?.username, user?.role])
 }
 
+export const COST_DRAFT_PREFIX = 'workbench_cost_draft_v1:'
+function clearCostDrafts() {
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const key = sessionStorage.key(i)
+      if (key?.startsWith(COST_DRAFT_PREFIX)) sessionStorage.removeItem(key)
+    }
+  } catch {
+    // Authentication must still work with per-tab storage disabled.
+  }
+}
+
 export function saveAuthData(accessToken, refreshToken, expiresIn, user, renewing = false) {
   if (!renewing) {
+    clearCostDrafts()
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16))).join('-')
     localStorage.setItem(STORAGE_KEYS.SESSION, id)
   }
@@ -77,6 +90,7 @@ export function saveAuthData(accessToken, refreshToken, expiresIn, user, renewin
 
 // 清除认证数据
 export function clearAuthData() {
+  clearCostDrafts()
   localStorage.removeItem(STORAGE_KEYS.SESSION)
   localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN)
   localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN)

@@ -15,7 +15,7 @@
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
   gap: var(--desk-gap);
 }
-.desk-page :is(.project-card, .org-card, .player-card, .knowledge-card, .resource-card,
+.desk-page :is(.project-card, .org-card, .player-card, .library-card, .resource-card,
   .tpl-card, .archive-category-card, .checklist-card, .form-page-content, .form-container,
   .detail-section, .settings-section, .guide-section, .config-section, .intake-card,
   .ev-box, .dl-box, .chart-card, .panel, .selector, .table-container, .cert-table-wrap) {

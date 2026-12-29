@@ -91,6 +91,7 @@ const props = defineProps({
   // file 用于归档页/素材库，按相对路径取文件
   source: { type: String, required: true },
   library: { type: Boolean, default: false },
+  archive: { type: Boolean, default: false },
   ownerName: { type: String, default: '' },
   playerId: { type: String, default: '' },
   fileName: { type: String, default: '' },
@@ -176,12 +177,17 @@ const mediaEndpoint = computed(() => {
   return 'download-project-material'
 })
 
+function setFilePath(params) {
+  params.set('path', props.filePath)
+  if (props.archive) params.set('scope', 'archive')
+  else if (props.library) params.set('scope', 'library')
+}
+
 /** 统一构造媒体地址——所有页面共用同一套参数，杜绝各页各写一套 */
 const mediaUrl = computed(() => {
   const p = new URLSearchParams()
   if (props.source === 'file') {
-    p.set('path', props.filePath)
-    if (props.library) p.set('scope', 'library')
+    setFilePath(p)
   } else if (props.source === 'org') {
     p.set('orgName', props.ownerName)
     p.set('fileName', props.fileName)
@@ -206,8 +212,7 @@ const textUrl = computed(() => {
   p.set('source', props.source)
   p.set('fileName', props.fileName)
   if (props.source === 'file') {
-    p.set('path', props.filePath)
-    if (props.library) p.set('scope', 'library')
+    setFilePath(p)
   } else {
     p.set('name', props.ownerName)
     if (props.playerId) p.set('playerId', props.playerId)

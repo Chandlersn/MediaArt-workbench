@@ -15,7 +15,7 @@
         <span class="data-stat-value">{{ stats.players }}</span>
       </div>
       <div class="data-stat-item">
-        <span class="data-stat-label">知识条目</span>
+        <span class="data-stat-label">业务资料</span>
         <span class="data-stat-value">{{ stats.knowledge }}</span>
       </div>
     </div>

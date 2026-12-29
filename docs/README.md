@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 安装、升级与恢复 | [Windows 安装与排障](../BUILD_README.md) | [Getting started](../README.en.md#quick-start) · [Backups](../README.en.md#data-and-backups) |
 | 报名、资料与查重 | [操作手册](workflows.md#报名与资料) · [示例 CSV](examples/registration.csv) | [Registration and files](workflows.en.md#registration-and-files) |
+| 成本、团队与结算 | [操作手册](workflows.md#成本与结算) · [财务迭代计划](finance-roadmap.md) | [Costs and payments](workflows.en.md#project-costs-and-payments) |
 | 预检、记分与晋级 | [报名与成绩预检](workflows.md#报名与成绩预检) | [Registration and score checks](workflows.en.md#registration-and-score-checks) |
 | 制证、核对历史与补打 | [交给批印坊](workflows.md#交给批印坊) · [内置打印](workflows.md#使用内置打印) | [PrintPress handoff](workflows.en.md#printpress-handoff) · [Built-in printing](workflows.en.md#built-in-printing) |
 | 打包、交付和签收 | [证书交付](workflows.md#证书交付) | [Certificate delivery](workflows.en.md#certificate-delivery) |

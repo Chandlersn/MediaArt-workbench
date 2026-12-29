@@ -8,6 +8,7 @@
 
 | 需求 | 界面或接入层 | 业务边界 | 优先运行的测试 |
 | --- | --- | --- | --- |
+| 维护业务资料库 | [分组卡片](../src/views/LibrariesView.vue)、[单库](../src/views/LibraryView.vue)、[字段设置](../src/components/LibrarySettings.vue) | [前端规则与旧资料转换](../src/utils/businessLibraries.js)、[快照管理](../src/stores/knowledge.js)、[服务端校验](../server/database/libraries.py) | [字段与兼容性](../tests/unit/business-libraries.test.js)、[持久化与权限](../tests/python/test_business_libraries.py)、[浏览器](../tests/e2e/business-libraries.spec.js) |
 | 新增设置项 | [SettingsView](../src/views/SettingsView.vue) 负责导航和弹窗 | [settings](../src/components/settings/) 按备份、清理、导出、资源分类和目录等独立维护 | [设置模块](../tests/unit/settings-modules.test.js) |
 | 修改证书补录 | [CertificatesView](../src/views/CertificatesView.vue) 组合视图与操作 | [台账](../src/composables/useCertificateLedger.js)、[导入](../src/composables/useCertificateIntake.js)、[连续补录](../src/composables/useCertificateQuickEdit.js)、[打印预检](../src/composables/useCertificatePrintWorkflow.js)、[打印历史](../src/composables/useCertificatePrintHistory.js) | [补录回归](../tests/unit/certificate-quick-edit.test.js)、[浏览器制证](../tests/e2e/certificate-preflight.spec.js) |
 | 调整报名和成绩预检 | [ProjectRiskCheck](../src/components/ProjectRiskCheck.vue) | [project_risks.py](../server/resources/project_risks.py) 统一统计口径，首页和外部助手共用 | [预检规则](../tests/python/test_project_risks.py)、[首页](../tests/e2e/project-desk.spec.js) |
@@ -25,6 +26,12 @@
 - [选手查询](../server/database/player_roster.py)为 `GET /api/data/load` 提供两种只读视图。`view=roster` 返回列表所需字段、资料规则和可见字典。`view=playerChoices` 只返回项目与机构的编号和名称。两种结果不进入可写快照。旧服务忽略视图参数时，前端走原有加载流程。
 - [本机安装检测](../electron/printpress-discovery.cjs)由桌面主进程统一维护。并发扫描合并，状态最多复用 60 秒。用户主动重新检测、连接测试、历史查询和交接均重新核对安装。手动路径来自原生文件选择器，网页只能发送固定操作名。连接测试、安装切换和交接互斥。仅向本机工作台显示安装路径，外部助手只能取得可用性。
 - [批印坊适配器](../electron/printpress.cjs)负责确认、命令行调用与同源名单复核。[模板与任务核对](../electron/printpress-review.cjs)只解析数据，按任务编号去重，裁剪后再向页面提供汇总和最近五条。批次、行顺序和内容相同才复用。范围无法核实时提示人工核对，任务历史不回写工作台的签收或打印记录。
+
+## 归档管理
+
+[目录浏览](../src/composables/useArchiveBrowser.js)独立请求当前层列表和递归汇总。切换目录时中止旧请求，输入停止 250 毫秒后搜索，结果分页渲染。[归档扫描](../server/archive/scan.py)按请求读取归档根目录，单次遍历计算总量、直接子目录小计和最近八份文件。无法读取的目录、链接和重解析点会触发部分统计提示。[选手目录](../server/archive/owners.py)只在具备选手查看权限时按编号批量查询姓名。
+
+归档文件操作传 `scope=archive`，素材库传 `scope=library`。显式归档上传要求目标目录已存在，同名文件用独占创建和序号处理。物理目录由[归档分类](../server/archive/taxonomy.py)定义，显示名称可独立更新。资料、打印与归档共用配置，切换时保留旧目录。
 
 ## 资源中心
 
@@ -53,6 +60,18 @@
 `config.stages` 存通用顺序，`projects[].stageNames` 存项目专用顺序，对应 SQLite 的 `projects.stage_names` JSON 列。项目值为空时沿用通用顺序，通用值为空时使用内置列表。旧库启动时自动补列。调整顺序只写配置，选手、场次、资料和证书继续使用当时的名称。资料要求以阶段名为键保存在 `config.stageMaterials`。
 
 前端 `src/utils/stages.js` 和后端 `server/database/stages.py` 负责校验与默认值。导入时按项目建立首阶段索引，表格明确填写的名称优先。现场列表只显示有选手或场次的阶段，按项目顺序展示并保留历史项。
+
+## 成本与结算
+
+`costCatalog` 使用独立的快照版本和财务权限。财务表单按需与 `finances` 合并读取。首次录入的可复用字段由 `costCatalog.js` 提取，新增资料与明细同一事务提交。资料没有变化时只提交财务明细。历史条目使用稳定键，手工维护和停用优先于自动建议。旧备份未提供该段时保留本地资料。
+
+同一人才的 `rates` 共用人员 ID。岗位名称和计费单位区分报价。组合单独存为 `kind: 组合`，在 `costKits.js` 中按允许字段生成快照。引用时复核人员、单价与重复项，按目标项目和阶段刷新动态数量。明细表单与 `CostSheet` 共享草稿和计算结果。新增草稿由 `useCostJournal` 在当前标签页按登录会话、项目和单据类型隔离，退出登录清除。后端在 `server/database/costs.py` 校验资料、组合、计费单位及金额。
+
+`CostLookup` 只在本地检索，`costSearch.js` 缓存候选对象的检索字段。选择人员后将 ID 和当时的识别标签写入 `costDetail`，不通过动态关联回写历史明细。单价、摘要等自动填入的字段在草稿内记录来源，手动修改后解除关联，草稿用的标记不随单据提交。
+
+财务记录沿用 `finances` 的权限、版本校验和备份。可选的 `costDetail` 对应 SQLite JSON 文本列 `cost_detail`。直接记账保留原结构，测算与待结算不计入流水。登记付款时原记录改为支出，`date` 是付款日，`submitted` 保存登记日。撤销登记恢复原日期，不新增冲销行。
+
+每个分摊项由项目、来源测算 `planId` 和序号 `part` 共同定位。旧记录省略序号时按 1 处理。保存和恢复均检查关联与金额。数量为整数，次数可有两位小数。基础金额乘完四舍五入到分，再加整行加班费。计算与草稿见 `src/utils/costs.js`、`src/utils/costDraft.js`，服务端校验见 `server/database/costs.py`。
 
 ## 自定义字段
 

@@ -22,15 +22,7 @@
             </CustomSelect>
           </div>
           <div class="form-group">
-            <label>艺术类别 *</label>
-            <CustomSelect aria-label="类别" v-model="formData.category" style="width:100%">
-              <option value="">请选择</option>
-              <option value="音乐">音乐</option>
-              <option value="舞蹈">舞蹈</option>
-              <option value="美术">美术</option>
-              <option value="戏剧">戏剧</option>
-              <option value="其他">其他</option>
-            </CustomSelect>
+            <ArtCategorySelect v-model="formData.category" :names="categoryNames" :disabled="!formReady || saving" />
           </div>
           <div class="form-group">
             <label>专业等级</label>
@@ -103,6 +95,8 @@ import { stageError, stagesFor, withHistory } from '../utils/stages.js'
 import { required, phone, idCard, validate } from '../utils/formValidator'
 import { useToast } from '../composables/useToast'
 import CustomSelect from '../components/CustomSelect.vue'
+import ArtCategorySelect from '../components/ArtCategorySelect.vue'
+import { artCategories, resolveCategory } from '../utils/artCategories.js'
 import ExtraFieldsEditor from '../components/ExtraFieldsEditor.vue'
 import { useExtraFields } from '../composables/useExtraFields.js'
 const custom = useExtraFields('players')
@@ -114,13 +108,15 @@ const playerStore = usePlayerStore()
 const projectStore = useProjectStore()
 const orgStore = useOrganizationStore()
 
-const isEdit = computed(() => !!route.params.id)
+const editId = route.params.id
+const isEdit = computed(() => !!editId)
 const formReady = ref(false)
 const saving = ref(false)
 const choices = ref(null)
 const commonStages = ref([])
 const typingStage = ref(false)
 let originalStage = ''
+let originalCategory = ''
 
 const formData = ref({
   name: '',
@@ -137,6 +133,8 @@ const formData = ref({
 
 const projects = computed(() => choices.value?.projects ?? projectStore.projects)
 const organizations = computed(() => choices.value?.organizations ?? orgStore.organizations)
+const categoryNames = computed(() => artCategories(
+  choices.value ? choices.value.artCategories : playerStore.players.map(p => p.category)))
 const activeStages = computed(() => stagesFor(
   projects.value.find(p => p.id === formData.value.projectId), commonStages.value))
 const stageOptions = computed(() => withHistory(activeStages.value, [originalStage, formData.value.stage]))
@@ -155,8 +153,8 @@ watch(() => formData.value.projectId, () => {
 
 onMounted(async () => {
   try {
-    if (!isEdit.value) choices.value = await dataService.loadPlayerView(true)
-    if (choices.value && !choices.value.canCreate) throw new Error('没有新增选手权限')
+    choices.value = await dataService.loadPlayerView(true, editId)
+    if (!isEdit.value && choices.value && !choices.value.canCreate) throw new Error('没有新增选手权限')
     if (!choices.value) {
       await Promise.all([projectStore.loadProjects(), orgStore.loadOrganizations(), playerStore.loadPlayers()])
       if (!projectStore.loaded || !orgStore.loaded || !playerStore.loaded) {
@@ -171,23 +169,22 @@ onMounted(async () => {
   if (!isEdit.value && route.query?.project && projects.value.some(p => p.id === route.query.project)) {
     formData.value.projectId = route.query.project
   }
-  const player = isEdit.value ? playerStore.getPlayerById(route.params.id) : null
+  const player = isEdit.value ? (choices.value ? choices.value.player : playerStore.getPlayerById(editId)) : null
   if (isEdit.value) {
-    if (!player) { error('选手不存在，请返回列表'); return }
-    if (player) {
-      formData.value = {
-        id: player.id,
-        name: player.name || '',
-        gender: player.gender || '男',
-        category: player.category || '',
-        level: player.level || '',
-        projectId: player.projectId || '',
-        orgId: player.orgId || '',
-        phone: player.phone || '',
-        idCard: player.idCard || '',
-        stage: player.stage || '',
-        note: player.note || ''
-      }
+    if (!player || String(player.id) !== editId) { error('选手不存在，请返回列表'); return }
+    originalCategory = player.category || ''
+    formData.value = {
+      id: player.id,
+      name: player.name || '',
+      gender: player.gender || '男',
+      category: originalCategory,
+      level: player.level || '',
+      projectId: player.projectId || '',
+      orgId: player.orgId || '',
+      phone: player.phone || '',
+      idCard: player.idCard || '',
+      stage: player.stage || '',
+      note: player.note || ''
     }
   }
   try {
@@ -201,10 +198,15 @@ onMounted(async () => {
 
 const handleSave = async () => {
   if (!formReady.value || saving.value || playerStore.loading) return
+  if (editId !== route.params.id || (isEdit.value && formData.value.id !== editId)) {
+    error('选手编号已变化，请刷新后重试')
+    return
+  }
+  const category = resolveCategory(formData.value.category, categoryNames.value, originalCategory)
   const { valid, errors } = validate({
     name: [() => required(formData.value.name, '姓名')],
     gender: [() => required(formData.value.gender, '性别')],
-    category: [() => required(formData.value.category, '艺术类别')],
+    category: [() => required(category, '艺术类别')],
     stage: [() => typingStage.value || (formData.value.stage && formData.value.stage !== originalStage)
       ? stageError(formData.value.stage) : ''],
     phone: [() => phone(formData.value.phone)],
@@ -220,7 +222,10 @@ const handleSave = async () => {
   saving.value = true
   try {
     const { fields, defaults } = custom.collect()
-    await playerStore.savePlayer({ ...formData.value, extraFields: fields }, defaults)
+    await playerStore.savePlayer(
+      { ...formData.value, category, extraFields: fields }, defaults,
+      isEdit.value ? choices.value?.player : undefined
+    )
     success('保存成功')
     await router.push({ path: '/players', query: { project: route.query.project } })
   } catch (e) {

@@ -14,6 +14,7 @@
     <div :key="table.id" class="contents">
       <div v-if="table.id === 'finance'" class="money-totals">
         <div v-for="item in totals" :key="item.name">{{ item.name }} <strong>{{ item.amount }}</strong></div>
+        <RouterLink :to="{ path: '/finance/costs', query: { project } }">成本与结算 →</RouterLink>
       </div>
       <div v-if="rows.length" class="scroll" tabindex="0" :aria-label="table.title" role="region">
         <table :class="table.id">

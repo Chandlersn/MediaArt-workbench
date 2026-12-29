@@ -14,7 +14,56 @@ This guide follows an arts competition through a preliminary round and a final, 
 
 Press `Ctrl+K` or `Command+K` to search by project, participant name or certificate number. Use the arrow keys to select a result, `Enter` to open it and `Esc` to close search. You can filter by module, type, associated record and date. Use the top bar to switch themes or collapse the sidebar. The app respects your system’s reduced motion setting.
 
-New users start with nine shortcuts in 常用. Follow the four numbered steps for registration, event operations, certificates and delivery. Existing users who finished onboarding keep the full menu (全部). Switch views at the top of the sidebar.
+New users start in 常用. Follow the four numbered steps for registration, event operations, certificates and delivery. Existing users who finished onboarding keep the full menu (全部). Switch views at the top of the sidebar.
+
+## Business libraries
+
+Open **业务资料库** under **常用 → 基础资料** or **全部 → 资源与工具**. Each card opens a separate collection. The search box covers library names, field labels, tags and record content.
+
+1. **Create and group**　Start with project reviews, equipment, contacts or venues. Choose **新建资料库** to add a card. Type a new group name or pick an existing one. Select an icon and a color.
+2. **Define fields**　For a performance program, add a selection for event type, a numeric duration, a performance date and multiline stage notes. Enter one choice per line. Fields can be required, renamed and reordered. Clear all values in a column before removing it or changing its type.
+3. **Work with records**　Choose **新增资料** inside the library. Link records to projects, participants or organizations. Switch between cards and a table, filter by tag or choice and export the filtered results to Excel.
+4. **Organize**　Use a card’s settings to rename it, change groups or duplicate the structure without the records. Choose **调整顺序** to reorder cards within a group. Users with deletion rights can remove individual records and empty libraries.
+
+Finance cards use finance permissions. Open the relevant card to search and maintain the people, expenses and vendors used in cost entry.
+
+**Upgrade**　Earlier records appear in **历史资料**. Old links redirect to the new screens. Browsing does not rewrite records. The new structure is persisted on the first successful save. Back up the database and upgrade all clients using it before making changes.
+
+## Project costs and payments
+
+### People, expenses and vendors
+
+Open **运营管理 → 成本与结算 → 人才与费用库**. Create profiles ahead of time or enter costs as usual. New entries save reusable names, expense categories and vendors with the transaction. Older entries are searchable and can be completed in the library. Finance permissions apply across projects. Keep identity documents, bank details and passwords out of profile labels and notes.
+
+- Search by name, job, alias, expense description, vendor or approximate Chinese initials. Click to select or use the arrow keys and Enter. Escape dismisses suggestions. Current-project matches take priority at equal relevance.
+- Give people with the same name distinct labels and select the intended profile. Reviews and exports retain their identity and saved label. Check pasted names manually when ambiguous.
+- A profile can fill blank fields and suggest a rate for payroll or estimates. Claims and ledger expenses require actual amounts. Profile changes and deactivation leave saved transactions intact.
+- Use **显示已停用** to restore inactive entries. Full backups include the library. Importing an earlier snapshot without a library preserves the current one.
+
+### Multiple rates, quick entry and reusable groups
+
+- **Roles and rates**　Add another role with **＋ 添加岗位**. A person can charge ¥800 per day for photography and ¥160 per clip for editing. Search by name or role and pick a rate for payroll or estimates. A manually entered rate takes priority. Claims require an actual amount.
+- **Quick entry**　Choose **快速录入** when adding estimates, wages or claims. Use Enter or Tab to advance and Shift to go back. Use the arrow keys and Enter to pick a suggestion. Press Ctrl+D to copy the number above or drag the lower-right corner of a number cell. Rates and counts must use the same billing unit. Click a row number for details, including project duration.
+- **Recovery**　Undo or redo up to 25 changes. After a refresh, reopen the same project and entry type in the same tab and choose **恢复草稿** to recover a new draft. Recovery never posts entries. Clipboard previews, copies, edits and conversions are excluded. Saving, explicitly abandoning the draft or signing out clears its backup.
+- **Reusable groups**　Expand **常用组合** on a payroll or estimate draft to save up to 200 lines. Reuse a team in payroll or estimates. Check people and quoted prices before including rows. Potential duplicates start unchecked. Project counts and dates refresh for the destination project. Overtime, receipts, notes and payment status stay behind. Saving a group does not post any entries.
+
+**Faster entry**
+
+- In an estimate, choose current registrations or check-ins for the selected stage. Without a stage, the counts cover the whole project. Check-ins count attendances across sessions. Active certificates always cover the entire project. Project duration includes both dates.
+- Type a number to override a source. Saving freezes counts, duration and their source. To refresh an estimate, edit it and select the source again. Reusing a source-based estimate recalculates it for the target project. If its stage has no count, select another stage or enter the quantity.
+- Paste names alone for payroll, or paste 事项 and 金额 columns for claims. Enter a shared rate or claimant once. Explicit row values and stages take precedence. A blank title uses the category. A matching title with a single known project category can supply a missing category.
+- The payroll header 合计 includes overtime. The editor subtracts overtime once, derives the rate and checks the rounded result against the total. Verify names before accepting a suggested project rate. Conflicting rates are omitted.
+- Click a pending amount in the per-person summary to select matching rows for review. For ordinary ledger entries, **保存并继续** keeps type, project, organization, category and date. It clears the amount, title and notes.
+
+**Full workflow**
+
+1. Set a budget in the project form. Select the project in **运营** or follow the link from the dashboard's finance tab. Direct expenses already count as paid. Pending work on the ledger page is scoped to the selected project.
+2. Use **＋ 测算** for quantity × occurrences × unit price. Assign an optional stage, type a category or reuse estimates from another project. Estimates are for comparison only.
+3. Convert estimates individually or in batches, or enter expenses directly. Split a claim into equal parts, then adjust people, categories or amounts. Remainders are distributed in cents. You can add more claims or wages to an estimate. Verify overruns and duplicate receipt references. Keep original receipts separately.
+4. Wages are quantity × days × rate, rounded to cents, plus overtime once per line. Use 0.5 for half a day. Enter one line per payee and distinguish identical names with an identifier.
+5. For bulk entry, use **从表格粘贴** and paste up to 200 rows copied from Excel or WPS. Include Chinese column headers such as 姓名, 天数, 单价 and 加班费 for wages. A wage column labeled 金额 is base pay before overtime. Review skipped columns, invalid or repeated rows and subtotals before adding to the draft. Fill missing fields in bulk, then save.
+6. Filter by person, category, stage, registration month or missing receipt reference. Review items together within one project and status. Record the payment date after paying externally. Reversal restores the payable. Both actions require finance edit access. The app does not transfer or refund money.
+7. Budget remaining equals budget less paid and unpaid expenses, including those awaiting review. Export includes selected items first, otherwise the filtered details. Clear selections and filters for the six-sheet workbook covering the current project scope. The separate ledger export only includes matching cash transactions.
 
 ## Competition stages
 
@@ -52,6 +101,8 @@ Select 补录 for the relevant stage to enter scores or 核实 to review advance
 
 ## Registration and files
 
+When adding or editing a participant, choose **自定义类别…** under 艺术类别 or click **手动输入**. Save a category such as “Street Dance” to reuse it on the next profile. The roster filter includes imported values. Suggestions combine differences in spacing, case and character width. A custom category disappears when the last participant using it is removed or reclassified.
+
 ![Import preview showing a suspected duplicate left unchecked when merging Excel and CSV files](images/registration.png)
 
 1. Select 创建并导入报名 when creating a project, or open 报名与资料 → 合并报名表. Selecting one partner organization on the project form sets it as the default. Download the template if needed, then select one or more Excel or CSV files, up to 16 MB each. Put the name column header in the first 20 rows. The importer skips hidden worksheets. Each row needs a name. Format identification numbers as text so the spreadsheet preserves every digit.
@@ -62,6 +113,15 @@ Select 补录 for the relevant stage to enter scores or 核实 to review advance
 6. Under 机构催收, select the project, round and organization. Export a list of missing files or copy the message and contact the organization yourself. Check records separately if no file requirements were set, a scan failed or an older file matches several participants by name.
 
 Record the reply and a follow-up date to see a reminder on your home page. Each account keeps the latest reminder per organization, project and round, along with its full contact history. An administrator’s full data backup includes tasks and follow-ups for all accounts.
+
+## Archive management
+
+1. Open 归档管理 to see file counts, disk usage and recent changes. Click a card to browse its local folder. The link below it opens the related workspace. For example, store receipts under 财务管理 and enter costs in 成本核算.
+2. Use 新建分类 to add a category. Open it to create folders, drop in multiple files and adjust their titles. Duplicate filenames receive a numeric suffix. Only failed uploads remain in the retry list.
+3. Search from the home view or within a folder. Click a file to preview it, 定位 to reveal its location or 打开 to use a local application. With participant viewing rights, search for a name to find folders stored by ID. Use the ID suffix to distinguish identical names and manage attachments on the participant’s profile.
+4. With the relevant permissions, rename items or move them to the recycle bin. Users who can edit settings can undo the latest deletion. Built-in categories, participant ID folders and registered print snapshots are protected.
+
+业务资料文件 keeps the original `05_知识资源` path on disk. Manage records in [Business libraries](#business-libraries). 系统备份 holds copies placed there manually. **Business data exports omit archive files.** To migrate, quit Workbench and copy the entire working directory, including hidden files and any separate archive and asset directories. Switching archive locations leaves existing files in place.
 
 ## Event day
 
@@ -139,6 +199,8 @@ Opening delivery from Project tasks or the project dashboard keeps both project 
 > **Check the export before sharing.** The full batch workbook (导出本批清单) includes packing progress, delivery records, itemized manifests and voided deliveries, regardless of filters. It may contain names, tracking numbers and notes. For a progress update, use the dashboard’s Copy brief (复制简报) option.
 
 ## Project dashboard
+
+After a project is marked **已结束**, **已归档** or the legacy **已完成**, library editors can use **项目复盘 → 记录复盘** at the bottom of the dashboard to start a linked review with a prefilled title. The planned end date alone does not enable the action. Reopening a project hides it.
 
 Open 项目看板 from the sidebar, a project card, project details or the event screen. The dashboard loads data when you open it. If others are working on the same event, click 刷新 to refresh. Select a pending task to open the relevant round, certificate batch or participant list.
 

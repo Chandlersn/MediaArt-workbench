@@ -78,6 +78,7 @@ CREATE INDEX IF NOT EXISTS idx_players_project_id ON players(project_id);
 -- ========== 财务表 ==========
 CREATE TABLE IF NOT EXISTS finances (
     id TEXT PRIMARY KEY,
+    cost_detail TEXT,
     org_id TEXT,
     project_id TEXT,
     type TEXT,  -- '收入' 或 '支出'
@@ -134,12 +135,12 @@ CREATE TABLE IF NOT EXISTS material_types (
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP
 );
 
--- ========== 知识库表 ==========
--- type 取值：guide / troubleshoot / case / tip / reference（5 类语义化）
+-- ========== 业务资料库记录表 ==========
+-- 自定义库定义存放在 settings.knowledgeLibraries，不参与记录数量统计。
 -- tags / fields / links 以 JSON 字符串承载结构化内容
 CREATE TABLE IF NOT EXISTS knowledge (
     id TEXT PRIMARY KEY,
-    type TEXT,  -- 'guide', 'troubleshoot', 'case', 'tip', 'reference'
+    type TEXT,  -- lib_* 或历史分类 guide / troubleshoot / case / tip / reference
     title TEXT NOT NULL,
     description TEXT,
     author TEXT,

@@ -34,14 +34,7 @@
         class="search-input"
         placeholder="搜索选手..." aria-label="搜索选手" @keydown.esc="searchKeyword = ''"
       />
-      <CustomSelect aria-label="筛选类别" v-model="filterCategory">
-        <option value="all">全部类别</option>
-        <option value="音乐">音乐</option>
-        <option value="舞蹈">舞蹈</option>
-        <option value="美术">美术</option>
-        <option value="戏剧">戏剧</option>
-        <option value="其他">其他</option>
-      </CustomSelect>
+      <CustomSelect aria-label="筛选类别" v-model="filterCategory" :options="categoryOptions" />
       <CustomSelect v-if="!missingStage" aria-label="筛选阶段" v-model="stageFilter">
         <option value="">全部阶段</option>
         <option v-for="stage in listedStages" :key="stage" :value="stage">{{ stage }}</option>
@@ -174,6 +167,7 @@ import { useRoute } from 'vue-router'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, shallowRef, computed, toRaw, onMounted, onBeforeUnmount, watch } from 'vue'
 import { parseCsv, newImportId } from '../utils/importCsv.js'
+import { artCategories, categoryKey, cleanCategory } from '../utils/artCategories.js'
 import { csvTemplate } from '../utils/extraFields.js'
 import { loadDefaultFields } from '../composables/useExtraFields.js'
 import { usePlayerStore } from '../stores'
@@ -190,7 +184,12 @@ const { confirm } = useConfirmDialog()
 const { error } = useToast()
 
 const searchKeyword = ref('')
-const filterCategory = ref('all')
+const filterCategory = ref('')
+const categoryNames = shallowRef(artCategories())
+const categoryOptions = computed(() => [
+  { value: '', label: '全部类别' },
+  ...categoryNames.value.map(label => ({ value: categoryKey(label), label }))
+])
 const stageFilter = ref('')
 const currentPage = ref(1)
 const pageSize = ref(10)
@@ -229,12 +228,12 @@ const filteredAllPlayers = computed(() => {
   const category = filterCategory.value
   const project = projectFilter.value
   const stage = missingStage.value ? '' : stageFilter.value
-  if (!project && !keyword && category === 'all' && !stage) return allPlayers.value
+  if (!project && !keyword && !category && !stage) return allPlayers.value
   const requireOrg = missingOrg.value
   const requireStage = missingStage.value
   return allPlayers.value.filter(p =>
     (!project || String(p.projectId) === project) && (!requireOrg || !p.orgId) && (!requireStage || !String(p.stage || '').trim()) &&
-    (!stage || p.stage === stage) && (category === 'all' || p.category === category) && (!keyword || p.searchName.includes(keyword))
+    (!stage || p.stage === stage) && (!category || p.categoryKey === category) && (!keyword || p.searchName.includes(keyword))
   )
 })
 
@@ -267,6 +266,7 @@ const loadPlayers = async () => {
   selectedIds.value.clear()
   missingMaterialsTotal.value = 0
   allPlayers.value = []
+  categoryNames.value = artCategories()
   try {
     const view = await dataService.loadPlayerView()
     if (!isCurrent()) return
@@ -278,7 +278,16 @@ const loadPlayers = async () => {
     orgNames.value = nameIndex(view?.organizations ?? dataService.getData('organizations'))
     // A compact response belongs only to this view. Never patch store snapshots with scan results.
     const list = view?.players ?? toRaw(playerStore.players).map(player => ({ ...player }))
-    for (const player of list) player.searchName = String(player.name || '').toLowerCase()
+    const categories = new Set()
+    for (const player of list) {
+      player.searchName = String(player.name || '').toLowerCase()
+      player.category = cleanCategory(player.category)
+      player.categoryKey = categoryKey(player.category)
+      if (player.category) categories.add(player.category)
+    }
+    categoryNames.value = artCategories(categories)
+    if (filterCategory.value && !categoryOptions.value.some(o => o.value === filterCategory.value))
+      filterCategory.value = ''
     allPlayers.value = list
     currentPage.value = Math.min(currentPage.value, Math.ceil(totalCount.value / pageSize.value) || 1)
     const total = await playerStore.refreshMissingMaterials(list, isCurrent, view)
@@ -385,7 +394,7 @@ const prepareImport = rows => {
     }
     players.push({
       ...row,
-      category: row.category || row.艺术类别 || row.类别,
+      category: cleanCategory(row.category) || cleanCategory(row.艺术类别) || cleanCategory(row.类别),
       level: row.level || row.专业等级 || row.级别,
       phone: row.phone || row.联系电话 || row.电话,
       stage: row.stage || row.当前阶段 || row.阶段 || row.赛段,

@@ -18,8 +18,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 # 数据库文件路径
 from server.config import BASE_DIR
-from server.database import extra_fields
+from server.database import extra_fields, libraries
 from server.database.stages import validate_stages
+from server.database.costs import validate_catalog, validate_cost
 from server.database.request_connections import RequestConnections
 from server.utils.validators import project_budget
 DATA_DIR = os.path.join(BASE_DIR, 'data')
@@ -33,6 +34,7 @@ _local = threading.local()
 # permissions remain the responsibility of the caller.
 WRITABLE_SECTIONS = frozenset({
     *extra_fields.DEFAULT_SECTIONS,
+    'costCatalog',
     'eventRuns', 'eventEntries', 'workItems', 'deliveries', 'projects', 'organizations', 'players', 'finances', 'users', 'config',
     'materialTypes', 'knowledge', 'notifications', 'templates', 'auditLogs',
     'checklistState', 'checklists', 'certificates', 'certSettings',
@@ -408,6 +410,13 @@ class PlayerModel(Model):
     table_name = 'players'
     primary_key = 'id'
 
+    def _deserialize(self, data):
+        # A free-form category such as ["舞蹈"] is a label, even if it looks like JSON.
+        row = super()._deserialize(data)
+        if 'category' in data:
+            row['category'] = data['category']
+        return row
+
 
 class FinanceModel(Model):
     """财务模型"""
@@ -440,9 +449,14 @@ class MaterialTypeModel(Model):
 
 
 class KnowledgeModel(Model):
-    """知识库模型"""
+    """业务资料记录，沿用原有表名和主键。"""
     table_name = 'knowledge'
     primary_key = 'id'
+
+    def _deserialize(self, data):
+        # 标题、编号等文本即使碰巧是有效 JSON 也要原样保留。
+        structured = {key: data[key] for key in ('tags', 'fields', 'links') if key in data}
+        return {**data, **super()._deserialize(structured)}
 
 
 class NotificationModel(Model):
@@ -517,6 +531,7 @@ class DataStore:
             'projects': {'extra_fields': 'TEXT', 'budget': 'REAL', 'stage_names': 'TEXT'},
             'organizations': {'extra_fields': 'TEXT'},
             'players': {'extra_fields': 'TEXT'},
+            'finances': {'cost_detail': 'TEXT'},
         }
         with self.db.transaction(immediate=True) as conn:
             for table, additions in columns.items():
@@ -649,7 +664,7 @@ class DataStore:
             print(f"[DB] 证书表字段迁移失败（可忽略，不影响既有字段）: {e}")
 
     def _ensure_knowledge_columns(self):
-        """补齐知识库表新增字段（tags / fields / links）。
+        """补齐业务资料库表新增字段（tags / fields / links）。
 
         SQLite 无 ADD COLUMN IF NOT EXISTS，需自查 pragma。这 3 列以 JSON 承载
         结构化内容：tags=标签数组、fields=按类型模板的结构化字段对象、links=关联
@@ -658,7 +673,7 @@ class DataStore:
         """
         required = {
             'tags': 'TEXT',   # JSON 数组：标签
-            'fields': 'TEXT', # JSON 对象：结构化字段（guide/troubleshoot/case/tip/reference 各有模板）
+            'fields': 'TEXT', # JSON 对象：结构化字段，保留历史值
             'links': 'TEXT',  # JSON 数组：关联业务实体（project/player/org）
         }
         try:
@@ -668,7 +683,7 @@ class DataStore:
                 if col not in existing:
                     self.db.execute(f"ALTER TABLE knowledge ADD COLUMN {col} {ddl}")
         except Exception as e:
-            print(f"[DB] 知识库表字段迁移失败（可忽略，不影响既有字段）: {e}")
+            print(f"[DB] 业务资料库表字段迁移失败（可忽略，不影响既有字段）: {e}")
 
     def _ensure_users_columns(self):
         """补齐 users 表新增字段（is_active）。
@@ -707,6 +722,7 @@ class DataStore:
             'organizations': lambda: self.organizations.get_all(order_by='created_at DESC'),
             'players': lambda: self.players.get_all(order_by='created_at DESC'),
             'finances': lambda: self.finances.get_all(order_by='date DESC'),
+            'costCatalog': self._load_cost_catalog,
             'users': lambda: self.users.get_all(order_by='created_at DESC'),
             'materialTypes': self.material_types.get_all,
             'knowledge': self._load_knowledge,
@@ -770,19 +786,14 @@ class DataStore:
                 cls._validate_records(key, payload)
             elif key in extra_fields.DEFAULT_SECTIONS:
                 extra_fields.validate_defaults(key, payload)
+            elif key == 'costCatalog':
+                validate_catalog(payload)
             elif not isinstance(payload, dict):
                 raise ValueError(f'{key} 必须是对象')
         if ('eventRuns' in data) != ('eventEntries' in data):
             raise ValueError('场次和现场名单需要一起恢复')
         if 'knowledge' in data:
-            for kind, rows in data['knowledge'].items():
-                if kind not in {'guide', 'troubleshoot', 'case', 'tip', 'reference',
-                                'solutions', 'practices', 'training'}:
-                    raise ValueError(f'未知知识库分类: {kind}')
-                cls._validate_records('knowledge', rows)
-            ids = [cls._record_identity(row['id']) for rows in data['knowledge'].values() for row in rows]
-            if len(ids) != len(set(ids)):
-                raise ValueError('知识库记录 ID 重复')
+            libraries.validate(data['knowledge'], cls._validate_records)
         if 'config' in data and set(data['config']) - CONFIG_KEYS:
             raise ValueError('config 包含不属于业务配置的数据键')
         if 'stages' in data.get('config', {}):
@@ -808,7 +819,10 @@ class DataStore:
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise ValueError(f'{section} 必须是记录对象数组')
         seen = set()
+        plans, conversions = set(), set()
         for row in rows:
+            if section == 'finances':
+                validate_cost(row, plans, conversions)
             if section == 'projects':
                 if 'stageNames' in row and 'stage_names' in row:
                     raise ValueError('赛事阶段重复提交')
@@ -830,6 +844,9 @@ class DataStore:
             if key in seen:
                 raise ValueError(f'{section} 记录主键重复')
             seen.add(key)
+
+        if any((project, plan_id) not in plans for project, plan_id, _ in conversions):
+            raise ValueError('关联测算不存在或项目不一致')
 
     @staticmethod
     def _foreign_key_violations(conn):
@@ -860,7 +877,7 @@ class DataStore:
         from server.database.row_commands import edit_player
         return edit_player(self, before, changes)
 
-    def save_all_data(self, data: Dict, revision_result: Optional[Dict] = None) -> bool:
+    def save_all_data(self, data: Dict, revision_result: Optional[Dict] = None, *, import_revisions=None) -> bool:
         """原子保存出现的数据段。HTTP 必须提供 _revisions；内部迁移可省略。"""
         conn = self.db.get_connection()
         if conn.in_transaction:
@@ -881,11 +898,23 @@ class DataStore:
                     expected = data['_revisions']
                     if not isinstance(expected, dict):
                         raise ValueError('_revisions 必须是对象')
-                    current = self._snapshot_revisions(self._read_snapshot(sections=touched_sections))
+                    original = self._read_snapshot(sections=touched_sections)
+                    current = self._snapshot_revisions(original)
                     conflicts = [key for key in touched_sections
                                  if expected.get(key) != current[key]]
                     if conflicts:
                         raise SnapshotConflictError(conflicts)
+                    if data.get('knowledge', {}).get('libraries'):
+                        libraries.validate_changes(data['knowledge'], original['knowledge'])
+                    del original
+                elif data.get('knowledge', {}).get('libraries'):
+                    # 恢复时来源版本只用于识别原样导出的历史值，不能替代正常保存的并发校验。
+                    if import_revisions is not None:
+                        revision = self._snapshot_revisions({'knowledge': data['knowledge']})['knowledge']
+                        if import_revisions.get('knowledge') != revision:
+                            libraries.validate_changes(data['knowledge'], self._load_knowledge(), importing=True)
+                    elif not data.get('_snapshot'):
+                        libraries.validate_changes(data['knowledge'], self._load_knowledge())
                 sections = [
                     ('printTemplates', self._save_print_templates, 'printTemplates', 'print_templates'),
                     ('eventRuns', self._save_event_runs, 'eventRuns', 'event_runs'),
@@ -897,6 +926,7 @@ class DataStore:
                     ('users', self._save_users, 'users', None),
                     ('players', self._save_players, 'players', 'players'),
                     ('finances', self._save_finances, 'finances', 'finances'),
+                    ('costCatalog', self._save_cost_catalog, 'costCatalog', None),
                     ('config', self._save_config, 'config', None),
                     ('materialTypes', self._save_material_types, 'materialTypes', None),
                     ('knowledge', self._save_knowledge, 'knowledge', None),
@@ -1017,6 +1047,14 @@ class DataStore:
     def _save_finances(self, finances, conn):
         self._insert_rows(self.finances, finances, conn)
 
+    def _load_cost_catalog(self):
+        raw = self.db.fetchval("SELECT value FROM settings WHERE key='costCatalog'")
+        return {'items': []} if raw is None else json.loads(raw)
+
+    def _save_cost_catalog(self, catalog, conn):
+        conn.execute("INSERT OR REPLACE INTO settings (key,value,updated_at) VALUES ('costCatalog',?,CURRENT_TIMESTAMP)",
+                     (json.dumps(catalog, ensure_ascii=False),))
+
     def _save_certificates(self, certificates, conn):
         self._insert_rows(self.certificates, certificates, conn)
 
@@ -1098,9 +1136,7 @@ class DataStore:
         self._insert_rows(self.material_types, material_types, conn)
 
     def _save_knowledge(self, knowledge: Dict, conn):
-        conn.execute("DELETE FROM knowledge")
-        rows = (dict(item, type=kind) for kind, items in knowledge.items() for item in items)
-        self._insert_rows(self.knowledge, rows, conn)
+        self._insert_rows(self.knowledge, libraries.replace(knowledge, conn), conn)
 
     def _save_notifications(self, notifications, conn):
         conn.execute("DELETE FROM notifications")
@@ -1225,21 +1261,16 @@ class DataStore:
             )
 
     def _load_knowledge(self) -> Dict:
-        """加载知识库数据（5 类语义化结构，并迁移旧型 solutions/practices/training）。
-
-        旧库里 type 可能是 solutions/practices/training，统一映射到新 5 型：
-        solutions→guide / practices→tip / training→reference。前端 useKnowledgeStore
-        的 normalize() 也做同样映射，两端保持一致。
-        """
-        knowledge = {
-            'guide': [], 'troubleshoot': [], 'case': [], 'tip': [], 'reference': []
-        }
-        LEGACY_MAP = {'solutions': 'guide', 'practices': 'tip', 'training': 'reference'}
-        items = self.knowledge.get_all()
-        for item in items:
+        """区分首次打开旧库和用户已清空的资料库，空库也返回空记录桶。"""
+        knowledge = {kind: [] for kind in libraries.LEGACY_TYPES}
+        definitions = libraries.definitions(self.db.get_connection())
+        if definitions is not None:
+            knowledge['libraries'] = definitions
+            knowledge.update({library['id']: [] for library in definitions})
+        for item in self.knowledge.get_all():
             raw_type = item.get('type', 'guide')
-            target = LEGACY_MAP.get(raw_type, raw_type)
-            if target in knowledge:
+            target = libraries.ALIASES.get(raw_type, raw_type)
+            if target != 'libraries' and target in knowledge:
                 knowledge[target].append(item)
         return knowledge
 

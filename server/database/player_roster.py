@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import unicodedata
 
 from server.database.db import SnapshotConflictError
 from server.database.stages import decode_stages
@@ -51,9 +52,29 @@ def _players(conn, can_delete, requirements):
         yield player
 
 
-def player_view(store, visible, choices_only, can_delete):
+def _art_categories(conn):
+    """Read only the category index, including categories from CSV and past projects."""
+    names = {}
+    for (raw,) in conn.execute('SELECT DISTINCT category FROM players WHERE category IS NOT NULL'):
+        if not isinstance(raw, str):
+            continue
+        label = ' '.join(raw.split())
+        if label:
+            key = unicodedata.normalize('NFKC', label).lower()
+            names[key] = min(names.get(key, label), label)
+    return sorted(names.values())
+
+
+def player_view(store, visible, choices_only, can_delete, player_id=None):
     with store.db.transaction() as conn:
         data = {table: [] for table in ('projects', 'organizations')}
+        if choices_only:
+            if player_id is not None:
+                data['player'] = store.players.get_by_id(player_id)
+                if data['player'] is None:
+                    return None
+            if categories := _art_categories(conn):
+                data['artCategories'] = categories
         for table in data:
             if table in visible:
                 if choices_only and table == 'projects':

@@ -5,7 +5,7 @@ info:
     工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
     登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
     角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
-  version: 2.17.0
+  version: 2.24.0
 
 servers:
   - url: http://localhost:8080
@@ -357,6 +357,7 @@ paths:
                         type: integer
                       knowledgeCount:
                         type: integer
+                        description: 可见的业务资料记录数。库定义和空库不计入。
                       recentProjects:
                         type: array
                         maxItems: 5
@@ -385,7 +386,7 @@ paths:
       parameters:
         - name: sections
           in: query
-          description: 用英文逗号分隔的数据段名
+          description: 用英文逗号分隔的数据段名。成本资料库与明细可同时请求 costCatalog,finances，需要财务查看权限。业务资料库请求 knowledge，需要 knowledge:view 权限。
           schema:
             type: string
             example: projects,organizations,config
@@ -394,11 +395,15 @@ paths:
           description: |
             可选只读视图，需要 players:view 权限。roster 搭配 sections=config,materialTypes,organizations,players,projects，
             仅返回展示字段、资料规则、按权限可见的项目及机构名称。可删除时每行含 rowVersion。
-            playerChoices 搭配 sections=organizations,projects，只返回项目和机构的 id 与 name。
+            playerChoices 搭配 sections=organizations,projects，返回可见的项目和机构选项、项目阶段及名单已有的艺术类别。
             两种视图均不提供整段版本，不能作为快照提交。
           schema:
             type: string
             enum: [roster, playerChoices]
+        - name: playerId
+          in: query
+          description: 仅适用于 playerChoices，需另有 players:edit 权限。返回选手原始记录供单行编辑，编号不存在时返回 404。
+          schema: {type: string}
       responses:
         '400':
           description: 包含未知数据段
@@ -415,6 +420,16 @@ paths:
                   data:
                     type: object
                     description: 工作台数据
+                    properties:
+                      artCategories:
+                        type: array
+                        items: {type: string}
+                        description: playerChoices 中已有的去重类别。无记录时省略。内置选项由客户端提供。
+                      player:
+                        type: object
+                        description: playerChoices 指定 playerId 时返回。保存时保留原始值做并发校验。
+                      knowledge:
+                        $ref: '#/components/schemas/BusinessLibraries'
                   exists:
                     type: boolean
                     description: 数据文件是否存在
@@ -432,7 +447,7 @@ paths:
                     description: 支持按批次和证书号修改单份证书
                   playerEdit:
                     type: boolean
-                    description: 读取选手段时返回，指示支持单条编辑
+                    description: 读取选手段或 playerChoices 单条选手时，指示是否支持单条编辑
 
   /api/data/project-tasks:
     get:
@@ -556,6 +571,13 @@ paths:
         单条写入不会返回整段版本，不能复用旧版本或静默重试。
         服务器在事务内比对原始行，修改指定字段并返回最新行。后续整段保存前须重新加载名单。
         项目、选手、机构以 extraFields 保存自定义字段。修改常用定义时可随整段提交对应的 FieldDefaults 数据段及其版本。
+        costCatalog 为跨项目财务资料，包含人才及岗位报价、费用、商户和常用组合。写入需要财务查看和编辑权限。移除已有 ID 另需删除权限。
+        保存前先加载整个资料库，按 ID 更新并保留其他条目。停用时保留 ID 并设置 archived 为 true。修改报价或组合不改写现有单据。
+        资料和费用明细一起保存时，携带 costCatalog 和 finances 各自的加载版本。冲突时整个批次回滚，须重新读取。
+        业务资料库沿用 knowledge 数据段和权限键。提交整个 knowledge 和 _revisions.knowledge，需查看与编辑权限。
+        按记录 ID 判断是否删除，移动记录保留原 ID。删除资料或空库均需要删除权限。库定义、顺序和记录共用一个版本。
+        新建资料和修改字段时按定义验证文本值。数字支持正负小数，日期使用 YYYY-MM-DD，链接限 HTTP 或 HTTPS。
+        修改模板不重写历史内容。工作台原样导出的快照可恢复旧选项和历史值，手工导入兼容模板增加必填项前缺失的字段。
         选手单条写入时 _fieldDefaults 与选手原子保存。选手 customFields 保留给作品、指导老师及报名范围。
       security:
         - BearerAuth: []
@@ -651,6 +673,10 @@ paths:
                   type: array
                   items:
                     $ref: '#/components/schemas/Finance'
+                costCatalog:
+                  $ref: '#/components/schemas/CostCatalog'
+                knowledge:
+                  $ref: '#/components/schemas/BusinessLibraries'
       responses:
         '200':
           description: 数据保存成功
@@ -940,8 +966,8 @@ paths:
       parameters:
         - name: scope
           in: query
-          description: 使用 library 限定在素材库，省略时兼容旧版归档优先规则
-          schema: {type: string, enum: [library]}
+          description: 明确指定素材库或归档目录，省略时兼容旧版归档优先规则
+          schema: {type: string, enum: [library, archive]}
         - name: path
           in: query
           required: true
@@ -964,8 +990,8 @@ paths:
       parameters:
         - name: scope
           in: query
-          description: 使用 library 限定在素材库，省略时兼容旧版归档优先规则
-          schema: {type: string, enum: [library]}
+          description: 明确指定素材库或归档目录，省略时兼容旧版归档优先规则
+          schema: {type: string, enum: [library, archive]}
       requestBody:
         required: true
         content:
@@ -988,7 +1014,7 @@ paths:
       tags:
         - 文件管理
       summary: 上传文件
-      description: 上传资源文件到 resources 目录（需要 resources:edit 权限）
+      description: 每次上传一个文件，需要 resources:edit 权限。批量上传逐个发送。归档文件重名时自动添加序号。
       security:
         - BearerAuth: []
       requestBody:
@@ -1004,11 +1030,14 @@ paths:
                   description: 要上传的文件
                 scope:
                   type: string
-                  enum: [library]
-                  description: 对普通资源上传指定素材库目录
+                  enum: [library, archive]
+                  description: library 写入素材库，archive 写入归档目录，包含用户自建分类。
+                title:
+                  type: string
+                  description: 文件标题，省略时沿用文件名
                 targetPath:
                   type: string
-                  description: 目标文件夹
+                  description: 相对目录。archive 要求非空且已存在，禁止跨目录回退。
                   example: "images"
       responses:
         '200':
@@ -1027,6 +1056,12 @@ paths:
                   path:
                     type: string
                     example: "uploaded_file.jpg"
+                  relativePath:
+                    type: string
+                    description: 归档文件相对归档根目录的实际路径
+                  renamed:
+                    type: boolean
+                    description: 归档文件是否因重名而被编号
 
   /api/delete-file:
     delete:
@@ -1039,8 +1074,8 @@ paths:
       parameters:
         - name: scope
           in: query
-          description: 使用 library 限定在素材库，省略时兼容旧版归档优先规则
-          schema: {type: string, enum: [library]}
+          description: 明确指定素材库或归档目录，省略时兼容旧版归档优先规则
+          schema: {type: string, enum: [library, archive]}
         - name: path
           in: query
           description: 文件路径
@@ -1061,7 +1096,10 @@ paths:
                     example: true
                   message:
                     type: string
-                    example: "File deleted"
+                    example: "文件已移入回收站"
+                  trash_id:
+                    type: string
+                    description: 有 settings:edit 权限可向 /api/trash/restore 提交此 id
         '404':
           description: 文件不存在
           content:
@@ -1133,12 +1171,73 @@ paths:
         '400':
           description: 名称无效
 
+  /api/archive-summary:
+    get:
+      tags: [归档管理]
+      summary: 归档目录汇总和最近更新
+      description: 按当前配置读取，需 resources:view 权限。路径相对归档根目录，使用正斜杠。文件夹计数不含自身。
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: folder, in: query, schema: {type: string, default: ''}}
+      responses:
+        '200':
+          description: 总量、直接子目录的递归小计和最近八个文件。仅有选手查看权限时附带匹配的选手姓名与编号。
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ArchiveCounts'
+                  - type: object
+                    properties:
+                      partial: {type: boolean, description: 跳过链接或不可读条目时为真}
+                      playerName: {type: string}
+                      playerId: {type: string}
+                      children:
+                        type: array
+                        items:
+                          allOf:
+                            - $ref: '#/components/schemas/ArchiveCounts'
+                            - type: object
+                              properties:
+                                path: {type: string}
+                      recent:
+                        type: array
+                        maxItems: 8
+                        items: {$ref: '#/components/schemas/ArchiveEntry'}
+        '400':
+          description: 路径无效或指向链接
+
+  /api/search-archives:
+    get:
+      tags: [归档管理]
+      summary: 在指定目录及下级目录中按名称搜索
+      description: 需要 resources:view 权限。有 players:view 权限时也匹配按编号归档的选手姓名。
+      security: [{BearerAuth: []}]
+      parameters:
+        - {name: folder, in: query, schema: {type: string, default: ''}}
+        - {name: q, in: query, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: 最多返回 300 条匹配记录。truncated 为真时请缩小范围。
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: {type: integer}
+                  truncated: {type: boolean}
+                  results:
+                    type: array
+                    maxItems: 300
+                    items: {$ref: '#/components/schemas/ArchiveEntry'}
+
   /api/list-archives:
     get:
       tags:
         - 归档管理
       summary: 列出归档
-      description: 列出归档目录中的文件和文件夹
+      description: 列出归档目录中的直接子项，需 resources:view 权限。按编号关联的选手姓名仅对有选手查看权限的账号可见。
+      security: [{BearerAuth: []}]
       parameters:
         - name: folder
           in: query
@@ -1154,30 +1253,12 @@ paths:
             application/json:
               schema:
                 type: array
-                items:
-                  type: object
-                  properties:
-                    name:
-                      type: string
-                      example: "张三"
-                    type:
-                      type: string
-                      enum: [folder, file]
-                      example: "folder"
-                    path:
-                      type: string
-                      example: "02_选手档案/张三"
-                    size:
-                      type: integer
-                      example: 1024
-                    modified:
-                      type: number
-                      example: 1709727600
+                items: {$ref: '#/components/schemas/ArchiveEntry'}
 
   /api/open-archive:
     post:
       tags: [文件管理]
-      summary: 使用本机默认程序打开归档文件
+      summary: 使用本机默认程序打开归档文件或目录，空路径打开归档根目录
       security:
         - BearerAuth: []
       requestBody:
@@ -1225,15 +1306,18 @@ paths:
                     example: true
                   message:
                     type: string
-                    example: "Deleted: 02_选手档案/张三"
+                    example: "已移入回收站"
+                  trash_id: {type: string}
 
   /api/count-files:
     get:
       tags:
         - 归档管理
       summary: 统计文件数量
-      description: 递归统计目录中的文件和文件夹数量
+      description: 返回直接子目录数和文件数。需要递归汇总时可直接调用 /api/archive-summary。
+      security: [{BearerAuth: []}]
       parameters:
+        - {name: recursive, in: query, description: 文件数包含子目录时设为 true, schema: {type: boolean, default: false}}
         - name: folder
           in: query
           description: 文件夹路径
@@ -1550,6 +1634,23 @@ components:
       description: JWT Token 认证
 
   schemas:
+    ArchiveCounts:
+      type: object
+      properties:
+        fileCount: {type: integer}
+        folderCount: {type: integer}
+        size: {type: integer, format: int64, description: 字节数}
+    ArchiveEntry:
+      type: object
+      properties:
+        path: {type: string, description: 归档根目录下的完整相对路径}
+        name: {type: string}
+        type: {type: string, enum: [folder, file]}
+        parent: {type: string, description: 搜索结果和最近更新中的父目录}
+        size: {type: integer, format: int64}
+        modified: {type: number, description: 文件修改时间，Unix 秒}
+        playerId: {type: string}
+        playerName: {type: string}
     PlayerScan:
       type: object
       properties:
@@ -1621,6 +1722,207 @@ components:
                 maxLength: 4000
                 description: 空字符串代表未填写。除 longText 外限 500 字。日期使用 YYYY-MM-DD，是非使用「是」或「否」。
       example: [{name: 服装尺码, type: select, options: [S, M, L], value: M}]
+    BusinessLibraries:
+      type: object
+      description: |
+        libraries 保存自定义库定义，其余键为对应库 ID 或历史分类，每个键对应一组资料记录。
+        旧分类 guide、troubleshoot、case、tip、reference 始终返回。旧版 solutions、practices、training 分别归入 guide、tip、reference。
+        省略 libraries 表示旧格式，仅替换历史分类，保留现有自定义库及其记录。
+        提交 libraries 时需同时提供各库现有记录，空库可省略记录数组。显式空数组表示移除所有自定义库及其记录。
+        检索模块沿用 knowledge，结果按 /libraries/records/{id} 跳转，id 按单个路径段编码。
+      properties:
+        libraries:
+          type: array
+          items:
+            $ref: '#/components/schemas/BusinessLibrary'
+      additionalProperties:
+        type: array
+        items:
+          $ref: '#/components/schemas/LibraryRecord'
+    BusinessLibrary:
+      type: object
+      required: [id, name, group, icon, color, desc, position, fields]
+      additionalProperties: false
+      properties:
+        id: {type: string, pattern: '^lib_[a-z0-9_]{1,60}$'}
+        name: {type: string, minLength: 1, maxLength: 40, description: 同一组内不得重名}
+        group: {type: string, maxLength: 32}
+        icon: {type: string, pattern: '^[a-zA-Z][a-zA-Z0-9_-]{0,31}$'}
+        color: {type: string, pattern: '^#[a-fA-F0-9]{6}$'}
+        desc: {type: string, maxLength: 160}
+        position: {type: integer, minimum: 0, description: 调整顺序时更新此值}
+        fields:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, label, kind, required]
+            properties:
+              key: {type: string, pattern: '^[a-zA-Z][a-zA-Z0-9_]{0,63}$'}
+              label: {type: string, minLength: 1, maxLength: 40}
+              kind: {type: string, enum: [text, number, date, textarea, select, url]}
+              required: {type: boolean}
+              options:
+                type: array
+                description: 选项不得重复，select 字段至少提供一个选项。
+                items: {type: string, minLength: 1}
+    LibraryRecord:
+      type: object
+      required: [id, title]
+      properties:
+        id: {type: string, description: 在所有库中唯一，迁移时保留}
+        type: {type: string, description: 以所属库 ID 或历史分类为准}
+        title: {type: string}
+        author: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+        date: {type: string, nullable: true}
+        createdAt: {type: string, nullable: true}
+        updatedAt: {type: string, nullable: true}
+        fields: {type: object, nullable: true, additionalProperties: true, description: 按字段 key 存值，保留历史字段}
+        tags:
+          type: array
+          nullable: true
+          items: {type: string}
+        links:
+          type: array
+          nullable: true
+          items:
+            type: object
+            properties:
+              id: {type: string}
+              type: {type: string}
+              name: {type: string}
+    CostCatalog:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: 所有类型共用一套 ID，库内不得重复。
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/CostProfile'
+              - $ref: '#/components/schemas/CostKit'
+    CostChargeUnit:
+      type: string
+      enum: [天, 场, 小时, 次, 件, 条, 晚, 项]
+      description: 人才主岗位、工资和按项目周期计费的明细默认按天，其他测算默认按次。报销不传。
+    CostProfile:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name]
+      description: 只有人才可设置主岗位计费单位和附加岗位报价。存在附加报价时须填写主岗位名称。
+      allOf:
+        - anyOf:
+            - properties: {kind: {enum: [人才]}}
+            - not:
+                anyOf:
+                  - required: [chargeUnit]
+                  - required: [rates]
+        - anyOf:
+            - properties: {rates: {maxItems: 0}}
+            - required: [title]
+              properties: {title: {minLength: 1}}
+      properties:
+        id: {type: string, minLength: 1, maxLength: 100}
+        kind: {type: string, enum: [人才, 费用, 商户]}
+        name: {type: string, minLength: 1, maxLength: 80}
+        alias: {type: string, maxLength: 120, description: 识别标签或检索别名}
+        category: {type: string, maxLength: 80}
+        title: {type: string, maxLength: 300, description: 主岗位或费用摘要}
+        vendor: {type: string, maxLength: 120}
+        unit: {type: number, nullable: true, minimum: 0.01, maximum: 9999999999, multipleOf: 0.01, description: 参考单价，不作为实报金额}
+        chargeUnit:
+          $ref: '#/components/schemas/CostChargeUnit'
+        rates:
+          type: array
+          maxItems: 30
+          description: 主岗位和附加岗位中，岗位名与计费单位的组合必须唯一。比较岗位名时统一全半角、忽略空白与大小写。
+          items:
+            type: object
+            additionalProperties: false
+            required: [title, unit, chargeUnit]
+            properties:
+              title: {type: string, minLength: 1, maxLength: 80}
+              category: {type: string, maxLength: 80}
+              unit: {type: number, minimum: 0.01, maximum: 9999999999, multipleOf: 0.01}
+              chargeUnit:
+                $ref: '#/components/schemas/CostChargeUnit'
+        note: {type: string, maxLength: 300}
+        learned: {type: boolean, description: 由录入自动记住，手动维护后移除标记}
+        archived: {type: boolean, description: 停用后退出建议列表，保留已入账明细}
+      example:
+        id: talent-001
+        kind: 人才
+        name: 陈安
+        title: 摄影
+        chargeUnit: 天
+        unit: 800
+        rates:
+          - {title: 剪辑, category: 劳务费, chargeUnit: 小时, unit: 120}
+    CostKit:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, target, lines]
+      properties:
+        id: {type: string, minLength: 1, maxLength: 100}
+        kind: {type: string, enum: [组合]}
+        name: {type: string, minLength: 1, maxLength: 80}
+        target: {type: string, enum: [工资, 测算], description: 工资组合也可用于测算。测算组合仅用于测算。}
+        archived: {type: boolean}
+        lines:
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/CostKitLine'
+      anyOf:
+        - properties: {target: {enum: [测算]}}
+        - properties:
+            lines:
+              items:
+                not: {required: [qtyBasis]}
+      example:
+        id: kit-001
+        kind: 组合
+        target: 测算
+        name: 赛事物料
+        lines:
+          - {title: 参赛证, category: 活动物料, qty: 50, qtyBasis: 报名人数, times: 1, chargeUnit: 件, unit: 3.5}
+    CostKitLine:
+      type: object
+      additionalProperties: false
+      required: [title, category, qty, times, unit]
+      description: |
+        仅保存可复用字段。人员可留空，不保存加班费、付款状态、凭证、备注或测算来源 ID。
+        数量与次数须提供有效快照。复用时根据来源重新读取当前项目数据，沿用组合中的单价。
+        数量乘以次数和单价后按行四舍五入到分，金额须大于零且不超过 9999999999 元。
+      allOf:
+        - $ref: '#/components/schemas/CostPeriodRule'
+      properties:
+        title: {type: string, minLength: 1, maxLength: 300}
+        category: {type: string, minLength: 1, maxLength: 80}
+        person: {type: string, maxLength: 80}
+        personId: {type: string, maxLength: 100}
+        personLabel: {type: string, maxLength: 120}
+        qty: {type: integer, minimum: 1, maximum: 100000}
+        qtyBasis: {type: string, enum: [报名人数, 到场人次, 全项目有效证书], description: 仅限测算组合}
+        times: {type: number, minimum: 0.01, maximum: 100000, multipleOf: 0.01}
+        timesBasis: {type: string, enum: [项目周期]}
+        unit: {type: number, minimum: 0.01, maximum: 9999999999, multipleOf: 0.01}
+        chargeUnit:
+          $ref: '#/components/schemas/CostChargeUnit'
+    CostPeriodRule:
+      type: object
+      nullable: true
+      description: 按项目周期取数时，次数为包含首尾日期的整数天数，计费单位仅可为天或省略。
+      anyOf:
+        - not: {required: [timesBasis]}
+        - properties:
+            times: {type: integer}
+            chargeUnit: {type: string, enum: [天]}
     FieldDefaults:
       type: object
       additionalProperties: false
@@ -1696,6 +1998,53 @@ components:
     Finance:
       type: object
       properties:
+        projectId: {type: string, nullable: true}
+        title: {type: string}
+        category: {type: string}
+        costDetail:
+          type: object
+          nullable: true
+          description: |
+            普通流水为空。测算及待结算不计入收支，已付款以原 ID 记作支出。
+            单据固定保存岗位、计费单位和单价。数量乘以次数和单价，逐行四舍五入到分后再加加班费。
+            报销的数量与次数均须为 1，只有工资可含加班费。报销和工资须填写领取人。
+          required: [kind, status, qty, times, unit, extra]
+          allOf:
+            - $ref: '#/components/schemas/CostPeriodRule'
+            - anyOf:
+                - properties: {kind: {enum: [测算]}}
+                - not: {required: [qtyBasis]}
+            - anyOf:
+                - properties: {kind: {enum: [工资, 测算]}}
+                - properties:
+                    qty: {enum: [1]}
+                    times: {enum: [1]}
+                  not:
+                    anyOf:
+                      - required: [timesBasis]
+                      - required: [chargeUnit]
+          properties:
+            kind: {type: string, enum: [测算, 报销, 工资]}
+            status: {type: string, enum: [测算, 待核对, 待付款, 已付款]}
+            person: {type: string}
+            personId: {type: string, maxLength: 100, description: 选择人才时保存的资料 ID}
+            personLabel: {type: string, maxLength: 120, description: 保存当时的人员识别标签，资料变更不改写旧单}
+            vendor: {type: string}
+            stage: {type: string}
+            receipt: {type: string}
+            planId: {type: string}
+            part: {type: integer, minimum: 1, description: 关联同一项目同一测算的分摊序号须唯一，旧记录默认为 1}
+            memo: {type: string, maxLength: 500}
+            submitted: {type: string}
+            occurred: {type: string}
+            qty: {type: integer, minimum: 1, maximum: 100000}
+            qtyBasis: {type: string, enum: [报名人数, 到场人次, 全项目有效证书], description: 测算使用的数量来源，保存后固定数量}
+            timesBasis: {type: string, enum: [项目周期], description: 测算或工资取项目首尾日期之间的天数，含首尾}
+            times: {type: number, minimum: 0.01, maximum: 100000, multipleOf: 0.01}
+            chargeUnit:
+              $ref: '#/components/schemas/CostChargeUnit'
+            unit: {type: number, minimum: 0, maximum: 9999999999, multipleOf: 0.01}
+            extra: {type: number, minimum: 0, maximum: 9999999999, multipleOf: 0.01}
         id:
           type: string
         type:

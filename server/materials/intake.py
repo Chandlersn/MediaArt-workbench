@@ -2,7 +2,7 @@
 import os
 import uuid
 
-from server.archive.taxonomy import resolve_subdir_for_type
+from server.archive.taxonomy import PLAYER_INDEX, resolve_subdir_for_type
 from server.database.store import data_store
 from server.materials.metadata import store_material_file, undo_intake
 from server.resources.file_names import _compose_filename, _parse_multipart, _safe_under, valid_entity_name
@@ -10,7 +10,7 @@ from server.resources.http import _json_body, _ok
 from server.resources.access import authorize as _perm
 from server.resources.locations import get_archives_dir
 
-TOP = '02_选手档案'
+TOP = PLAYER_INDEX.partition('/')[0]
 EXTENSIONS = set('pdf doc docx xls xlsx txt csv jpg jpeg png gif webp heic bmp tif tiff '
                  'mp3 wav m4a flac aac ogg mp4 mov avi mkv webm wmv m4v'.split())
 
@@ -18,7 +18,7 @@ EXTENSIONS = set('pdf doc docx xls xlsx txt csv jpg jpeg png gif webp heic bmp t
 def player_directory(root, player_id):
     if not isinstance(player_id, str) or not player_id or len(player_id.encode()) > 100:
         return None
-    return _safe_under(root, TOP, '.by-id', 'id-' + player_id.encode().hex())
+    return _safe_under(root, *PLAYER_INDEX.split('/'), 'id-' + player_id.encode().hex())
 
 
 def _error(message, status=400):

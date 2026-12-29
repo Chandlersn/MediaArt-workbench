@@ -6,12 +6,16 @@ Handles file browsing, upload, download, and management in MediaArt_Archives fol
 import os
 import json
 import logging
-import shutil
-from typing import Dict, Any, List
-from urllib.parse import unquote
+from typing import Dict, Any
 
 from server.archive.icon_extractor import get_file_icon, get_folder_icon
-from server.utils.auth_middleware import require_auth, require_permission
+from server.archive.owners import can_view_players, label_owners
+from server.archive.scan import ArchiveScan, InvalidPath, protected, resolve, valid_name
+from server.archive.taxonomy import ARCHIVE_TOP_DIRS, as_dict
+from server.materials.metadata import move_metadata
+from server.resources.locations import get_archives_dir
+from server.utils.auth_middleware import require_permission
+from server.utils.trash import send_to_trash
 
 logger = logging.getLogger(__name__)
 
@@ -33,27 +37,30 @@ _FALLBACK_ICON_PATHS = {
     ),
 }
 
-# 归档根目录：与 resources / materials 走同一套解析 —— 优先 config.json 的 archivePath，
-# 否则退回 BASE_DIR/MediaArt_Archives。
-# ⚠️ 此前这里是 os.path.join(BASE_DIR, 'MediaArt_Archives')，绕过了配置：用户在设置里
-# 改了归档目录后，归档管理页仍然读写默认目录（而资源中心走的是配置），两边会不一致。
-from server.resources.locations import get_archives_dir
-from server.utils.trash import send_to_trash
-from server.materials.metadata import move_metadata
-ARCHIVE_DIR = get_archives_dir()
+
+def __getattr__(name):
+    if name == 'ARCHIVE_DIR':  # 为旧调用方保留读取入口，配置切换后不再使用启动时的旧路径。
+        return get_archives_dir()
+    raise AttributeError(name)
+
+
+def _json(body, status=200):
+    return {'status': status, 'body': body,
+            'headers': {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}}
+
+
+def _scan(ctx):
+    # HTTP 层已经 parse_qs，不能对合法文件名中的 %xx 再做一次解码。
+    return ArchiveScan(get_archives_dir(), ctx.get('query_params', {}).get('folder', [''])[0])
 
 
 def ensure_archive_dir():
-    """Ensure archive directory exists with default top-level folders.
-
-    一级分类来自 server/archive/taxonomy.py 的单一权威定义，不在此重复硬编码。
-    """
-    from server.archive.taxonomy import ARCHIVE_TOP_DIRS
-    if not os.path.exists(ARCHIVE_DIR):
-        os.makedirs(ARCHIVE_DIR, exist_ok=True)
+    """仅启动时补齐缺少的默认分类，不改名、不移动既有文件。"""
+    root = resolve(get_archives_dir(), '')
+    os.makedirs(root, exist_ok=True)
     for folder in ARCHIVE_TOP_DIRS:
-        folder_path = os.path.join(ARCHIVE_DIR, folder)
-        if not os.path.exists(folder_path):
+        folder_path = os.path.join(root, folder)
+        if not os.path.lexists(folder_path):
             os.makedirs(folder_path, exist_ok=True)
 
 
@@ -61,7 +68,10 @@ class ArchiveRouter:
     """Router for archive file system operations."""
 
     def __init__(self):
-        ensure_archive_dir()
+        try:
+            ensure_archive_dir()
+        except (OSError, InvalidPath) as exc:
+            logger.warning("归档目录暂不可用: %s", exc)
 
     def handle_request(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """Handle archive-related requests."""
@@ -75,6 +85,8 @@ class ArchiveRouter:
                 return self.file_icon(request_context)
             elif method == 'GET' and path == '/api/list-archives':
                 return self.list_archives(request_context)
+            elif method == 'GET' and path == '/api/archive-summary':
+                return self.archive_summary(request_context)
             elif method == 'POST' and path == '/api/open-archive':
                 return self.open_archive(request_context)
             elif method == 'DELETE' and path == '/api/delete-file':
@@ -99,6 +111,12 @@ class ArchiveRouter:
                     'body': {'success': False, 'error': 'Method Not Allowed'},
                     'headers': {'Content-Type': 'application/json'}
                 }
+        except InvalidPath as e:
+            return _json({'success': False, 'message': str(e)}, 400)
+        except json.JSONDecodeError:
+            return _json({'success': False, 'message': '请求内容无效'}, 400)
+        except PermissionError:
+            return _json({'success': False, 'message': '无权读取归档目录'}, 403)
         except Exception as e:
             logger.error(f"Error handling archive request: {e}")
             return {
@@ -112,7 +130,6 @@ class ArchiveRouter:
 
         定义来源：server/archive/taxonomy.py。只读、无需鉴权。
         """
-        from server.archive.taxonomy import as_dict
         return {
             'status': 200,
             'body': as_dict(),
@@ -121,215 +138,64 @@ class ArchiveRouter:
 
     @require_permission('resources', 'view')
     def search_archives(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """递归搜索归档下的文件夹与文件（名称包含匹配，大小写不敏感）。
+        query = request_context.get('query_params', {}).get('q', [''])[0]
+        result = _scan(request_context).search(query, by_player=can_view_players(request_context))
+        label_owners(request_context, result['results'])
+        return _json(result)
 
-        参数：q=关键词；folder=可选搜索起点（相对归档根目录；留空=整个归档）。
-        结果含相对归档根目录的 path 与所在目录 parent，供前端展示与跳转。
-        """
-        qp = request_context.get('query_params', {}) or {}
-        q = (qp.get('q', [''])[0] or '').strip()
-        folder = unquote(qp.get('folder', [''])[0] or '').strip()
-        empty = {
-            'status': 200,
-            'body': {'results': [], 'count': 0, 'truncated': False},
-            'headers': {'Content-Type': 'application/json'}
-        }
-        if not q:
-            return empty
-        try:
-            base = self._get_full_path(folder)
-            if not os.path.isdir(base):
-                return empty
-            needle = q.lower()
-            limit = 300
-            archive_root = os.path.normpath(ARCHIVE_DIR)
-            results = []
-            truncated = False
-            for root, dirs, filenames in os.walk(base):
-                dirs[:] = [d for d in dirs if not d.startswith('.')]
-                for name in dirs:
-                    if needle in name.lower():
-                        rel = os.path.relpath(os.path.join(root, name), archive_root).replace('\\', '/')
-                        results.append({
-                            'name': name, 'path': rel, 'type': 'folder',
-                            'parent': os.path.dirname(rel).replace('\\', '/')
-                        })
-                        if len(results) >= limit:
-                            truncated = True
-                            break
-                if truncated:
-                    break
-                for name in filenames:
-                    if name.startswith('.') or needle not in name.lower():
-                        continue
-                    full = os.path.join(root, name)
-                    rel = os.path.relpath(full, archive_root).replace('\\', '/')
-                    try:
-                        st = os.stat(full)
-                        size, modified = st.st_size, st.st_mtime
-                    except OSError:
-                        size, modified = 0, 0
-                    results.append({
-                        'name': name, 'path': rel, 'type': 'file',
-                        'parent': os.path.dirname(rel).replace('\\', '/'),
-                        'size': size, 'modified': modified
-                    })
-                    if len(results) >= limit:
-                        truncated = True
-                        break
-                if truncated:
-                    break
-            # 文件夹在前，其余按路径排序，便于逐行扫读
-            results.sort(key=lambda r: (0 if r['type'] == 'folder' else 1, r['path']))
-            return {
-                'status': 200,
-                'body': {'results': results, 'count': len(results), 'truncated': truncated},
-                'headers': {'Content-Type': 'application/json'}
-            }
-        except Exception as e:
-            logger.error(f"搜索归档失败: {e}")
-            return {
-                'status': 500,
-                'body': {'success': False, 'message': str(e)},
-                'headers': {'Content-Type': 'application/json'}
-            }
+    @require_permission('resources', 'view')
+    def archive_summary(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
+        scan = _scan(request_context)
+        summary = scan.summary()
+        label_owners(request_context, summary['recent'], folder=scan.prefix, summary=summary)
+        return _json(summary)
 
     @require_permission('resources', 'edit')
     def rename_file(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """重命名归档内的文件（同目录内改名）。
+        data = json.loads(request_context.get('body') or '{}')
+        return self._rename(data.get('path', ''), data.get('newName', ''), directory=False)
 
-        用途：修正历史「机械名」（如 主体__类型_随机数），让人给出可读的标题。
-        推荐格式：`主体_标题_日期.扩展名`（前端预填当前名，可改）。
-        """
-        from server.resources.file_names import _sanitize_filename
-        body = request_context.get('body', b'')
-        data = json.loads(body) if body else {}
-        path = data.get('path', '')
-        safe_name = _sanitize_filename(data.get('newName', ''))
-        if not safe_name:
-            return {
-                'status': 400,
-                'body': {'success': False, 'message': '非法的文件名'},
-                'headers': {'Content-Type': 'application/json'}
-            }
+    @require_permission('resources', 'edit')
+    def rename_folder(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
+        data = json.loads(request_context.get('body') or '{}')
+        return self._rename(data.get('oldPath', ''), data.get('newPath', ''), directory=True)
+
+    @staticmethod
+    def _rename(relative, name, *, directory):
+        if not valid_name(name):
+            raise InvalidPath('文件或文件夹名称无效')
+        root = get_archives_dir()
+        source = resolve(root, relative)
+        if protected(root, source):
+            return _json({'success': False, 'message': '系统分类、选手关联目录和打印留痕不能重命名'}, 403)
+        exists = os.path.isdir if directory else os.path.isfile
+        if not exists(source):
+            return _json({'success': False, 'message': '文件或文件夹不存在'}, 404)
+        target = os.path.join(os.path.dirname(source), name)
+        if os.path.lexists(target):
+            return _json({'success': False, 'message': '文件或文件夹已存在'}, 409)
+        if protected(root, target):
+            return _json({'success': False, 'message': '目标路径由系统保留'}, 403)
+        os.rename(source, target)
         try:
-            old_full = self._get_full_path(path)
-            if not os.path.exists(old_full) or not os.path.isfile(old_full):
-                return {
-                    'status': 404,
-                    'body': {'success': False, 'message': 'File not found'},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-            new_full = os.path.join(os.path.dirname(old_full), safe_name)
-            if not new_full.startswith(os.path.normpath(ARCHIVE_DIR)):
-                return {
-                    'status': 403,
-                    'body': {'success': False, 'message': '非法的路径'},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-            if os.path.exists(new_full):
-                return {
-                    'status': 409,
-                    'body': {'success': False, 'message': '同名文件已存在'},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-            os.rename(old_full, new_full)
-            try:
-                move_metadata(old_full, new_full)
-            except Exception:
-                os.rename(new_full, old_full)
-                raise
-            return {
-                'status': 200,
-                'body': {'success': True, 'message': 'File renamed', 'newName': safe_name},
-                'headers': {'Content-Type': 'application/json'}
-            }
-        except Exception as e:
-            return {
-                'status': 500,
-                'body': {'success': False, 'message': str(e)},
-                'headers': {'Content-Type': 'application/json'}
-            }
+            move_metadata(source, target)
+        except Exception:
+            os.rename(target, source)
+            raise
+        message = 'Folder renamed' if directory else 'File renamed'
+        return _json({'success': True, 'message': message, 'newName': name})
 
     def _get_full_path(self, rel_path: str) -> str:
-        """Get full path from relative path, ensuring it's within archive dir."""
-        rel_path = rel_path.replace('\\', '/').strip('/')
-        root = os.path.realpath(ARCHIVE_DIR)
-        full_path = os.path.abspath(os.path.join(root, rel_path))
-        resolved = os.path.realpath(full_path)
-        try:
-            contained = os.path.commonpath([root, resolved]) == root
-        except ValueError:
-            contained = False
-        if not contained:
-            raise ValueError('Invalid path: path traversal detected')
-        return full_path
+        return resolve(get_archives_dir(), rel_path)
 
     @require_permission('resources', 'view')
     def count_files(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """Count files and folders in a directory."""
-        query_params = request_context.get('query_params', {})
-        folder = query_params.get('folder', [''])[0]
-        folder = unquote(folder) if folder else ''
-        recursive = query_params.get('recursive', [''])[0].lower() == 'true'
-
-        try:
-            full_path = self._get_full_path(folder)
-
-            if not os.path.exists(full_path):
-                return {
-                    'status': 200,
-                    'body': {'folders': 0, 'files': 0},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-
-            if recursive:
-                _, file_count = self._count_recursive(full_path)
-                folder_count = 0
-                for item in os.listdir(full_path):
-                    if os.path.isdir(os.path.join(full_path, item)):
-                        folder_count += 1
-            else:
-                folder_count = 0
-                file_count = 0
-                for item in os.listdir(full_path):
-                    item_path = os.path.join(full_path, item)
-                    if os.path.isdir(item_path):
-                        folder_count += 1
-                    else:
-                        file_count += 1
-
-            return {
-                'status': 200,
-                'body': {'folders': folder_count, 'files': file_count},
-                'headers': {'Content-Type': 'application/json'}
-            }
-        except Exception as e:
-            return {
-                'status': 200,
-                'body': {'folders': 0, 'files': 0, 'error': str(e)},
-                'headers': {'Content-Type': 'application/json'}
-            }
-
-    def _count_recursive(self, dir_path: str) -> tuple:
-        """Recursively count folders and files in a directory."""
-        folder_count = 0
-        file_count = 0
-        for item in os.listdir(dir_path):
-            item_path = os.path.join(dir_path, item)
-            if os.path.isdir(item_path):
-                folder_count += 1
-                sub_folders, sub_files = self._count_recursive(item_path)
-                folder_count += sub_folders
-                file_count += sub_files
-            else:
-                file_count += 1
-        return folder_count, file_count
+        recursive = request_context.get('query_params', {}).get('recursive', [''])[0].lower() == 'true'
+        return _json(_scan(request_context).count(recursive))
 
     def file_icon(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         query_params = request_context.get('query_params', {})
         ext = query_params.get('ext', [''])[0]
-        ext = unquote(ext) if ext else ''
         icon_type = query_params.get('type', ['file'])[0]
         size = 48
 
@@ -377,53 +243,9 @@ class ArchiveRouter:
 
     @require_permission('resources', 'view')
     def list_archives(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """List files and folders in archive directory."""
-        query_params = request_context.get('query_params', {})
-        folder = query_params.get('folder', [''])[0]
-        folder = unquote(folder) if folder else ''
-
-        try:
-            full_path = self._get_full_path(folder)
-
-            if not os.path.exists(full_path):
-                return {
-                    'status': 200,
-                    'body': [],
-                    'headers': {'Content-Type': 'application/json'}
-                }
-
-            items = []
-            for item in sorted(os.listdir(full_path)):
-                item_path = os.path.join(full_path, item)
-                rel_path = os.path.relpath(item_path, ARCHIVE_DIR).replace('\\', '/')
-
-                if os.path.isdir(item_path):
-                    items.append({
-                        'name': item,
-                        'path': rel_path,
-                        'type': 'folder'
-                    })
-                else:
-                    stat = os.stat(item_path)
-                    items.append({
-                        'name': item,
-                        'path': rel_path,
-                        'type': 'file',
-                        'size': stat.st_size,
-                        'modified': stat.st_mtime
-                    })
-
-            return {
-                'status': 200,
-                'body': items,
-                'headers': {'Content-Type': 'application/json'}
-            }
-        except Exception as e:
-            return {
-                'status': 500,
-                'body': {'error': str(e)},
-                'headers': {'Content-Type': 'application/json'}
-            }
+        items = _scan(request_context).listing()
+        label_owners(request_context, items)
+        return _json(items)
 
     @require_permission('resources', 'view')
     def open_archive(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
@@ -431,10 +253,9 @@ class ArchiveRouter:
         body = request_context.get('body', b'')
         data = json.loads(body) if body else {}
         path = data.get('path', '')
+        full_path = self._get_full_path(path)
 
         try:
-            full_path = self._get_full_path(path)
-
             if not os.path.exists(full_path):
                 return {
                     'status': 404,
@@ -464,70 +285,26 @@ class ArchiveRouter:
 
     @require_permission('resources', 'delete')
     def delete_file(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """Delete a file."""
-        query_params = request_context.get('query_params', {})
-        path = query_params.get('path', [''])[0]
-        path = unquote(path) if path else ''
-
-        try:
-            full_path = self._get_full_path(path)
-
-            if not os.path.exists(full_path) or os.path.isdir(full_path):
-                return {
-                    'status': 404,
-                    'body': {'success': False, 'message': 'File not found'},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-
-            rid = send_to_trash(full_path)
-            if not rid:
-                raise OSError('文件未能移入回收站')
-
-            return {
-                'status': 200,
-                'body': {'success': True, 'message': '文件已移入回收站', 'trash_id': rid},
-                'headers': {'Content-Type': 'application/json'}
-            }
-        except Exception as e:
-            return {
-                'status': 500,
-                'body': {'success': False, 'message': str(e)},
-                'headers': {'Content-Type': 'application/json'}
-            }
+        return self._delete(request_context, directory=False)
 
     @require_permission('resources', 'delete')
     def delete_folder(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """Delete a folder and its contents."""
-        query_params = request_context.get('query_params', {})
-        path = query_params.get('path', [''])[0]
-        path = unquote(path) if path else ''
+        return self._delete(request_context, directory=True)
 
-        try:
-            full_path = self._get_full_path(path)
-
-            if not os.path.exists(full_path) or not os.path.isdir(full_path):
-                return {
-                    'status': 404,
-                    'body': {'success': False, 'message': 'Folder not found'},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-
-            rid = send_to_trash(full_path)
-            if not rid:
-                raise OSError('文件夹未能移入回收站')
-            return {
-                'status': 200,
-                'body': {'success': True,
-                         'message': '文件夹已移入回收站',
-                         'trash_id': rid},
-                'headers': {'Content-Type': 'application/json'}
-            }
-        except Exception as e:
-            return {
-                'status': 500,
-                'body': {'success': False, 'message': str(e)},
-                'headers': {'Content-Type': 'application/json'}
-            }
+    @staticmethod
+    def _delete(request_context, *, directory):
+        root = get_archives_dir()
+        relative = request_context.get('query_params', {}).get('path', [''])[0]
+        path = resolve(root, relative)
+        if protected(root, path):
+            return _json({'success': False, 'message': '系统分类、选手关联目录和打印留痕不能从归档页删除'}, 403)
+        exists = os.path.isdir if directory else os.path.isfile
+        if not exists(path):
+            return _json({'success': False, 'message': '文件或文件夹不存在'}, 404)
+        rid = send_to_trash(path)
+        if not rid:
+            raise OSError('未能移入回收站')
+        return _json({'success': True, 'message': '已移入回收站', 'trash_id': rid})
 
     @require_permission('resources', 'edit')
     def create_folder(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
@@ -535,10 +312,9 @@ class ArchiveRouter:
         body = request_context.get('body', b'')
         data = json.loads(body) if body else {}
         path = data.get('path', '')
+        full_path = self._get_full_path(path)
 
         try:
-            full_path = self._get_full_path(path)
-
             if os.path.exists(full_path):
                 return {
                     'status': 409,
@@ -640,61 +416,6 @@ class ArchiveRouter:
             return {
                 'status': 200,
                 'body': {'success': True, 'message': 'File uploaded', 'path': file_name},
-                'headers': {'Content-Type': 'application/json'}
-            }
-        except Exception as e:
-            return {
-                'status': 500,
-                'body': {'success': False, 'message': str(e)},
-                'headers': {'Content-Type': 'application/json'}
-            }
-
-    @require_permission('resources', 'edit')
-    def rename_folder(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
-        """Rename a folder."""
-        body = request_context.get('body', b'')
-        data = json.loads(body) if body else {}
-        old_path = data.get('oldPath', '')
-        new_path = data.get('newPath', '')
-        if (not isinstance(new_path, str) or not new_path or new_path in ('.', '..')
-                or new_path != new_path.strip().rstrip('.')
-                or any(c in new_path for c in '/\\:<>"|?*')
-                or any(ord(c) < 32 for c in new_path)):
-            return {'status': 400, 'body': {'success': False, 'message': '非法的文件夹名'},
-                    'headers': {'Content-Type': 'application/json'}}
-
-        try:
-            old_full = self._get_full_path(old_path)
-            if os.path.normcase(old_full) == os.path.normcase(os.path.realpath(ARCHIVE_DIR)):
-                raise ValueError('Cannot rename the archive root')
-            # newPath is just the new name, construct full path
-            parent_dir = os.path.dirname(old_full)
-            new_full = self._get_full_path(os.path.relpath(os.path.join(parent_dir, new_path), ARCHIVE_DIR))
-
-            if not os.path.exists(old_full):
-                return {
-                    'status': 404,
-                    'body': {'success': False, 'message': 'Folder not found'},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-
-            if os.path.exists(new_full):
-                return {
-                    'status': 409,
-                    'body': {'success': False, 'message': 'Target folder already exists'},
-                    'headers': {'Content-Type': 'application/json'}
-                }
-
-            os.rename(old_full, new_full)
-            try:
-                move_metadata(old_full, new_full)
-            except Exception:
-                os.rename(new_full, old_full)
-                raise
-
-            return {
-                'status': 200,
-                'body': {'success': True, 'message': 'Folder renamed'},
                 'headers': {'Content-Type': 'application/json'}
             }
         except Exception as e:

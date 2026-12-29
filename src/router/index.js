@@ -134,6 +134,12 @@ const routes = [
     meta: { title: '证书管理', requiresAuth: true }
   },
   {
+    path: '/finance/costs',
+    name: 'FinanceCosts',
+    component: () => import('../views/CostView.vue'),
+    meta: { title: '成本与结算', requiresAuth: true }
+  },
+  {
     path: '/finance/new',
     name: 'FinanceNew',
     component: () => import('../views/FinanceFormView.vue'),
@@ -146,29 +152,43 @@ const routes = [
     meta: { title: '编辑记录', requiresAuth: true }
   },
   {
-    path: '/knowledge',
-    name: 'Knowledge',
-    component: () => import('../views/KnowledgeView.vue'),
-    meta: { title: '知识库', requiresAuth: true }
+    path: '/libraries',
+    name: 'Libraries',
+    component: () => import('../views/LibrariesView.vue'),
+    meta: { title: '业务资料库', requiresAuth: true }
   },
   {
-    path: '/knowledge/new',
-    name: 'KnowledgeNew',
-    component: () => import('../views/KnowledgeFormView.vue'),
-    meta: { title: '新建知识', requiresAuth: true }
+    path: '/libraries/:libraryId',
+    name: 'Library',
+    component: () => import('../views/LibraryView.vue'),
+    meta: { title: '管理资料', requiresAuth: true }
   },
   {
-    path: '/knowledge/:id',
-    name: 'KnowledgeDetail',
-    component: () => import('../views/KnowledgeDetailView.vue'),
-    meta: { title: '知识详情', requiresAuth: true }
+    path: '/libraries/new',
+    name: 'LibraryNew',
+    component: () => import('../views/LibraryFormView.vue'),
+    meta: { title: '新增资料', requiresAuth: true }
   },
   {
-    path: '/knowledge/:id/edit',
-    name: 'KnowledgeEdit',
-    component: () => import('../views/KnowledgeFormView.vue'),
-    meta: { title: '编辑知识', requiresAuth: true }
+    path: '/libraries/records/:id',
+    name: 'LibraryRecord',
+    component: () => import('../views/LibraryRecordView.vue'),
+    meta: { title: '资料详情', requiresAuth: true }
   },
+  {
+    path: '/libraries/records/:id/edit',
+    name: 'LibraryEdit',
+    component: () => import('../views/LibraryFormView.vue'),
+    meta: { title: '编辑资料', requiresAuth: true }
+  },
+  // Retain saved links and associations while all new links use the library routes.
+  { path: '/knowledge', redirect: '/libraries' },
+  { path: '/knowledge/new', redirect: to => ({
+    name: 'LibraryNew',
+    query: { ...to.query, type: undefined, library: to.query.linkType === 'project' ? 'lib_reviews' : to.query.linkType ? 'lib_contacts' : undefined }
+  }) },
+  { path: '/knowledge/:id', redirect: { name: 'LibraryRecord' } },
+  { path: '/knowledge/:id/edit', redirect: { name: 'LibraryEdit' } },
   {
     path: '/resources',
     name: 'Resources',

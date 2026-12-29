@@ -4,6 +4,7 @@ from typing import Any, Dict
 
 from server.database.db import SnapshotConflictError
 from server.database.extra_fields import DEFAULT_SECTIONS
+from server.database.libraries import LEGACY_BUCKETS
 from server.database.player_roster import player_view, delete_players
 from server.database.row_commands import create_player, edit_certificate, edit_player
 from server.resources.http import _json_body, _ok, _qp
@@ -13,7 +14,7 @@ from server.resources.http import _json_body, _ok, _qp
 SECTION_MODULES = {
     **DEFAULT_SECTIONS,
     'projects': 'projects', 'organizations': 'organizations', 'players': 'players',
-    'finances': 'finances', 'knowledge': 'knowledge',
+    'finances': 'finances', 'costCatalog': 'finances', 'knowledge': 'knowledge',
     'certificates': 'projects', 'certSettings': 'projects',
     'projectChecklists': 'projects', 'checklistState': 'projects',
     'config': 'settings', 'materialTypes': 'settings', 'checklists': 'settings',
@@ -37,15 +38,39 @@ SHARED_READ_MODULES = {
 
 
 def _record_ids(key, value):
-    if isinstance(value, dict) and key in ('knowledge', 'templates'):
+    if key == 'costCatalog':
+        if not isinstance(value, dict) or not isinstance(value.get('items'), list):
+            return set()
+        return {item['id'] for item in value['items']
+                if isinstance(item, dict) and isinstance(item.get('id'), str)}
+    if key == 'knowledge':
+        if not isinstance(value, dict):
+            return set()
+        return {str(item['id']) for kind, rows in value.items() if kind != 'libraries' and isinstance(rows, list)
+                for item in rows if isinstance(item, dict) and 'id' in item}
+    if isinstance(value, dict) and key == 'templates':
         return {item.get('id') for rows in value.values() if isinstance(rows, list)
                 for item in rows if isinstance(item, dict) and item.get('id')}
     if not isinstance(value, list):
         return set()
+    if key == 'libraries':
+        return {r['id'] for r in value if isinstance(r, dict) and isinstance(r.get('id'), str)}
     if key == 'certificates':
         return {(r.get('certNumber'), r.get('sessionId', ''))
                 for r in value if isinstance(r, dict)}
     return {r['id'] for r in value if isinstance(r, dict) and 'id' in r}
+
+
+def _removes_items(key, current, proposed):
+    if key == 'knowledge' and isinstance(proposed, dict):
+        # 删除空库也需删除权限。库和记录的 ID 分开比较，跨库移动记录仍是编辑。
+        if 'libraries' in proposed:
+            if _record_ids('libraries', current.get('libraries')) - _record_ids('libraries', proposed['libraries']):
+                return True
+        else:
+            # 旧快照不涉及动态库，存储层也仅替换历史桶。
+            current = {kind: rows for kind, rows in current.items() if kind in LEGACY_BUCKETS}
+    return bool(_record_ids(key, current) - _record_ids(key, proposed))
 
 
 ROW_COMMANDS = {
@@ -136,8 +161,17 @@ class BusinessData:
             visible = {key for key in ('projects', 'organizations') if self.allowed(role, key, 'view')}
             edit = self.allowed(role, 'players', 'edit')
             can_delete = not choices and edit and self.allowed(role, 'players', 'delete')
-            data = player_view(self.store, visible, choices, can_delete)
+            player_id = _qp(request_context, 'playerId', None)
+            if player_id is not None:
+                if not choices or not isinstance(player_id, str) or not player_id.strip():
+                    return _ok({'success': False, 'message': '选手编号或视图无效'}, 400)
+                if denied := self.deny(request_context, 'players', 'edit'):
+                    return denied
+            data = player_view(self.store, visible, choices, can_delete, player_id)
+            if data is None:
+                return _ok({'success': False, 'message': '选手不存在，请返回列表'}, 404)
             return _ok({'success': True, 'view': view, 'data': data, 'playerCreate': edit,
+                        'playerEdit': player_id is not None and edit,
                         'playerDelete': can_delete}, headers={'Cache-Control': 'no-store'})
         visible = {key for key in sections if self.allowed(role, modules[key], 'view')}
         shared = {key for key in sections - visible
@@ -182,6 +216,8 @@ class BusinessData:
         needs_delete_check = set()
         for key in keys:
             module = SECTION_MODULES[key]
+            if key in ('costCatalog', 'knowledge') and (denied := self.deny(request_context, module, 'view')):
+                return denied
             if (denied := self.deny(request_context, module, 'edit')):
                 return denied
             if not self.allowed(request_context['user'].get('role', 'viewer'), module, 'delete'):
@@ -190,7 +226,7 @@ class BusinessData:
         current = self.store.load_all_data(sections=needs_delete_check) if needs_delete_check else {}
         for key in needs_delete_check:
             module = SECTION_MODULES[key]
-            if _record_ids(key, current.get(key)) - _record_ids(key, payload[key]):
+            if _removes_items(key, current.get(key), payload[key]):
                 if (denied := self.deny(request_context, module, 'delete')):
                     return denied
         saved_revisions = {}

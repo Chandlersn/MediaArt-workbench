@@ -44,7 +44,8 @@ class BackupService:
             return _ok({'success': False, 'message': '备份中没有可恢复的业务数据'}, 400)
         # 旧版导出没有包含全部数据域：只恢复备份实际提供的段，缺失段保持原样。
         restore['_snapshot'] = True
-        if not self.store.save_all_data(restore):
+        source = payload.get('_revisions')
+        if not self.store.save_all_data(restore, import_revisions=source if isinstance(source, dict) else {}):
             return _ok({'success': False, 'message': '备份字段或关联数据无效，未修改任何现有数据'}, 400)
         return _ok({'success': True, 'message': '业务数据已恢复',
                     'restoredSections': sorted(k for k in restore if not k.startswith('_'))})

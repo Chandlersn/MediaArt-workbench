@@ -54,6 +54,7 @@ describe('Dashboard and cold entity navigation', () => {
       })
       const { materialOptions, materials } = execute(`views/${view}DetailView.vue`, 'materialOptions, materials', {
         computed, ref, watch, useEntityMaterials,
+        useUserStore: () => ({ loadPermissions: async () => {}, can: () => false }),
         useToast: () => ({}), useConfirmDialog: () => ({}),
         useRoute: () => ({ name: `${view}Detail`, params: { id: 'fixture' } }),
         useRouter: () => ({}), useProjectStore: () => store, useOrganizationStore: () => store,

@@ -2,9 +2,12 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import * as dataService from '../services/dataService.js'
 import { useAuditLogStore } from './auditLog'
+import { captureCatalog } from '../utils/costCatalog.js'
 
 export const useFinanceStore = defineStore('finance', () => {
   const financeRecords = ref([])
+  const catalog = ref([])
+  let catalogRevision = null
   const currentFinance = ref(null)
   const loading = ref(false)
   const loaded = ref(false)
@@ -17,12 +20,21 @@ export const useFinanceStore = defineStore('finance', () => {
     return result
   }
 
-  const readRecords = async () => {
+  const readRecords = async (withCatalog = false) => {
     loaded.value = false
     loading.value = true
     error.value = null
     try {
-      await dataService.load(['finances'])
+      catalog.value = []
+      catalogRevision = null
+      await dataService.load(withCatalog ? ['finances', 'costCatalog'] : ['finances'])
+      if (withCatalog) {
+        const section = dataService.getData('costCatalog')
+        if (Array.isArray(section?.items)) {
+          catalog.value = section.items
+          catalogRevision = dataService.getRevision('costCatalog')
+        }
+      }
       financeRecords.value = dataService.getData('finances') || []
       revision = dataService.getRevision('finances')
       loaded.value = true
@@ -37,15 +49,39 @@ export const useFinanceStore = defineStore('finance', () => {
   }
 
   const loadRecords = () => mutate(readRecords)
+  const loadWithCatalog = () => mutate(() => readRecords(true))
 
   const ensureLoaded = async () => {
     if (!loaded.value) await readRecords()
     if (!loaded.value) throw new Error(error.value || '数据加载失败，无法保存，请重试')
   }
 
-  const persist = async candidate => {
+  const catalogUpdate = items => ({ key:'costCatalog', value:{items}, revision:catalogRevision })
+  const acceptCatalog = (items, result) => {
+    catalog.value = items
+    catalogRevision = result._revisions?.costCatalog ?? catalogRevision
+  }
+  const saveCatalogItem = item => mutate(async () => {
+    if (!loaded.value || !catalogRevision) throw new Error('资料库未载入，请刷新后再试')
+    const items = [...catalog.value]
+    const index = items.findIndex(i => i.id === item.id)
+    if (index < 0) items.push(item)
+    else items[index] = item
+    const result = await dataService.save(catalogUpdate(items))
+    acceptCatalog(items, result)
+    try {
+      await useAuditLogStore().addLog({
+        action:'update_finance', actionType:'update', target:'财务',
+        description:'维护常用资料 · ' + item.kind
+      })
+    } catch (e) { console.warn('记录审计日志失败:', e) }
+  })
+  const persist = async (candidate, entries) => {
+    const items = catalogRevision && entries?.length ? captureCatalog(catalog.value, entries) : catalog.value
+    const changed = items !== catalog.value
     dataService.setData('finances', candidate, revision)
-    const result = await dataService.save()
+    const result = await dataService.save(changed ? catalogUpdate(items) : undefined)
+    if (changed) acceptCatalog(items, result)
     revision = result._revisions?.finances ?? revision
     financeRecords.value = candidate
     if (currentFinance.value) {
@@ -80,7 +116,7 @@ export const useFinanceStore = defineStore('finance', () => {
         candidate[index] = { ...financeRecords.value[index], ...record }
       }
 
-      await persist(candidate)
+      await persist(candidate, record.type === '支出' ? [record] : null)
 
       try {
         const auditStore = useAuditLogStore()
@@ -102,6 +138,35 @@ export const useFinanceStore = defineStore('finance', () => {
     } finally {
       loading.value = false
     }
+  })
+
+  // One revision check and one snapshot for the whole batch.
+  const saveCosts = (rows, action) => mutate(async () => {
+    await ensureLoaded()
+    loading.value = true
+    try {
+      const now = new Date().toISOString()
+      const candidate = [...financeRecords.value]
+      const positions = new Map(candidate.map((f, i) => [f.id, i]))
+      for (const item of rows) {
+        const row = { ...item, updatedAt: now }
+        if (!row.id) {
+          const id = 'f' + Array.from(crypto.getRandomValues(new Uint8Array(16))).join('-')
+          candidate.push({ ...row, id, createdAt: now })
+        } else {
+          const index = positions.get(row.id)
+          if (index === undefined || !candidate[index].costDetail) throw new Error('明细已变化，请刷新重试')
+          candidate[index] = row
+        }
+      }
+      await persist(candidate, rows.filter(row => !row.id))
+      try {
+        await useAuditLogStore().addLog({
+          action: 'update_finance', actionType: 'update', target: '财务',
+          description: action + ' · ' + rows.length + ' 条'
+        })
+      } catch (e) { console.warn('记录审计日志失败:', e) }
+    } finally { loading.value = false }
   })
 
   const addRecord = async (financeData) => {
@@ -167,6 +232,9 @@ export const useFinanceStore = defineStore('finance', () => {
 
   return {
     financeRecords,
+    catalog,
+    loadWithCatalog,
+    saveCatalogItem,
     currentFinance,
     loading,
     loaded,
@@ -176,6 +244,7 @@ export const useFinanceStore = defineStore('finance', () => {
     setCurrentFinance,
     addRecord,
     saveRecord,
+    saveCosts,
     updateRecord,
     deleteRecord,
     getFinanceStats
