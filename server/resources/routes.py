@@ -10,6 +10,7 @@
       POST   /api/data/save              按权限与加载版本保存修改的数据段
       GET    /api/data/export            管理员导出业务数据
       POST   /api/data/import            管理员导入业务数据
+      POST   /api/data/restore-preview   管理员核对 JSON 业务数据恢复范围
       POST   /api/data/backup            用当前数据创建备份
       GET    /api/data/list-backups      备份列表
       POST   /api/data/restore           从备份恢复
@@ -195,7 +196,8 @@ class ResourcesRouter:
                     return _ok({'success': True, 'data': data_store.load_all_data()})
                 if norm.endswith('/import') and method == 'POST':
                     payload = _json_body(request_context)
-                    return self._restore_payload(payload.get('data') if isinstance(payload, dict) else None)
+                    return self._restore_payload(payload.get('data') if isinstance(payload, dict) else None,
+                                                 options=payload)
 
             if norm == '/api/data/backup' and method == 'POST':
                 if (a := _auth(request_context)):
@@ -209,13 +211,13 @@ class ResourcesRouter:
                     return a
                 return self.backups.list_backups()
 
-            if norm == '/api/data/restore' and method == 'POST':
+            if norm in ('/api/data/restore', '/api/data/restore-preview') and method == 'POST':
                 if (a := _auth(request_context)):
                     return a
                 # 恢复会覆盖全库，按规范要求 admin（只有 admin 有 settings:edit）
                 if (p := _admin(request_context)):
                     return p
-                return self.backups.restore(request_context)
+                return self.backups.restore(request_context, preview=norm.endswith('/restore-preview'))
 
             if norm == '/api/data/delete-backup' and method == 'POST':
                 if (a := _auth(request_context)):
@@ -313,8 +315,8 @@ class ResourcesRouter:
     def backups(self):
         return BackupService(data_store, BACKUP_DIR)
 
-    def _restore_payload(self, payload):
-        return self.backups.restore_payload(payload)
+    def _restore_payload(self, payload, *, options=None):
+        return self.backups.restore_payload(payload, options=options)
 
     # ---------- 文件管理 ----------
 

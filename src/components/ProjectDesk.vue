@@ -40,7 +40,7 @@
             @click="filter = category; expanded = false">{{ category }}</button>
         </div>
         <div class="queue">
-          <RouterLink v-for="(item, i) in visible" :key="i" class="task" :to="item.target">
+          <RouterLink v-for="(item, i) in visible" :key="i" class="task" :to="taskLink(item.target, 'desk', filter)">
             <div><small>{{ item.type }} · {{ item.scope }}</small><strong>{{ item.name }}</strong></div>
             <span :class="{ attention: item.attention }">{{ item.value }} {{ item.unit }}</span>
             <span class="go">{{ item.label }}<WorkspaceIcon name="next" :size="14" /></span>
@@ -70,6 +70,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { get } from '../services/http.js'
 import { getAuthSession } from '../utils/auth-constants.js'
 import { projectTasks } from '../utils/projectDesk.js'
+import { taskLink } from '../utils/taskNavigation.js'
+import { duplicatePage } from '../utils/duplicateReview.js'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 import ProjectRiskCheck from './ProjectRiskCheck.vue'
 import ProjectNextStep from './ProjectNextStep.vue'
@@ -123,7 +125,7 @@ function remembered() {
   } catch { return '' }
 }
 function selectProject(id) {
-  router.replace({ path: '/', query: { ...route.query, project: id } })
+  router.replace({ path: '/', query: { ...route.query, project: id, queue: undefined, duplicatePage: undefined } })
 }
 async function load(id) {
   const ticket = ++generation
@@ -143,6 +145,14 @@ async function load(id) {
     if (project.value) {
       requested.value = project.value
       remember(project.value)
+      if (route.query.project === project.value) {
+        const category = route.query.queue
+        if (category === 'all' || ['报名', '赛段', '证书', '交付'].includes(category)) {
+          details.value = expanded.value = true
+          if (categories.value.includes(category)) filter.value = category
+        }
+        if (duplicatePage(route.query, project.value)) details.value = true
+      }
       const participation = report.value.participation
       emit('scope', project.value, {
         type: selected.value?.type,
@@ -179,6 +189,7 @@ async function check() {
   }
 }
 watch(() => route.query.project, id => {
+  if (id === project.value && duplicatePage(route.query, id)) return
   if (route.path === '/') load(typeof id === 'string' && id ? id : remembered())
 }, { immediate: true })
 onBeforeUnmount(() => { generation++ })

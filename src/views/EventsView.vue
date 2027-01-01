@@ -46,21 +46,44 @@
       <nav v-if="run" class="ev-tabs">
         <button v-for="item in tabs" :key="item.id" :aria-pressed="tab === item.id" :disabled="locked" @click="switchTab(item.id)">{{ item.title }}</button>
       </nav>
-      <div v-if="run && (extra.length || counts.changed)" class="ev-line ev-warn">
-        <span v-if="extra.length">新报名 {{ extra.length }} 人，可在出场编排中追加。</span>
-        <span v-if="counts.changed">{{ counts.changed }} 人的报名信息有变化，已暂停对这些选手的操作。请在选手详情核对。</span>
+      <div v-if="task" class="ev-line ev-hint ev-task" role="status">
+        <strong>本场{{ task.name }} · 剩余 {{ task.rows.length }} 人</strong>
+        <span v-if="!task.rows.length">这项待办已完成。</span>
+        <span v-else-if="task.id === 'unscheduled' && run">仅列出新报名选手，追加后保留原出场号。</span>
+        <span v-else-if="task.id === 'changed'">出场号、签到和成绩已保留，请逐人核对。</span>
+        <span v-else-if="task.review.length">其中 {{ task.review.length }} 人需先核对报名。</span>
+        <button v-if="task.review.length" class="btn-secondary btn-sm" :disabled="locked" @click="openReview(task.review[0].id)">
+          核对下一位
+        </button>
+        <button v-if="tab === 'plan'" type="button" class="ev-link ev-right" :disabled="locked" @click="showFullTab(tab)">查看完整名单</button>
       </div>
-      <section class="ev-box">
+      <div v-else-if="run && (extra.length || changedEntries.length)" class="ev-line ev-warn">
+        <span v-if="extra.length">新报名 {{ extra.length }} 人，可在出场编排中追加。</span>
+        <template v-if="changedEntries.length">
+          <div class="ev-issue">
+            <strong>{{ changedEntries.length }} 人的报名与本场编排不一致</strong>
+            <span>仅暂停相关选手的操作。出场号、签到和成绩已保留。</span>
+          </div>
+          <button class="btn-secondary ev-right" :disabled="locked" @click="openReview(changedEntries[0].id)">
+            核对报名（{{ changedEntries.length }}）
+          </button>
+        </template>
+      </div>
+      <RegistrationReview v-if="reviewId && run" :key="reviewId" :initial="reviewId" :entries="reviewEntries"
+        :run="run" :busy="locked" :editable="editable" :dirty="dirty" :submit="submit" :problem="problem"
+        @close="reviewId = ''" @refresh="refreshReview" />
+      <section v-if="tab !== 'plan' || !task || task.rows.length" class="ev-box">
         <p v-if="!run && editable" class="ev-sub">保存出场编排后，即可在「节目单」按组导出或交给批印坊。</p>
-        <SchedulePanel v-if="tab === 'plan'" :key="projectId + stage + detail.rosterRevision + (run?.revision || '')"
-          :detail="detail" :extra="extra" :project="project" :stage="stage" :today="overview.today"
+        <SchedulePanel @review="openReview" v-if="tab === 'plan'" :key="projectId + stage + detail.rosterRevision + (run?.revision || '')"
+          :detail="detail" :extra="extra" :project="project" :stage="stage" :today="overview.today" :task="task"
           :busy="locked" :submit="submit" :editable="editable" @dirty="setDirty" />
         <ProgramSheet v-else-if="tab === 'program'" :entries="rows" :players="detail.players" :run="run" />
-        <CheckinPanel v-else-if="tab === 'attendance'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" />
-        <ScorePanel v-else-if="tab === 'scores'" :rows="rows" :editable="editable" :busy="locked" :submit="submit" @dirty="setDirty" />
-        <AwardPanel v-else-if="tab === 'awards'" :run="run" :editable="editable" :stage-names="stagesFor(project, overview.stageNames)"
+        <CheckinPanel @review="openReview" v-else-if="tab === 'attendance'" :rows="rows" :task="task" :editable="editable" :busy="locked" :submit="submit" />
+        <ScorePanel @review="openReview" v-else-if="tab === 'scores'" ref="scorePanel" :run="run" :rows="rows"
+          :versions="detail.entryVersions" :editable="editable" :busy="locked" :submit="submit" :task="task" @dirty="setDirty" @saved="finishIfDone" />
+        <AwardPanel :changed-entries="changedEntries" @review="openReview" v-else-if="tab === 'awards'" :run="run" :editable="editable" :stage-names="stagesFor(project, overview.stageNames)"
           @dirty="setDirty" @busy="setBusy" />
-        <ResultsPanel v-else-if="tab === 'results'" :rows="rows" :run="run" :editable="editable" :busy="locked" :submit="submit"
+        <ResultsPanel @review="openReview" v-else-if="tab === 'results'" :rows="rows" :run="run" :editable="editable" :busy="locked" :submit="submit"
           :stage-names="stagesFor(project, overview.stageNames)" />
       </section>
     </template>
@@ -78,12 +101,14 @@ import { useConfirmDialog } from '../composables/useConfirmDialog.js'
 import { useToast } from '../composables/useToast.js'
 import { getAuthSession } from '../utils/auth-constants.js'
 import { savedTimetable, exportEvent } from '../utils/eventDay.js'
+import { eventTask, taskTabs } from '../utils/eventTasks.js'
 import LocalApps from '../components/LocalApps.vue'
 import SchedulePanel from '../components/events/SchedulePanel.vue'
 import CheckinPanel from '../components/events/CheckinPanel.vue'
 import ScorePanel from '../components/events/ScorePanel.vue'
 import AwardPanel from '../components/events/AwardPanel.vue'
 import ResultsPanel from '../components/events/ResultsPanel.vue'
+import RegistrationReview from '../components/events/RegistrationReview.vue'
 import '../components/events/events.css'
 
 const ProgramSheet = defineAsyncComponent(() => import('../components/ProgramSheet.vue'))
@@ -101,9 +126,12 @@ const detail = shallowRef(null)
 const loading = ref(false)
 const busy = ref(false)
 const dirty = ref(false)
+const scorePanel = ref(null)
 const problem = ref('')
+const reviewId = ref('')
 const project = computed(() => overview.value?.projects.find(p => p.id === projectId.value))
 const workspace = inject('workspaceProject', ref(''))
+const finishTask = inject('finishProjectTask', () => {})
 watch(project, selected => {
   if (route.name === 'Events') workspace.value = selected && !selected.removed ? selected.id : ''
 })
@@ -119,17 +147,27 @@ const run = computed(() => detail.value?.run)
 const editable = computed(() => detail.value?.canEdit && !project.value?.removed)
 const locked = computed(() => busy.value || loading.value)
 const rows = computed(() => detail.value?.entries || [])
+const changedEntries = computed(() => rows.value.filter(r => r.changed))
+function openReview(id) {
+  if (!locked.value && changedEntries.value.some(row => row.id === id)) reviewId.value = id
+}
 const extra = computed(() => {
   const ids = new Set(detail.value.entries.map(r => r.playerId))
   return detail.value.roster.filter(p => !ids.has(p.playerId))
 })
+const task = computed(() => detail.value && route.query.task
+  ? eventTask(route.query, projectId.value, stage.value, tab.value, rows.value, extra.value) : null)
+const reviewEntries = computed(() => task.value?.review.some(r => r.id === reviewId.value)
+  ? task.value.review : changedEntries.value)
+function finishIfDone() {
+  if (current() && task.value?.rows.length === 0 && !locked.value && !dirty.value && !problem.value) finishTask()
+}
 const counts = computed(() => {
-  const stats = { pending: 0, absent: 0, present: 0, scored: 0, advanced: 0, changed: 0 }
+  const stats = { pending: 0, absent: 0, present: 0, scored: 0, advanced: 0 }
   for (const r of rows.value) {
     stats[r.attendance]++
     if (r.score != null) stats.scored++
     if (r.advancedTo) stats.advanced++
-    if (r.changed) stats.changed++
   }
   return stats
 })
@@ -155,22 +193,57 @@ async function mayLeave() {
     return false
   }
   if (!dirty.value) return true
+  if (scorePanel.value?.retained) return confirm({
+    title: '成绩尚未保存', confirmText: '保留草稿并离开',
+    message: '本次登录期间可在此标签页返回本场恢复草稿。关闭标签页或退出登录会清除草稿。' +
+      (scorePanel.value.hasPaste ? '尚未载入的粘贴内容将丢失。' : '')
+  })
   return confirm({ title: '有尚未保存的修改', message: '离开会丢弃本页未保存的内容。', confirmText: '丢弃修改' })
+}
+function showFullTab(id) {
+  return router.replace({ path: '/events', query: {
+    project: projectId.value, stage: stage.value, tab: id, org: route.query.org
+  } })
 }
 async function switchTab(id) {
   if (tab.value === id || locked.value) return
-  // Load the schedule and programme fields together only for the read-only output tab.
-  if (id === 'program' || tab.value === 'program') {
-    return router.replace({ path: '/events', query: { ...route.query, project: projectId.value, stage: stage.value, tab: id } })
+  if (route.query.task) return showFullTab(id)
+  // A browser refresh on the scores tab must return to the exact same session.
+  if ([id, tab.value].some(t => t === 'program' || t === 'scores')) {
+    return router.replace({ path: '/events', query: { ...route.query, project: projectId.value, stage: stage.value, tab: id, review: undefined } })
   }
   if (!await mayLeave()) return
   dirty.value = false
   tab.value = id
 }
+async function refreshReview() {
+  reviewId.value = ''
+  await refresh()
+}
 async function refresh() {
+  if (tab.value === 'scores' && dirty.value && !locked.value) {
+    busy.value = true
+    problem.value = ''
+    try { await refreshEntries() }
+    catch (e) { problem.value = e.message }
+    finally { busy.value = false }
+    return
+  }
   if (await mayLeave()) await load(tab.value)
 }
+function updateEntries(data) {
+  if (data.run?.id !== run.value?.id || data.run?.projectId !== projectId.value || data.run?.stage !== stage.value) {
+    throw new Error('原场次已变更，请核对本场后重新进入。')
+  }
+  detail.value = { ...data, entries: savedTimetable(data.entries, data.run) }
+}
+async function refreshEntries() {
+  const query = new URLSearchParams({ projectId: projectId.value, stage: stage.value })
+  const data = await get('/api/data/events?' + query)
+  if (current()) updateEntries(data)
+}
 async function load(preferred) {
+  reviewId.value = ''
   const request = ++generation
   loading.value = true
   problem.value = ''
@@ -200,6 +273,11 @@ async function load(preferred) {
     if (nextTab === 'program') query.set('view', 'program')
     const data = await get('/api/data/events?' + query)
     if (!current() || generation !== request) return
+    const requestedTask = route.query.task
+    if (!data.run && exactStage && ['pending', 'unscored', 'changed'].includes(requestedTask) && taskTabs[requestedTask] === nextTab) {
+      problem.value = '该赛段尚未编排，请返回项目待办重新核对。'
+      return
+    }
     if (data.run) {
       if (data.run.projectId !== projectId.value || data.run.stage !== stage.value ||
           (nextTab === 'program' && !Array.isArray(data.players))) {
@@ -209,37 +287,78 @@ async function load(preferred) {
     }
     detail.value = data
     tab.value = data.run ? nextTab : 'plan'
+    if (!preferred && exactStage && data.run && route.query.review &&
+        (task.value?.review ?? changedEntries.value).some(row => row.id === route.query.review)) reviewId.value = route.query.review
   } catch (e) { if (request === generation) problem.value = e.message }
   finally { if (request === generation) loading.value = false }
 }
 async function submit(action, payload) {
   if (locked.value || !current() || !editable.value) return false
+  if (action === 'resolveRegistration' && dirty.value) return false
   busy.value = true
   problem.value = ''
+  const started = generation
+  const hadTask = !!task.value?.rows.length
+  const recordAction = ['attendance', 'scores', 'scorePreview'].includes(action)
   let result
   try {
+    const versions = detail.value.entryVersions
+    if (recordAction && versions) {
+      const ids = payload.ids || payload.changes.map(change => change.id)
+      payload = { ...payload, entryVersions: Object.fromEntries(ids.map(id => [id, versions[id]])) }
+    }
     result = await post('/api/data/events', {
       ...payload, action, projectId: projectId.value, stage: stage.value, rosterRevision: detail.value.rosterRevision,
       runId: run.value?.id, revision: run.value?.revision
     })
     if (!current()) return false
+    if (action === 'scorePreview') return result
     if (action === 'attendance' || action === 'scores') {
-      const patches = action === 'attendance'
-        ? new Map(payload.ids.map(id => [id, { attendance: payload.attendance, checkedAt: result.checkedAt }]))
-        : new Map(payload.changes.map(item => [item.id, item]))
-      detail.value = { ...detail.value, run: { ...run.value, revision: result.revision },
-        entries: detail.value.entries.map(row => patches.has(row.id) ? { ...row, ...patches.get(row.id) } : row) }
-      return result
+      if (result.detail) {
+        updateEntries({ ...result.detail, canEdit: result.canEdit })
+      } else {
+        const patches = action === 'attendance'
+          ? new Map(payload.ids.map(id => [id, { attendance: payload.attendance, checkedAt: result.checkedAt }]))
+          : new Map(payload.changes.map(item => [item.id, item]))
+        detail.value = { ...detail.value, run: { ...run.value, revision: result.revision },
+          entryVersions: versions && { ...versions, ...result.entryVersions },
+          entries: detail.value.entries.map(row => patches.has(row.id) ? { ...row, ...patches.get(row.id) } : row) }
+      }
     }
   } catch (e) {
+    if (!current()) return false
     problem.value = e.message
+    if (recordAction && e.status === 409) {
+      // Keep ScorePanel mounted so storage failures never discard live drafts.
+      try { await refreshEntries() }
+      catch (error) { problem.value += '。重新读取失败，' + error.message }
+    }
     toast.error(e.message)
     return false
   } finally { busy.value = false }
+  if (recordAction) {
+    // Scores must also wait for the panel to clear its draft and pasted text.
+    if (action === 'attendance' && hadTask) finishIfDone()
+    return result
+  }
   // The write has committed. Keep event controls locked while refreshing,
   // but allow navigation away. load() discards results after unmount.
-  const afterPlan = route.query.tab === 'program' ? 'program' : 'attendance'
+  if (action === 'resolveRegistration') {
+    const entry = rows.value.find(row => row.id === payload.entryId)
+    const message = (entry?.number || '') + ' 号报名已处理，出场号和现场记录已保留'
+    await load(tab.value)
+    if (current() && generation === started + 1) {
+      if (problem.value) problem.value = message + '。刷新失败，请点击刷新，无需重复处理。' + problem.value
+      else {
+        toast.success(message)
+        if (hadTask && task.value?.id === 'changed') finishIfDone()
+      }
+    }
+    return result
+  }
+  const afterPlan = task.value?.id === 'unscheduled' ? 'plan' : route.query.tab === 'program' ? 'program' : 'attendance'
   await load(['plan', 'append'].includes(action) ? afterPlan : 'results')
+  if (generation === started + 1 && hadTask && task.value?.id === 'unscheduled') finishIfDone()
   return result
 }
 async function download(scores) {

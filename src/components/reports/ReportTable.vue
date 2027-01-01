@@ -1,5 +1,5 @@
 <template>
-  <section class="breakdown" aria-label="项目明细">
+  <section ref="section" class="breakdown" aria-label="项目明细">
     <div class="tabline">
       <nav aria-label="看板分类">
         <button v-for="item in tables" :key="item.id" :aria-pressed="item.id === table.id" @click="select(item.id)">
@@ -67,15 +67,20 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { batchTarget, reportSections, reportTime, stageTarget } from '../../utils/projectReport.js'
+import { taskLink } from '../../utils/taskNavigation.js'
 import WorkspaceIcon from '../WorkspaceIcon.vue'
 import PageStrip from '../intake/PageStrip.vue'
 
 const props = defineProps({ report: { type: Object, required: true }, project: { type: String, required: true } })
 const route = useRoute()
 const router = useRouter()
+const section = ref(null)
+onMounted(() => {
+  if (route.query.sheet === 'tasks') section.value.scrollIntoView({ block: 'start' })
+})
 const keyword = ref('')
 const page = ref(1)
 const size = 20
@@ -105,7 +110,7 @@ const totals = computed(() => {
 
 function link(row) {
   if (table.value.id === 'batches') return batchTarget(props.project, row.id)
-  return row.target || stageTarget(props.project, row.name)
+  return row.target ? taskLink(row.target, 'report') : stageTarget(props.project, row.name)
 }
 
 function openRow(event, row) {
@@ -128,7 +133,7 @@ watch(filtered, list => { if ((page.value - 1) * size >= list.length) page.value
 </script>
 
 <style scoped>
-.breakdown { border-radius:16px; border:1px solid var(--border); background:var(--surface); box-shadow:var(--shadow-sm); overflow:hidden; }
+.breakdown { scroll-margin-top:calc(var(--bar) + 16px); border-radius:16px; border:1px solid var(--border); background:var(--surface); box-shadow:var(--shadow-sm); overflow:hidden; }
 .tabline,nav,nav button,.find,.action a,.note,.money-totals,.empty,:deep(.strip) { display:flex; align-items:center; }
 .tabline { justify-content:space-between; gap:10px; flex-wrap:wrap; padding:0 20px; }
 nav { gap:23px; flex-wrap:wrap; }

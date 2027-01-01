@@ -59,13 +59,15 @@ export function getAuthSession() {
 
 export const COST_DRAFT_PREFIX = 'workbench_cost_draft_v1:'
 export const LIBRARY_DRAFT_PREFIX = 'workbench_library_draft_v1:'
+export const SCORE_DRAFT_PREFIX = 'workbench_score_draft_v1:'
 function clearTabDrafts(keepCurrent = false) {
   try {
-    const keep = keepCurrent && LIBRARY_DRAFT_PREFIX + getAuthSession() + ':'
+    const keep = keepCurrent && getAuthSession() + ':'
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i)
-      if (key?.startsWith(LIBRARY_DRAFT_PREFIX) && (!keep || !key.startsWith(keep)))
-        sessionStorage.removeItem(key)
+      for (const prefix of [LIBRARY_DRAFT_PREFIX, SCORE_DRAFT_PREFIX]) {
+        if (key?.startsWith(prefix) && (!keep || !key.startsWith(prefix + keep))) sessionStorage.removeItem(key)
+      }
       if (!keepCurrent && key?.startsWith(COST_DRAFT_PREFIX)) sessionStorage.removeItem(key)
     }
   } catch {

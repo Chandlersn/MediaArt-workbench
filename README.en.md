@@ -11,7 +11,7 @@ Use one roster for scheduling, scoring, awards and certificate delivery.
 
 [Quick start](#quick-start) · [Try the sample](#try-the-sample) · [Event guide](docs/workflows.en.md) · [Codex and WorkBuddy](#filing-records-with-codex-or-workbuddy) · [Changelog](CHANGELOG.md)
 
-**Source on main v2.32.0** · [Windows release v2.16.0](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0) · [MIT](LICENSE)
+**Source version v2.35.0** · [Windows release v2.16.0](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0) · [MIT](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/report-dark.png">
@@ -24,7 +24,7 @@ Project dashboard · Sample data · [Narrow screen](docs/images/report-mobile.pn
 
 ## Running an event
 
-In the preliminary round above, 78 performers checked in and 70 have scores. Select **成绩录入** next to **已到场待记分** to enter the remaining eight scores. The finals coordinator can open **出场编排** to schedule the 12 performers waiting for slots. The preliminary running order and scores remain available.
+In the preliminary round above, 78 performers checked in and 70 have scores. Select **成绩录入** next to **已到场待记分** to see [just the eight performers who still need scores](docs/images/task-focus.png). Each save moves the cursor to the next eligible performer. After the last score, the app checks the latest counts and returns to the dashboard. The finals coordinator can open **出场编排** to schedule the 12 performers waiting for slots.
 
 The interface is in Simplified Chinese. This page and the [English event guide](docs/workflows.en.md) include the labels you will see in the app.
 
@@ -32,13 +32,15 @@ The interface is in Simplified Chinese. This page and the [English event guide](
 | --- | --- |
 | Combine registrations | Set up [rounds](docs/workflows.en.md#competition-stages), then [download a template](docs/workflows.en.md#import-templates) with your saved fields. Merge Excel and CSV files and review duplicates and missing documents. [Import preview](docs/images/registration.png) |
 | Schedule performances once | Use the same running numbers for [check-in, scoring and advancement](docs/workflows.en.md#event-day). Generate [programs for organizers, hosts, stage crew and audiences](docs/workflows.en.md#event-program) from the saved schedule. |
-| Prepare supplies and manage costs | [Reusable supply lists](docs/workflows.en.md#supply-lists) total quantities by unit and produce preparation and issue checklists. Manage rates, wages and reimbursements in [project costs](docs/workflows.en.md#project-costs-and-payments), with people and expense types shared across projects. |
+| Prepare supplies and manage costs | [Supply lists](docs/workflows.en.md#supply-lists) total quantities by unit and produce preparation and issue checklists. [Estimate meals, certificates and supplies](docs/workflows.en.md#project-estimates) and review the difference before saving. Manage rates, wages and reimbursements in [project costs](docs/workflows.en.md#project-costs-and-payments). |
 | Issue and deliver certificates | Assign [awards](docs/workflows.en.md#awards-and-printing) by rank or score. Check certificate numbers and fields, then [scan certificates by recipient](docs/workflows.en.md#certificate-delivery) and record shipping, pickup and receipt. [Delivery list](docs/images/delivery.png) |
 | Close the project | Export a [project report](docs/workflows.en.md#project-dashboard) and carry figures into a [project review](docs/workflows.en.md#write-a-project-review). Keep notes, venue records and lessons learned in [business libraries](docs/workflows.en.md#business-libraries). |
 
 | [Event program](docs/images/program-sheet.png) | [Supply list](docs/images/supply-sheet.png) |
 | --- | --- |
 | [![Generate a program with the original running numbers and times](docs/images/program-sheet.png)](docs/images/program-sheet.png) | [![Reuse supplies and total quantities by unit](docs/images/supply-sheet.png)](docs/images/supply-sheet.png) |
+
+**Changed a registration by mistake?** Select **核对报名** on the event page. Compare the scheduled entry with the current registration, then restore the original fields, adopt the correction or keep both registrations. Workbench preserves the running number, attendance and score and returns to the same tab. [Recovery guide](docs/workflows.en.md#review-registration-changes) · [Screenshot](docs/images/event-recovery.png)
 
 ## From awards to PrintPress
 
@@ -60,7 +62,7 @@ PrintPress (批印坊) receives **11 separate fields**. The five shown above tra
 
 | Choose a version | Start here |
 | --- | --- |
-| **v2.32.0** with the features shown above | [Run from source](#run-from-source) or [build the Windows installer](#development-and-testing). `MediaArt-Workbench-2.32.0-win-x64.exe` is a local build and has not been published to GitHub Releases. |
+| **v2.35.0** with the features shown above | [Run from source](#run-from-source) or [build the Windows installer](#development-and-testing). The local installer is named `MediaArt-Workbench-2.35.0-win-x64.exe`. |
 | **v2.16.0** prebuilt release | [Windows x64 installer](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [Release notes](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0). This earlier version predates the certificate workflow, program formats and supply lists shown here. |
 
 ### Windows desktop
@@ -113,6 +115,7 @@ To file meeting notes or a project review, select **复制助手指令** in a li
 
 ## Data and backups
 
+- **Before restoring** — Review additions, changes and deletions when importing JSON or restoring a business backup. On confirmation the app saves a recovery copy. To undo a restore, open 备份管理 and choose the corresponding 恢复前 snapshot. Review any edits made since that restore before proceeding.
 - **Storage** — The desktop working directory defaults to `%APPDATA%\MediaArt-workbench\workbench`. The source version uses the repository root unless you set `WORKBENCH_HOME` before account initialization and startup. The database lives at `data/workbench.db` under that directory.
 - **Migration** — Stop the service and copy the entire working directory, including hidden files and any separate archive and asset directories. JSON exports omit attachments. Full backups can contain account records and password hashes. Keep a separate copy before restoring.
 - **Sharing** — Dashboard summaries and workbooks omit participant details, tracking numbers and financial amounts. Delivery exports can contain names, tracking numbers and notes. Review the manifest before any action marked **整批**, which can include other projects in the same batch.

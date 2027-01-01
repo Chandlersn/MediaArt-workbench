@@ -4,13 +4,15 @@ import hashlib
 import json
 from uuid import uuid4
 
+from server.database.certificate_fields import PRINT_COLUMNS, legacy_snapshots, print_values
 from server.database.store import data_store
 from server.resources.http import _json_body, _ok, _qp
+from server.resources.issued_review import issued_reviews
 from server.utils.permissions import has_permission
 
 
 LEGACY = 'legacy-import'
-FIELDS = ('certNumber', 'playerName', 'award', 'certRound', 'workName', 'orgName', 'instructor')
+FIELDS = tuple(data_store.certificates._from_db_field(column) for column in PRINT_COLUMNS)
 
 
 class DeliveryError(Exception):
@@ -53,26 +55,61 @@ def _sessions(conn):
     return sorted(sessions.values(), key=lambda s: (s['pending'] > 0, s['created'], s['id']), reverse=True)
 
 
-def _certs(conn, session, number=None):
+def _certs(conn, session, number=None, *, reviews=None):
     # Single lookups use the certificate primary key and the active claims index.
-    sql = """SELECT c.cert_number AS certNumber, c.player_name AS playerName, c.org_name AS orgName,
-             c.award, c.cert_round AS certRound, c.work_name AS workName, c.instructor,
+    sql = f"""SELECT {', '.join('c.' + column for column in PRINT_COLUMNS)}, c.import_id,
              c.receiving_org AS receivingOrg, c.is_withdrawn AS withdrawn, c.packed,
-             c.session_id AS rawSession, c.project_id AS projectId, c.updated_at AS updatedAt, d.delivery_id AS deliveryId
+             c.session_id, c.project_id AS projectId, c.updated_at AS updatedAt, d.delivery_id AS deliveryId
              FROM certificates c LEFT JOIN delivery_claims d
                ON d.session_id=? AND d.cert_number=c.cert_number WHERE c.session_id IN (?,?)"""
     args = (session, session, '' if session == LEGACY else session)
     if number is not None:
         sql += ' AND c.cert_number=?'
         args += (number,)
+    if reviews is None:
+        reviews = issued_reviews(conn, session, None if number is None else {number})
+    legacy = None
     for row in conn.execute(sql + ' ORDER BY c.cert_number', args):
-        version = hashlib.sha256(json.dumps(tuple(row), ensure_ascii=False).encode()).hexdigest()
-        item = {key: row[key] or '' for key in FIELDS}
+        if legacy is None and row['project_name'] is None and (row['import_id'] or '').startswith('event:'):
+            legacy = legacy_snapshots(conn, sessions=args[1:3], number=number)
+        values, _ = print_values(row, legacy or {})
+        item = dict(zip(FIELDS, values))
+        # Include projected legacy values too. An original schedule can change independently of the ledger.
+        version = hashlib.sha256(json.dumps([tuple(row), values], ensure_ascii=False).encode()).hexdigest()
+        if row['cert_number'] in reviews:
+            item['resultReview'] = reviews[row['cert_number']]
         if row['projectId']:
             item['projectId'] = row['projectId']
-        yield {**item, 'receivingOrg': (row['receivingOrg'] or row['orgName'] or '').strip(),
+        yield {**item, 'receivingOrg': (row['receivingOrg'] or item['orgName']).strip(),
                'withdrawn': row['withdrawn'] not in (0, '0', '', None) or '退赛' in item['award'],
                'packed': row['packed'] == '已打包', 'deliveryId': row['deliveryId'] or '', 'version': version}
+
+
+def _check_results(data, rows):
+    affected = {r['certNumber']: r['resultReview'] for r in rows if r.get('resultReview')}
+    _check(data.get('reviewedResults', {}) == affected,
+           '制证后现场记录有变化，请刷新并核对受影响的证书后再确认', 409)
+    return affected
+
+
+def _compare(item, row, org):
+    # Older manifests contain only seven fields. Never backfill their missing values from today's ledger.
+    item['unrecorded'] = [key for key in FIELDS if key not in item]
+    differences = {}
+    issues = []
+    if not row:
+        issues.append('台账中缺少该证书')
+    else:
+        differences = {key: row[key] for key in FIELDS if key in item and item[key] != row[key]}
+        if row['receivingOrg'] != org:
+            differences['receivingOrg'] = row['receivingOrg']
+        if not row['packed']:
+            issues.append('已撤回打包')
+        if row['withdrawn']:
+            issues.append('已退赛')
+        if row.get('resultReview') and row['resultReview'] != item.get('reviewedResult'):
+            issues.append('制证后的现场记录需重新核对')
+    item.update(changed=bool(differences or issues), differences=differences, issues=issues)
 
 
 def _scope(conn, session, project):
@@ -115,16 +152,15 @@ def _read(conn, session, project=''):
             continue
         for item in record['manifest']:
             row = current.get(item['certNumber'])
-            item['changed'] = (not row or not row['packed'] or row['withdrawn']
-                               or row['receivingOrg'] != record['receivingOrg']
-                               or any(item.get(key) != row[key] for key in FIELDS))
+            _compare(item, row, record['receivingOrg'])
     return {'sessions': sessions, 'sessionId': session, 'certificates': certs, 'deliveries': history, **extra}
 
 
 def _pack(conn, session, data, now):
     number = data.get('certNumber')
     _check(isinstance(number, str) and number.strip() and type(data.get('packed')) is bool, '请检查证书号和打包状态')
-    matches = list(_certs(conn, session, number))
+    reviews = issued_reviews(conn, session, {number})
+    matches = list(_certs(conn, session, number, reviews=reviews))
     _check(len(matches) == 1, '当前批次没有唯一匹配的证书，请刷新核对', 409)
     row = matches[0]
     _check(not data.get('projectId') or row.get('projectId') == data['projectId'], '证书所属项目已变化', 409)
@@ -132,10 +168,12 @@ def _pack(conn, session, data, now):
     _check(not row['withdrawn'], '退赛证书不能打包', 409)
     _check(row['receivingOrg'] and row['receivingOrg'] == data.get('receivingOrg'), '收件机构不匹配，请核对', 409)
     _check(row['version'] == data.get('version') and row['packed'] != data['packed'], '打包状态或证书有变化，请刷新', 409)
+    if data['packed']:
+        _check_results(data, matches)
     conn.execute("""UPDATE certificates SET packed=?, updated_at=?
                     WHERE cert_number=? AND session_id IN (?,?)""",
                  ('已打包' if data['packed'] else '未打包', now, number, session, '' if session == LEGACY else session))
-    return {'certificate': next(_certs(conn, session, number))}
+    return {'certificate': next(_certs(conn, session, number, reviews=reviews))}
 
 
 def _dispatch(conn, session, data, actor, now):
@@ -153,7 +191,13 @@ def _dispatch(conn, session, data, actor, now):
     versions = {r['certNumber']: r['version'] for r in rows}
     _check(rows and len(versions) == len(rows) and data.get('versions') == versions,
            '已打包清单发生变化或已交付，请刷新后重新核对', 409)
-    manifest = [{key: row[key] for key in FIELDS} for row in rows]
+    reviewed = _check_results(data, rows)
+    manifest = []
+    for row in rows:
+        item = {key: row[key] for key in FIELDS}
+        if row['certNumber'] in reviewed:
+            item['reviewedResult'] = reviewed[row['certNumber']]
+        manifest.append(item)
     record = {
         'id': uuid4().hex, 'sessionId': session, 'sessionName': _name(data_store._load_cert_settings(), session),
         'receivingOrg': org, 'method': method, 'contact': contact, 'carrier': carrier, 'tracking': tracking,
@@ -214,6 +258,8 @@ def delivery(ctx):
             else:
                 result = _update(conn, session, data, now)
                 detail = '登记签收' if action == 'receive' else '作废交付单'
+            if (action == 'dispatch' or (action == 'pack' and data['packed'])) and data.get('reviewedResults'):
+                detail += f" · 已核对制证后变化 {len(data['reviewedResults'])} 份"
             conn.execute("""INSERT INTO audit_logs
                 (id,user_id,username,action,resource_type,resource_id,details,ip_address,created_at)
                 VALUES (?,?,?,?,?,?,?,?,?)""",

@@ -133,10 +133,12 @@ export function setData(key, value, revision = getRevision(key)) {
   _pending.set(key, entry)
 }
 
-export async function save(fieldDefaults) {
+export async function save(fieldDefaults, costEstimate) {
   if (!_data) throw new Error('数据尚未成功加载，已中止保存')
   // 在调用时冻结这次修改，避免排队过程中被其他页面的修改或加载替换。
-  const batch = new Map(_pending)
+  const estimate = costEstimate && { projectId: costEstimate.projectId, sourceVersion: costEstimate.sourceVersion }
+  if (estimate && (fieldDefaults || !_pending.has('finances'))) throw new Error('请单独保存项目测算')
+  const batch = estimate ? new Map([['finances', _pending.get('finances')]]) : new Map(_pending)
   for (const [key, entry] of batch) {
     if (_pending.get(key) === entry) _pending.delete(key)
   }
@@ -152,6 +154,7 @@ export async function save(fieldDefaults) {
   return enqueue(async () => {
     if (session !== generation) throw new Error('登录状态已改变，请重新加载')
     const payload = { _snapshot: true, _revisions: {} }
+    if (estimate) payload._costEstimate = estimate
     for (const [key, entry] of batch) {
       payload[key] = entry.value
       payload._revisions[key] = entry.revision

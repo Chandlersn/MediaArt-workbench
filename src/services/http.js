@@ -83,7 +83,11 @@ async function requestJSON(path, method, body, signal) {
   })
   const data = await parseResponse(res)
   checkSession(session)
-  if (!res.ok) throw new Error(data.message || `请求失败 (${res.status})`)
+  if (!res.ok) {
+    const error = new Error(data.message || `请求失败 (${res.status})`)
+    error.status = res.status
+    throw error
+  }
   return data
 }
 

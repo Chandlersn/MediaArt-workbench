@@ -55,6 +55,7 @@ function collect(records) {
   for (const row of records) {
     if (['收入', 'income'].includes(row.type)) continue
     const d = row.costDetail || {}
+    if (d.estimate) continue
     const category = clean(row.category)
     const title = clean(row.title)
     const unit = usablePrice(d.unit) ? d.unit : null

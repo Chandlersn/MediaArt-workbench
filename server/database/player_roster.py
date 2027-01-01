@@ -116,6 +116,15 @@ def player_view(store, visible, choices_only, can_delete, player_id=None):
                 data['player'] = store.players.get_by_id(player_id)
                 if data['player'] is None:
                     return None
+                if {'projects', 'organizations'} <= visible:
+                    slots = conn.execute("""SELECT e.id, e.position, r.project_id AS projectId,
+                            r.project_name AS projectName, r.stage, e.name, e.category, e.level,
+                            e.org_id AS orgId
+                        FROM event_entries e JOIN event_runs r ON r.id=e.run_id
+                        JOIN projects j ON j.id=r.project_id
+                        WHERE e.player_id=? AND e.advanced_to='' ORDER BY r.starts_at DESC""", (player_id,))
+                    if linked := [dict(slot) for slot in slots]:
+                        data['scheduledEntries'] = linked
             if categories := _art_categories(conn):
                 data['artCategories'] = categories
         for table in data:

@@ -110,7 +110,7 @@ test('已有项目保留完整概览，可切换建议、核对项目和赛段�
     await expect(next).toContainText('初赛 · 1 人待编排')
     await expect(next.locator('a')).toHaveAttribute(
       'href',
-      '#/events?project=A&stage=' + encodeURIComponent('初赛') + '&tab=plan'
+      '#/events?project=A&stage=' + encodeURIComponent('初赛') + '&tab=plan&task=unscheduled&origin=desk'
     )
     await page.screenshot({ path: info.outputPath('home-next.png'), animations: 'disabled' })
     await expect(page.locator('#quick-actions a')).toHaveCount(5)

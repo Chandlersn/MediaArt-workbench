@@ -11,7 +11,7 @@
 
 [快速开始](#快速开始) · [试用示例](#用三行报名表试一次查重) · [操作手册](docs/workflows.md) · [接入通用助手](#用-codex-或-workbuddy-整理资料) · [更新日志](CHANGELOG.md)
 
-**main 源码 v2.32.0** · [Windows 已发布版 v2.16.0](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0) · [MIT](LICENSE)
+**源码版本 v2.35.0** · [Windows 已发布版 v2.16.0](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0) · [MIT](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/report-dark.png">
@@ -24,19 +24,23 @@
 
 ## 一场展演如何运转
 
-上图中，初赛有 78 人到场，70 人已记分。点「已到场待记分」旁的 **成绩录入**，就能回到初赛补齐剩下的 8 人。决赛负责人可直接打开 **出场编排**，安排待上场的 12 人。初赛的出场号和分数仍保留在原场次。
+上图中，初赛有 78 人到场，70 人已记分。点「已到场待记分」旁的 **成绩录入**，[名单只列出剩下的 8 人](docs/images/task-focus.png)。每次保存后，光标移到下一位可记分的选手。全部补齐后，工作台核对进度并返回看板。决赛负责人可直接打开 **出场编排**，安排待上场的 12 人。
 
 | 团队要完成的事 | 在工作台里怎么做 |
 | --- | --- |
 | 合并多家机构的报名表 | 建立[项目和赛段](docs/workflows.md#赛事阶段)，按已保存的[自定义字段下载模板](docs/workflows.md#按当前字段导入)。合并 Excel 和 CSV，核对疑似重复和缺件。[看报名预览](docs/images/registration.png) |
 | 排一次出场顺序 | [赛事现场](docs/workflows.md#现场执行)沿用出场号签到、记分和晋级。保存编排后直接生成[完整、主持、舞台和观众四版节目单](docs/workflows.md#现场节目单)。 |
-| 准备物料与核算费用 | [物料清单](docs/workflows.md#物料清单)按单位汇总数量，可复用、导出备货表或领用表。报价、工资和报销在[成本与结算](docs/workflows.md#成本与结算)处理，人员和费用可跨项目检索。 |
+| 准备物料与核算费用 | [物料清单](docs/workflows.md#物料清单)按单位汇总数量，可导出备货表或领用表。在[成本与结算](docs/workflows.md#成本与结算)里按项目[测算工作餐、证书和物料费用](docs/workflows.md#项目自动测算)，核对差额后再保存。 |
 | 评奖并交付证书 | 按名次或分数[评奖](docs/workflows.md#评奖与打印)，核对编号和打印字段。按收件机构[扫码打包](docs/workflows.md#证书交付)，登记快递、自取和签收。[看交付清单](docs/images/delivery.png) |
 | 复盘和归档 | 从[项目看板](docs/workflows.md#项目看板)导出报表，结项后带入项目数据[写复盘](docs/workflows.md#写项目复盘)。将纪要、场地资料和经验保存在[业务资料库](docs/workflows.md#业务资料库)。 |
 
 | [现场节目单](docs/images/program-sheet.png) | [物料清单](docs/images/supply-sheet.png) |
 | --- | --- |
 | [![沿用原出场号和时间生成节目单](docs/images/program-sheet.png)](docs/images/program-sheet.png) | [![复用物料并按单位汇总数量](docs/images/supply-sheet.png)](docs/images/supply-sheet.png) |
+
+**报名误改后怎么办？** 在「赛事现场」点击 **核对报名**，对照原编排和当前档案，再决定恢复原值、采用更正或保留两边的报名。处理后回到原来的现场页，出场号、签到和成绩保留。[查看处理步骤](docs/workflows.md#核对报名变更) · [核对窗口](docs/images/event-recovery.png)
+
+**记分遇到冲突怎么办？** 在原标签页回到该场次，恢复[成绩草稿](docs/workflows.md#记分和晋级)，逐人比对原分、最新分和草稿。改分会影响已制证选手时，先核对名单和排名。打印交接、打包和[交付](docs/workflows.md#证书交付)时还会提示复核。
 
 ## 从评奖到批印坊
 
@@ -58,7 +62,7 @@
 
 | 使用方式 | 从这里开始 |
 | --- | --- |
-| 使用本页展示的 **v2.32.0** | [从源码运行](#从源码运行)，或按[构建说明](BUILD_README.md#构建和验收)自行打包。`MediaArt-Workbench-2.32.0-win-x64.exe` 是本地构建的安装包，尚未发布到 GitHub Releases。 |
+| 使用本页展示的 **v2.35.0** | [从源码运行](#从源码运行)，或按[构建说明](BUILD_README.md#构建和验收)自行打包。Windows 本地安装包文件名为 `MediaArt-Workbench-2.35.0-win-x64.exe`。 |
 | 安装已发布的 **v2.16.0** | [Windows x64 安装包](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/MediaArt-Workbench-2.16.0-win-x64.exe) · [SHA-256](https://github.com/Chandlersn/MediaArt-workbench/releases/download/v2.16.0/SHA256.txt) · [版本说明](https://github.com/Chandlersn/MediaArt-workbench/releases/tag/v2.16.0)。此版本不含本页介绍的新版制证、节目单和物料清单。 |
 
 ### 使用 Windows 桌面版
@@ -111,6 +115,7 @@ npm.cmd run build
 
 ## 数据与备份
 
+- **恢复前核对**　从设置导入 JSON 或恢复业务备份时，先核对新增、修改、删除的数量。确认后自动保存恢复前快照。需要撤销时，在「备份管理」找到对应的「恢复前」记录，核对后再次恢复。此操作也会覆盖之后的修改。
 - **存储位置**　桌面版默认工作目录是 `%APPDATA%\MediaArt-workbench\workbench`。源码版默认写入项目根目录，可在初始化账号和启动服务前设置 `WORKBENCH_HOME`。SQLite 数据库位于工作目录下的 `data/workbench.db`。
 - **完整迁移**　停用服务后复制整个工作目录和自定义归档、素材目录，保留隐藏文件。JSON 业务备份不包含附件。完整备份可能含账号和密码哈希，请妥善保管，恢复前另存一份可回退的副本。
 - **分享范围**　看板简报和项目报表省略选手明细、运单和收支金额。交付清单可能含姓名、运单和备注。标有「整批」的操作可能涉及其他项目，请先核对清单。

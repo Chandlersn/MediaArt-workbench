@@ -52,5 +52,11 @@ export function checkedHandoff(data, numbers) {
     const active = new Set(expected)
     if (review.some(n => !active.has(n))) throw new Error('旧组别与本批名单不一致，请重新核对。')
   }
+  if (data.reviewResults !== undefined) {
+    const active = new Set(expected)
+    if (!Array.isArray(data.reviewResults) || !data.reviewResults.every(item =>
+      item && typeof item.version === 'string' && item.version.trim() && active.delete(item.certNumber)
+    )) throw new Error('现场结果与本批名单不一致，请重新核对。')
+  }
   return data
 }

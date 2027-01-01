@@ -2,6 +2,8 @@
 
 ## 运行测试
 
+自动测算的浏览器用例见 [estimate-costs.spec.js](e2e/estimate-costs.spec.js)。示例核对工作餐差额 1,050 元、证书取数冲突、物料小数舍入和转报销后锁定。后端用例分别检查[来源权限](python/test_cost_sources.py)和[保存事务](python/test_cost_estimate_save.py)。[导出测试](unit/cost-estimates.test.js)覆盖首次金额和原始计量单位。
+
 Python 测试在收集模块之前设置临时 `WORKBENCH_HOME`、测试密钥和独立数据目录。数据库备份保存在对应临时库旁。新增测试请使用临时夹具，避免直接使用仓库的业务路径。
 
 [桌面首启与升级](python/test_desktop_runtime.py)覆盖首启、升级副本和异常中止。Windows x64 上该套件会生成独立运行环境，在 PATH 仅包含 System32 且 Python 环境变量无效的条件下，通过随机端口验证状态接口和首次登录。浏览器的 `review-regressions.spec.js` 覆盖财务图例和分页、单行晋级请求、过期删除、会话切换、CSV 重试及同号证书的搜索跳转。
@@ -55,11 +57,17 @@ node tests/integration/printpress-sheets.mjs 'C:\Program Files\批印坊\批印�
 
 ## 浏览器验收
 
+- [成绩草稿](e2e/score-drafts.spec.js)用两个标签页验证签到、记分、刷新恢复和同一出场记录冲突。[成绩接口](python/test_score_drafts.py)与[制证后复核](python/test_issued_review.py)检查同组名次变化和过期确认。
+- [待办导航](unit/task-navigation.test.js)校验项目、分类和批次边界。[首页](e2e/project-desk.spec.js)覆盖三组重复报名对比、首次编排与追加、签到后继续记分、补录证书、跨机构登记交付和签收。[看板](e2e/project-report.spec.js)核对 78 人到场、70 人已记分时待办仅列出 8 人。[扫码中断](e2e/delivery.spec.js)模拟已入库后丢失响应、未保存及收件机构不符同时发生。
+- [改分后的交接与打包](e2e/awards.spec.js)、[中断后续扫](e2e/delivery.spec.js)和[交付快照](python/test_delivery_review.py)核对 11 个字段、历史缺项、复核与已落库但响应丢失的请求。
+- [JSON 恢复保护](python/test_restore_preview.py)检查预览与提交间的变更、备份写入失败、恢复后回退、旧资料库兼容。[业务流程](e2e/business-workflow.spec.js)覆盖设置中两个恢复入口。
 [项目待办与万人检索](e2e/project-desk.spec.js)验证跨项目交付隔离、资料核对、迟到的响应、缺失项目和窄屏布局。检索用例创建 10,000 条模拟报名，记录新页面从导航到报名人数可见的时间，以及 30 个精确姓名从输入事件到结果更新后下一帧的中位数、P95 和最大耗时。测试按结果正确性判定，耗时供同机比较。配套的[项目查询测试](python/test_project_tasks.py)与[交付测试](python/test_delivery.py)覆盖跨项目重名、权限、旧文件和混合交付单。
 
 [外部工具验收](e2e/external-tools.spec.js)模拟桌面通信，使用临时后端检查拒绝授权、两个独立连接、名单修改、打开核对页、取消共享、配置展示与退出账号。
 
 [建项到报名](e2e/intake-flow.spec.js)覆盖项目和赛段传递、混合导入、切换默认值和手动取消勾选。[导入模板](e2e/import-templates.spec.js)验证模板读取已保存的常用字段，检查专业等级与参赛组别分别导入，并在设置变化后拦截过期提交。
+
+[现场报名核对](e2e/event-recovery.spec.js)用模拟的国赛 011 号和另一项目初赛 013 号复现误改，分别验证分开报名后制证、撤回误排并保留成绩、取消和重新核对。[接口测试](python/test_event_recovery.py)检查同名、缺失档案、权限、并发更改、晋级和已发证书的保护，以及写入失败时的整笔回滚。
 
 项目看板流程见 [project-report.spec.js](e2e/project-report.spec.js)。使用模拟项目核对出勤和签收进度、跳转到指定赛段和证书批次、Excel 导出内容、无权限时的栏目隐藏、过期请求和手动复制简报。在[报名测试](unit/intake.test.js)中另行检查[双语首页的 CSV 示例](../docs/examples/registration.csv)，确保空名单首次预览时只勾选两条记录。
 

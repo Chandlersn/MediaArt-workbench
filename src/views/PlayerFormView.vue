@@ -2,11 +2,20 @@
   <div class="player-form-page desk-page">
     <PageHeader :title="isEdit ? '编辑选手' : '添加选手'">
       <template #actions>
-        <button class="btn-secondary" @click="$router.push('/players')"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+        <button class="btn-secondary" @click="$router.push(taskReturn || '/players')">
+          <WorkspaceIcon name="back" :size="16" />{{ taskReturn?.path === '/' ? '返回重复报名' : '返回列表' }}
+        </button>
       </template>
     </PageHeader>
 
     <div class="form-page-content">
+      <div v-if="scheduled.length" class="schedule-note" role="status">
+        <strong>该选手已有出场编排</strong>
+        <span>改动姓名、机构、类别、等级、项目或赛段后，需要在赛事现场核对。另报项目请新增报名。</span>
+        <RouterLink v-for="slot in scheduled" :key="slot.id" :to="reviewRoute(slot)">
+          查看{{ slot.projectName }} · {{ slot.stage }} · {{ String(slot.position).padStart(3, '0') }} 号
+        </RouterLink>
+      </div>
       <div class="form-section">
         <h3>基本信息</h3>
         <div class="form-grid">
@@ -75,7 +84,7 @@
       <ExtraFieldsEditor v-if="formReady" v-model="custom.rows" v-model:defaults="custom.defaults" scope="players" :disabled="saving" />
 
       <div class="form-actions">
-        <button class="btn-secondary" @click="$router.push('/players')">取消</button>
+        <button class="btn-secondary" @click="$router.push(taskReturn || '/players')">取消</button>
         <button class="btn-primary" @click="handleSave" :disabled="!formReady || saving || playerStore.loading || !formData.name">
           {{ isEdit ? '保存修改' : '添加选手' }}
         </button>
@@ -92,7 +101,9 @@ import { useRouter, useRoute } from 'vue-router'
 import { usePlayerStore, useProjectStore, useOrganizationStore } from '../stores'
 import * as dataService from '../services/dataService.js'
 import { stageError, stagesFor, withHistory } from '../utils/stages.js'
+import { playerTaskReturn } from '../utils/playerTasks.js'
 import { required, phone, idCard, validate } from '../utils/formValidator'
+import { useConfirmDialog } from '../composables/useConfirmDialog.js'
 import { useToast } from '../composables/useToast'
 import CustomSelect from '../components/CustomSelect.vue'
 import ArtCategorySelect from '../components/ArtCategorySelect.vue'
@@ -101,6 +112,7 @@ import ExtraFieldsEditor from '../components/ExtraFieldsEditor.vue'
 import { useExtraFields } from '../composables/useExtraFields.js'
 const custom = useExtraFields('players')
 const { success, error, warning } = useToast()
+const { confirm } = useConfirmDialog()
 
 const router = useRouter()
 const route = useRoute()
@@ -110,6 +122,7 @@ const orgStore = useOrganizationStore()
 
 const editId = route.params.id
 const isEdit = computed(() => !!editId)
+const taskReturn = computed(() => isEdit.value && playerTaskReturn(route.query))
 const formReady = ref(false)
 const saving = ref(false)
 const choices = ref(null)
@@ -131,6 +144,10 @@ const formData = ref({
   note: ''
 })
 
+const scheduled = computed(() => choices.value?.scheduledEntries || [])
+const reviewRoute = slot => ({ path: '/events', query: {
+  project: slot.projectId, stage: slot.stage, review: slot.id
+} })
 const projects = computed(() => choices.value?.projects ?? projectStore.projects)
 const organizations = computed(() => choices.value?.organizations ?? orgStore.organizations)
 const categoryNames = computed(() => artCategories(
@@ -222,12 +239,23 @@ const handleSave = async () => {
   saving.value = true
   try {
     const { fields, defaults } = custom.collect()
+    const next = { ...formData.value, category, extraFields: fields }
+    const keys = ['name', 'category', 'level', 'orgId', 'stage', 'projectId']
+    const affected = scheduled.value.find(slot => keys.some(key =>
+      (next[key] || '') !== (choices.value.player[key] || '') && (next[key] || '') !== slot[key]))
+    if (affected && !await confirm({
+      title: '这次修改会影响现场编排',
+      message: '「' + affected.projectName + '」' + affected.stage + ' 的 ' +
+        String(affected.position).padStart(3, '0') + ' 号需要核对后才能继续操作。出场号、签到和成绩会保留。另报项目请取消并新增报名。',
+      confirmText: '保存并核对', cancelText: '返回修改'
+    })) return
     await playerStore.savePlayer(
-      { ...formData.value, category, extraFields: fields }, defaults,
+      next, defaults,
       isEdit.value ? choices.value?.player : undefined
     )
     success('保存成功')
-    await router.push({ path: '/players', query: { project: route.query.project } })
+    const back = taskReturn.value || { path: '/players', query: { project: route.query.project } }
+    await router.push(affected ? reviewRoute(affected) : back)
   } catch (e) {
     console.error('保存失败:', e)
     error('保存失败：' + e.message)
@@ -238,6 +266,10 @@ const handleSave = async () => {
 </script>
 
 <style scoped>
+.schedule-note { display: flex; flex-wrap: wrap; gap: 6px 12px; background: var(--bg-secondary);
+  color: var(--text-secondary); font-size: 14px; line-height: 1.65; padding: 12px 16px; margin-bottom: 16px;
+  border-radius: 10px; overflow-wrap: anywhere; }
+.schedule-note a { color: var(--accent); }
 .custom-stage { display: flex; align-items: center; gap: 6px; }
 .custom-stage input { flex: 1; min-width: 0; }
 </style>

@@ -40,6 +40,7 @@
         >
         <span class="space"></span>
         <template v-if="editable && projects.length">
+          <button class="btn-secondary" @click="openEstimate()">自动测算</button>
           <button
             v-for="kind in kinds"
             :key="kind"
@@ -281,6 +282,9 @@
                   <b>{{ r.title }}</b
                   ><small>{{ names.get(r.projectId) }} {{ r.costDetail.stage }}</small>
                   <small v-if="r.costDetail.memo">{{ r.costDetail.memo }}</small>
+                  <small v-if="r.costDetail.estimate">
+                    {{ estimateSource(r.costDetail.estimate) }} · {{ r.costDetail.estimate.capturedAt.slice(0, 16).replace('T', ' ') }}
+                  </small>
                   <button
                     v-if="r.costDetail.planId"
                     class="link source-link"
@@ -298,7 +302,8 @@
                 </td>
                 <td class="num">
                   <b>{{ money(cents(r.amount)) }}</b
-                  ><small v-if="r.costDetail.kind !== '报销'"
+                  ><small v-if="r.costDetail.estimate">{{ estimateFormula(r.costDetail.estimate, r.costDetail.unit) }}</small>
+                  <small v-else-if="r.costDetail.kind !== '报销'"
                     >{{ r.costDetail.qty }} × {{ r.costDetail.times
                     }}{{ chargeUnitName(r.costDetail) }} × {{ r.costDetail.unit
                     }}{{ r.costDetail.extra ? ' + ' + r.costDetail.extra : '' }}</small
@@ -355,7 +360,8 @@
                     <template
                       v-if="['待核对', '测算'].includes(r.costDetail.status) && !linked.has(r.id)"
                     >
-                      <button class="link" @click="edit(r.costDetail.kind, r)">编辑</button>
+                      <button v-if="r.costDetail.estimate" class="link" @click="openEstimate(r)">重新测算</button>
+                      <button v-else class="link" @click="edit(r.costDetail.kind, r)">编辑</button>
                       <button
                         class="link over"
                         v-if="user.can('finances', 'delete')"
@@ -383,6 +389,8 @@
       :can-edit="editable"
       @close="libraryOpen = false"
     />
+    <CostEstimate v-if="estimate" :project-id="estimate.projectId" :projects="projects"
+      :initial="estimate.initial" :catalog="libraryItems" @close="estimate = null" @saved="estimated" />
     <CostEditor
       v-if="editor"
       v-bind="editor"
@@ -441,6 +449,8 @@ import PageHeader from '../components/PageHeader.vue'
 import DeskMetric from '../components/DeskMetric.vue'
 import Modal from '../components/Modal.vue'
 import CostEditor from '../components/CostEditor.vue'
+import CostEstimate from '../components/CostEstimate.vue'
+import { estimateFormula, estimateSource } from '../utils/costEstimates.js'
 import CostDirectory from '../components/CostDirectory.vue'
 import { mergeCatalog } from '../utils/costCatalog.js'
 import { useFinanceStore } from '../stores/finance'
@@ -574,6 +584,16 @@ async function drill(criteria, nextStatus) {
   queuePanel.value?.scrollIntoView({ block: 'start' })
 }
 const editor = ref(null)
+const estimate = ref(null)
+function openEstimate(record) {
+  estimate.value = { projectId: record?.projectId || pid.value, initial: record?.costDetail.estimate }
+}
+async function estimated(id) {
+  estimate.value = null
+  pid.value = id
+  await drill({ kind: '测算' })
+  toast.success('已保存项目测算，收支流水未变动')
+}
 function edit(kind, original) {
   editor.value = original ? { kind, original } : { kind, defaults: defaults.value }
 }
@@ -697,6 +717,11 @@ onMounted(async () => {
     if (kinds.includes(route.query.create) && editable.value && projects.value.length) {
       edit(route.query.create)
       router.replace({ path: '/finance/costs', query: { project: pid.value || undefined } })
+    } else if (route.query.estimate === 'supply' && pid.value && editable.value &&
+               typeof route.query.list === 'string' && route.query.list) {
+      const initial = { kind: 'supply', sourceId: route.query.list }
+      await router.replace({ path: '/finance/costs', query: { project: pid.value } })
+      estimate.value = { projectId: pid.value, initial }
     }
     ready.value = true
   } catch (e) {

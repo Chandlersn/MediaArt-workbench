@@ -34,6 +34,7 @@ import {
   usesScores
 } from '../utils/homeGuide.js'
 import { sceneFor } from '../utils/projectScenes.js'
+import { taskLink } from '../utils/taskNavigation.js'
 import WorkspaceIcon from './WorkspaceIcon.vue'
 
 const props = defineProps({
@@ -63,7 +64,7 @@ const step = computed(() => {
     return {
       title: t.scope + ' · ' + t.value + ' ' + t.unit + t.name,
       hint: readOnly ? '可在对应页面查看明细，修改请联系项目负责人。' : t.hint,
-      to: t.target,
+      to: taskLink(t.target, 'desk'),
       action: readOnly ? '查看明细' : t.label
     }
   }

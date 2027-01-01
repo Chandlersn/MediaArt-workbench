@@ -30,7 +30,7 @@
             <td>{{ r.number }}</td><td class="ev-no">{{ scoreText(r.score) || '—' }}</td>
             <td>
               <span v-if="r.advancedTo" class="ev-tag present">晋级 · {{ r.advancedTo }}</span>
-              <span v-else-if="r.changed" class="ev-caution">名单有变化</span>
+              <button v-else-if="r.changed" :disabled="busy" type="button" class="ev-link ev-review" :aria-label="'核对 ' + r.number + ' 号报名'" @click="emit('review', r.id)">核对报名</button>
               <span v-else>{{ eligible(r) ? '已记分' : r.attendance === 'present' ? '待记分' : attendanceNames[r.attendance] }}</span>
             </td>
           </tr>
@@ -56,6 +56,7 @@ import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
 import { useToast } from '../../composables/useToast.js'
 import { nextStage, stageError, stageKey } from '../../utils/stages.js'
 
+const emit = defineEmits(['review'])
 const props = defineProps({ run: Object, rows: Array, submit: Function, busy: Boolean, editable: Boolean, stageNames: Array })
 const { confirm } = useConfirmDialog()
 const toast = useToast()

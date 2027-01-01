@@ -22,7 +22,7 @@ test('证书按机构核对、分次交付、备份、签收、作废与自取',
   const sample = {
     certSettings: { sessionMeta: { winter: { name: '冬季展演 · 省赛' }, spring: { name: '春季展演' } } },
     certificates: [
-      cert(1, '周林', '晨光', '金奖'), cert(2, '李珊', '小溪', '银奖'),
+      { ...cert(1, '周林', '晨光', '金奖'), groupName: '少年组' }, cert(2, '李珊', '小溪', '银奖'),
       { ...cert(3, '许远', '海岸', '银奖', '青禾分校'), receivingOrg: '青禾艺术' },
       cert(4, '刘冬', '青山', '金奖', '星辰画室'), cert(5, '高婉', '黎明', '退赛'),
       cert(6, '张田', '花园', '铜奖', ''), { ...cert(1, '同号选手', '飞鸟', '金奖'), sessionId: 'spring' }
@@ -55,9 +55,31 @@ test('证书按机构核对、分次交付、备份、签收、作废与自取',
     await expect(feedback).toContainText('机构不符')
     await scan('ZS-0005')
     await expect(feedback).toContainText('退赛')
+    // The first scan reaches SQLite, then its response is lost while a second scan waits.
+    let release
+    const held = new Promise(resolve => { release = resolve })
+    const requests = []
+    await page.route('**/api/data/delivery', async route => {
+      requests.push(route.request().postDataJSON().certNumber)
+      if (requests.length > 1) return route.continue()
+      await route.fetch()
+      await held
+      await route.abort()
+    })
     await scan('ZS-0001')
     await scan('ZS-0002')
+    await scan('ZS-0004')
+    release()
+    await expect(page.locator('.dl-review')).toContainText('台账已符合，无需重复操作 · ZS-0001')
+    await expect(page.locator('.dl-review')).toContainText('ZS-0004 · 收件机构不符')
+    await button('仅重试未保存的 1 份').click()
     await expect(feedback).toContainText('李珊')
+    await expect(page.locator('.dl-review')).toContainText('ZS-0004 · 收件机构不符')
+    await expect(field).toBeDisabled()
+    await button('已核对').click()
+    await expect(field).toBeEnabled()
+    expect(requests).toEqual(['ZS-0001', 'ZS-0002'])
+    await page.unroute('**/api/data/delivery')
     await scan('ZS-0002')
     await expect(feedback).toContainText('请勿重复装入')
     await page.locator('.dl-table tr').filter({ hasText: '周林' }).getByText('撤回').click()
@@ -83,6 +105,9 @@ test('证书按机构核对、分次交付、备份、签收、作废与自取',
     await expect(page.locator('.dl-record')).toContainText('001987')
     const state = await backup()
     expect(state.deliveries[0].manifest).toHaveLength(2)
+    expect(state.deliveries[0].manifest[0].groupName).toBe('少年组')
+    state.certificates.find(c => c.certNumber === 'ZS-0001' && c.sessionId === 'winter').groupName = '青年组'
+    await send('/api/data/import', { data: { certificates: state.certificates } })
     expect(state.certificates.filter(c => c.packed === '已打包')).toHaveLength(2)
     expect(state.certificates.find(c => c.sessionId === 'spring').packed).toBe('待核对')
     await page.goto('/#/')
@@ -95,6 +120,7 @@ test('证书按机构核对、分次交付、备份、签收、作废与自取',
     await expect(page.locator('.dl-record')).toContainText('已签收')
     await button('查看明细').click()
     await expect(page.locator('.dl-table tbody tr')).toHaveCount(2)
+    await expect(page.locator('.dl-table tbody tr').first()).toContainText('少年组 → 青年组')
     await button('作废此单').click()
     await button('确认作废').click()
     await expect(page.locator('.dl-record')).toContainText('已作废')
@@ -115,6 +141,9 @@ test('证书按机构核对、分次交付、备份、签收、作废与自取',
     expect(ledger[1][4]).toBe('已签收')
     expect(ledger[2][7]).toBe('001987')
     expect(ledger[2][4]).toBe('已作废')
+    const manifest = XLSX.utils.sheet_to_json(file.Sheets['交付明细'], { header: 1 })
+    expect(manifest[1][manifest[0].indexOf('组别')]).toBe('青年组')
+    expect(manifest[3][manifest[0].indexOf('组别')]).toBe('少年组')
     await page.getByLabel('证书批次').selectOption('spring')
     await expect(page.locator('.dl-empty')).toContainText('暂无交付记录')
     await button('按机构打包').click()

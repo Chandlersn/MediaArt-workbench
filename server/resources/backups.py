@@ -1,5 +1,6 @@
 """Business backup lifecycle and legacy migration. The router handles authorization."""
 from datetime import datetime
+import hashlib
 import json
 import logging
 import os
@@ -7,7 +8,8 @@ import re
 from typing import Any, Dict, List, Tuple
 import uuid
 
-from server.database.db import WRITABLE_SECTIONS
+from server.database.db import SnapshotBackupError, SnapshotConflictError, WRITABLE_SECTIONS
+from server.database.libraries import LEGACY_BUCKETS
 from server.database.maintenance import atomic_json, backup_scope, publish_backup
 from server.resources.file_names import valid_entity_name
 from server.resources.http import _json_body, _ok
@@ -28,12 +30,52 @@ def _split_backup_name(name: str) -> Tuple[str, str]:
     return date, f"{hh}:{mm}:{ss or '00'}"
 
 
+def _preview_version(current, restore, source, name):
+    # Bind the confirmation to both the live snapshot and the proposed restore.
+    # The source revisions only serve legacy imports, never concurrency checks.
+    payload = [current['_revisions'], restore, source.get('knowledge'), name]
+    text = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def _records(key, value, legacy=False):
+    """Comparable entries by stable identity. Settings count top-level keys."""
+    if key == 'certificates':
+        return {(str(row.get('sessionId', row.get('session_id', ''))),
+                 str(row.get('certNumber', row.get('cert_number')))): row for row in value}
+    if key == 'costCatalog':
+        value = value['items']
+    if key == 'knowledge':
+        # A backup predating custom libraries only replaces the legacy buckets.
+        return {(kind, str(row['id'])): row for kind, rows in value.items()
+                if not legacy or kind in LEGACY_BUCKETS for row in rows}
+    if isinstance(value, list):
+        return {str(row['id']): row for row in value}
+    return value
+
+
+def _changes(key, current, restore, exact_restore):
+    legacy = key == 'knowledge' and 'libraries' not in restore and not exact_restore
+    before, after = _records(key, current, legacy), _records(key, restore, legacy)
+    shared = before.keys() & after.keys()
+    return {'key': key, 'added': len(after) - len(shared), 'removed': len(before) - len(shared),
+            'updated': sum(before[k] != after[k] for k in shared)}
+
+
+def _has_admin(users):
+    return isinstance(users, list) and any(
+        isinstance(user, dict) and user.get('role') == 'admin'
+        and user.get('isActive', user.get('is_active', 1)) in (1, '1')
+        and user.get('username') and user.get('password')
+        for user in users)
+
+
 class BackupService:
     def __init__(self, store, directory):
         self.store = store
         self.directory = directory
 
-    def restore_payload(self, payload):
+    def restore_payload(self, payload, *, preview=False, options=None, name=''):
         if not isinstance(payload, dict) or not payload:
             return _ok({'success': False, 'message': '备份必须是包含业务数据的 JSON 对象'}, 400)
         payload = dict(payload)
@@ -42,13 +84,48 @@ class BackupService:
         restore = {k: v for k, v in payload.items() if k in WRITABLE_SECTIONS}
         if not restore:
             return _ok({'success': False, 'message': '备份中没有可恢复的业务数据'}, 400)
+        # An operator must still be able to open Backup Manager to undo the restore.
+        if ('users' in restore and not _has_admin(restore['users'])
+                and self.store.db.fetchval("SELECT 1 FROM users WHERE role='admin' AND is_active=1 LIMIT 1")):
+            return _ok({'success': False, 'message': '备份中的账号没有可用管理员，恢复后将无法回退。请核对账号或仅导入业务数据。'}, 400)
         # 旧版导出没有包含全部数据域：只恢复备份实际提供的段，缺失段保持原样。
-        restore['_snapshot'] = True
         source = payload.get('_revisions')
-        if not self.store.save_all_data(restore, import_revisions=source if isinstance(source, dict) else {}):
+        source = source if isinstance(source, dict) else {}
+        exact_restore = name.startswith('pre_restore_json_')
+        if preview:
+            try:
+                self.store._validate_snapshot(restore)
+                current = self.store.load_all_data()
+                version = _preview_version(current, restore, source, name)
+                sections = [_changes(key, current[key], restore[key], exact_restore) for key in sorted(restore)]
+            except (ValueError, TypeError, KeyError, RecursionError):
+                return _ok({'success': False, 'message': '备份数据格式无效，无法预览'}, 400)
+            return _ok({'success': True, 'previewVersion': version, 'sections': sections,
+                        'preservedSections': sorted(WRITABLE_SECTIONS.difference(restore))})
+
+        options = options or {}
+        rollback = datetime.now().strftime('pre_restore_json_%Y-%m-%d_%H-%M-%S_') + uuid.uuid4().hex[:8]
+
+        def protect(current):
+            if ('previewVersion' in options and
+                    options['previewVersion'] != _preview_version(current, restore, source, name)):
+                raise SnapshotConflictError(restore)
+            self.store._validate_snapshot(current)
+            with publish_backup(self.directory, rollback, 'workbench_data.json') as stage:
+                atomic_json(stage / 'workbench_data.json', current)
+
+        try:
+            saved = self.store.save_all_data({**restore, '_snapshot': True}, import_revisions=source,
+                                             before_restore=protect, exact_restore=exact_restore)
+        except SnapshotConflictError:
+            return _ok({'success': False, 'message': '预览后本机数据或备份已变化，请重新预览，当前数据未覆盖'}, 409)
+        except SnapshotBackupError:
+            logger.exception('无法保存恢复前的业务快照')
+            return _ok({'success': False, 'message': '无法创建恢复前备份，已停止恢复。请检查可用空间和目录权限。'}, 500)
+        if not saved:
             return _ok({'success': False, 'message': '备份字段或关联数据无效，未修改任何现有数据'}, 400)
         return _ok({'success': True, 'message': '业务数据已恢复',
-                    'restoredSections': sorted(k for k in restore if not k.startswith('_'))})
+                    'rollbackBackup': rollback, 'restoredSections': sorted(restore)})
 
     def backup(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
         """直接从服务端的一致快照创建业务数据备份，不信任客户端缓存。"""
@@ -100,9 +177,13 @@ class BackupService:
                 })
         return _ok({'success': True, 'backups': backups})
 
-    def restore(self, request_context: Dict[str, Any]) -> Dict[str, Any]:
+    def restore(self, request_context: Dict[str, Any], *, preview=False) -> Dict[str, Any]:
         """服务端校验后恢复备份中所有业务段；SQLite 备份通过在线备份 API 恢复。"""
         payload = _json_body(request_context)
+        if preview and isinstance(payload, dict) and 'data' in payload:
+            if 'backup_name' in payload:
+                return _ok({'success': False, 'message': '请只选择一个恢复来源'}, 400)
+            return self.restore_payload(payload['data'], preview=True)
         raw_name = (payload or {}).get('backup_name', '') if isinstance(payload, dict) else ''
         if not valid_entity_name(raw_name) or raw_name.startswith('.'):
             return _ok({'success': False, 'message': '备份名称无效'}, 400)
@@ -118,6 +199,8 @@ class BackupService:
         if payload.get('scope', scope) != scope:
             return _ok({'success': False, 'message': '备份类型发生变化，请重新确认'}, 409)
         if scope == 'database':
+            if preview or 'previewVersion' in payload:
+                return _ok({'success': False, 'message': '整库备份需要单独确认，不能按 JSON 快照恢复'}, 400)
             from server.database.migrate import DataMigrator
             if DataMigrator().rollback_from_backup(name):
                 return _ok({'success': True, 'scope': scope, 'message': '数据库已恢复'})
@@ -128,7 +211,7 @@ class BackupService:
                 data = json.load(f)
         except (OSError, ValueError):
             return _ok({'success': False, 'message': '备份文件损坏，已中止恢复'}, 400)
-        response = self.restore_payload(data)
+        response = self.restore_payload(data, preview=preview, options=payload, name=name)
         response['body']['scope'] = scope
         return response
 

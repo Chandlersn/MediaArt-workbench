@@ -47,9 +47,11 @@
 .delivery .dl-groups button[aria-pressed=true],.delivery .dl-last { background:color-mix(in srgb,var(--dl-accent) 9%,var(--dl-bg)); }
 .delivery .dl-groups button[aria-pressed=true] { color:var(--dl-accent); box-shadow:inset 3px 0 var(--dl-accent); }
 .delivery .dl-groups small,.delivery td small { display:block; margin-top:4px; }
+.delivery .dl-task { padding:10px 16px; margin-bottom:12px; color:var(--dl-accent); background:var(--accent-light); border-radius:10px; }
 .delivery .dl-scan { margin-top:16px; }
 .delivery .dl-scan input { flex:1 1 220px; padding:11px 12px; font-size:15px; border-color:var(--dl-accent); }
 .delivery .dl-feedback { color:var(--dl-accent); font-size:13px; margin:8px 0 18px; }
+.delivery .dl-feedback .dl-link { margin-left:10px; padding:0; text-decoration:underline; }
 .delivery .dl-warning { color:var(--danger,#b64626); }
 .delivery .dl-filter input { width:275px; }
 .delivery .dl-dispatch { padding:14px; border-radius:8px; background:var(--dl-soft); display:grid;
@@ -70,6 +72,12 @@
 .delivery .dl-state.sent,.delivery .dl-state.missing { background:var(--warning-light); color:var(--warning); }
 .delivery .dl-state.received,.delivery .dl-state.delivered { background:var(--success-light); color:var(--success); }
 .delivery .dl-record { border-bottom:1px solid var(--dl-line); padding:18px 0; }
+.delivery .dl-record summary { margin-top:6px; cursor:pointer; color:var(--dl-accent); font-size:13px; }
+.delivery .dl-field { margin-top:5px; }
+.delivery td.dl-compare { min-width:160px; white-space:normal; }
+.delivery .dl-review { padding:12px 16px; border-radius:8px; background:var(--warning-light); margin:12px 0; }
+.delivery .dl-review p { margin:4px 0 8px; }
+.delivery .dl-review ul { margin:6px 0; padding-left:20px; max-height:144px; overflow:auto; }
 .delivery .dl-times { margin:6px 0; gap:18px; }
 .delivery .strip { margin-top:12px; justify-content:flex-end; }
 .delivery .strip span:first-child { margin-right:auto; color:var(--dl-muted); }

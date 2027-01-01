@@ -5,6 +5,8 @@
       :count="notificationCount" :notifications="showNotifications"
       @notifications="toggleNotifications" @login="showLogin = true" @logout="handleLogout" />
     <main class="main-content" :inert="drawer && !isPublicRoute">
+      <TaskNavigation v-if="loggedIn && !isPublicRoute && route.query.origin" ref="taskNavigation"
+        :key="sessionId + route.fullPath" />
       <router-view v-slot="{ Component }">
         <component v-if="loggedIn || !route.meta.requiresAuth" :is="Component" :key="sessionId + (route.name === 'LibraryNew' ? route.fullPath : route.path)" />
       </router-view>
@@ -55,6 +57,7 @@ import Message from './components/Message.vue'
 import NotificationPanel from './components/NotificationPanel.vue'
 import { notificationService } from './services/notificationService.js'
 import WorkspaceShell from './components/WorkspaceShell.vue'
+import TaskNavigation from './components/TaskNavigation.vue'
 import { useToast } from './composables/useToast'
 
 import { getCurrentUser, isAuthenticated, logout } from './services/auth'
@@ -163,6 +166,8 @@ provide('workspaceDate', currentDateStr)
 // Only the active page can supply a verified project to the shell.
 const workspaceProject = ref('')
 provide('workspaceProject', workspaceProject)
+const taskNavigation = ref(null)
+provide('finishProjectTask', () => taskNavigation.value?.finish())
 watch([sessionId, () => route.path], () => { workspaceProject.value = '' }, { flush: 'sync' })
 
 const updateCurrentDate = () => {

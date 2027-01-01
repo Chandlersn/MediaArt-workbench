@@ -30,7 +30,7 @@ describe('场景化概览', () => {
     assert.equal(tasks[0].name, '待编排')
     assert.deepEqual(training.target, {
       path: '/events',
-      query: { project: '课程&2', stage: '三年级周末班', tab: 'plan' }
+      query: { project: '课程&2', stage: '三年级周末班', tab: 'plan', task: 'unscheduled' }
     })
     assert.equal(suggestedTask(tasks, '已归档', '培训活动'), null)
   })

@@ -76,11 +76,11 @@ export const useFinanceStore = defineStore('finance', () => {
       })
     } catch (e) { console.warn('记录审计日志失败:', e) }
   })
-  const persist = async (candidate, entries) => {
+  const persist = async (candidate, entries, estimate) => {
     const items = catalogRevision && entries?.length ? captureCatalog(catalog.value, entries) : catalog.value
     const changed = items !== catalog.value
     dataService.setData('finances', candidate, revision)
-    const result = await dataService.save(changed ? catalogUpdate(items) : undefined)
+    const result = await dataService.save(changed ? catalogUpdate(items) : undefined, estimate)
     if (changed) acceptCatalog(items, result)
     revision = result._revisions?.finances ?? revision
     financeRecords.value = candidate
@@ -141,7 +141,7 @@ export const useFinanceStore = defineStore('finance', () => {
   })
 
   // One revision check and one snapshot for the whole batch.
-  const saveCosts = (rows, action) => mutate(async () => {
+  const saveCosts = (rows, action, estimate) => mutate(async () => {
     await ensureLoaded()
     loading.value = true
     try {
@@ -159,7 +159,7 @@ export const useFinanceStore = defineStore('finance', () => {
           candidate[index] = row
         }
       }
-      await persist(candidate, rows.filter(row => !row.id))
+      await persist(candidate, estimate ? [] : rows.filter(row => !row.id), estimate)
       try {
         await useAuditLogStore().addLog({
           action: 'update_finance', actionType: 'update', target: '财务',

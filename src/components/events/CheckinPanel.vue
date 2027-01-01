@@ -20,7 +20,7 @@
         <tbody>
           <tr v-for="r in visible" :key="r.id">
             <td class="ev-no">{{ r.number }}</td><td>{{ r.time }}</td>
-            <td><RouterLink :to="'/players/' + encodeURIComponent(r.playerId)">{{ r.name }}</RouterLink></td><td>{{ r.orgName || '—' }}</td>
+            <td><template v-if="r.changed">{{ r.name }}</template><RouterLink v-else :to="'/players/' + encodeURIComponent(r.playerId)">{{ r.name }}</RouterLink></td><td>{{ r.orgName || '—' }}</td>
             <td>{{ r.category || '—' }}</td><td>{{ r.level || '—' }}</td>
             <td>
               <span class="ev-tag" :class="r.attendance">{{ attendanceNames[r.attendance] }}</span>
@@ -28,7 +28,7 @@
             </td>
             <td v-if="editable">
               <span v-if="r.advancedTo">已晋级 · {{ r.advancedTo }}</span>
-              <span v-else-if="r.changed" class="ev-caution">名单有变化</span>
+              <button v-else-if="r.changed" :disabled="busy" type="button" class="ev-link ev-review" :aria-label="'核对 ' + r.number + ' 号报名'" @click="emit('review', r.id)">核对报名</button>
               <span v-else-if="r.score != null" class="ev-sub">已记分</span>
               <template v-else>
                 <button v-if="r.attendance !== 'present'" :disabled="busy" class="btn-primary btn-sm" @click="mark(r, 'present')">签到</button>
@@ -50,15 +50,19 @@ import { attendanceNames, matchesEntry } from '../../utils/eventDay.js'
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
 import PageStrip from '../intake/PageStrip.vue'
 
-const props = defineProps({ rows: Array, editable: Boolean, busy: Boolean, submit: Function })
+const emit = defineEmits(['review'])
+const props = defineProps({ rows: Array, task: Object, editable: Boolean, busy: Boolean, submit: Function })
 const { confirm } = useConfirmDialog()
 const search = ref(null)
 const keyword = ref('')
 const feedback = ref('')
-const filter = ref('')
+const filter = ref(props.task ? 'pending' : '')
 const page = ref(1)
 const size = 30
-const filtered = computed(() => props.rows.filter(row => (!filter.value || filter.value === row.attendance) && matchesEntry(row, keyword.value)))
+const filtered = computed(() => {
+  if (props.task && filter.value === 'pending') return props.task.rows.filter(row => matchesEntry(row, keyword.value))
+  return props.rows.filter(row => (!filter.value || filter.value === row.attendance) && matchesEntry(row, keyword.value))
+})
 const pending = computed(() => filtered.value.filter(r => !r.changed && r.attendance === 'pending'))
 const visible = computed(() => filtered.value.slice((page.value - 1) * size, page.value * size))
 watch([keyword, filter], () => { page.value = 1 })
@@ -70,7 +74,11 @@ function enter(e) {
     return
   }
   const row = matches[0]
-  if (row.changed || row.attendance !== 'pending') {
+  if (row.changed) {
+    emit('review', row.id)
+    return
+  }
+  if (row.attendance !== 'pending') {
     feedback.value = '该选手的名单或签到状态已变化，请核对后手动操作。'
     return
   }
@@ -80,7 +88,7 @@ async function mark(row, state, byKeyboard = false) {
   const reply = await props.submit('attendance', { ids: [row.id], attendance: state })
   if (!reply) return
   feedback.value = [row.number, row.name, row.orgName, attendanceNames[state], reply.checkedAt?.slice(11)].filter(Boolean).join(' · ')
-  if (byKeyboard) {
+  if (byKeyboard || (props.task && filter.value === 'pending' && keyword.value && !filtered.value.length)) {
     keyword.value = ''
     await nextTick()
     search.value?.focus()
@@ -90,6 +98,9 @@ async function absent() {
   const ids = pending.value.map(r => r.id)
   if (!ids.length || !await confirm({ title: '批量标记缺席', confirmText: '确认缺席',
     message: '将当前筛选范围内全部 ' + ids.length + ' 位待签到选手标为缺席，包含其他分页。可逐人撤销。' })) return
-  if (await props.submit('attendance', { ids, attendance: 'absent' })) feedback.value = '已标记 ' + ids.length + ' 人缺席'
+  if (await props.submit('attendance', { ids, attendance: 'absent' })) {
+    feedback.value = '已标记 ' + ids.length + ' 人缺席'
+    if (props.task && filter.value === 'pending' && !filtered.value.length) keyword.value = ''
+  }
 }
 </script>

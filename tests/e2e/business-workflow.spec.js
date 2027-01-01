@@ -211,21 +211,66 @@ test('创建项目与选手、收集资料、同步证书、交接名单并恢�
     await page.goto('/#/settings')
     await page.getByRole('button', { name: '备份管理', exact: true }).click()
     await page.getByTitle(backupName, { exact: true }).getByRole('button', { name: '恢复', exact: true }).click()
-    await expect(page.locator('.confirm-dialog')).toContainText(backupName)
+    const preview = page.getByRole('dialog', { name: '核对恢复范围' })
+    await expect(preview).toContainText(backupName)
+    await expect(preview.getByRole('row', { name: '项目 0 1 0' })).toBeVisible()
+    expect((await snapshot(page)).projects[0].name).toBe('备份后修改的名称')
     const restored = page.waitForResponse(r => r.url().endsWith('/api/data/restore'))
     const reloaded = page.waitForEvent('load')
-    await page.locator('.confirm-dialog').getByRole('button', { name: '确定', exact: true }).click()
+    await preview.getByRole('button', { name: '确认恢复' }).click()
     const restoredResponse = await restored
     expect(restoredResponse.status()).toBe(200)
     expect(restoredResponse.request().postDataJSON().backup_name).toBe(backupName)
+    expect(restoredResponse.request().postDataJSON().previewVersion).toBeTruthy()
     await reloaded
     await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeVisible()
+    await expect(page.locator('.restore-receipt')).toContainText('pre_restore_json_')
+    await page.getByRole('button', { name: '查看恢复前备份' }).click()
+    const recent = page.locator('.backup-item.recent')
+    await expect(recent).toContainText('恢复前')
+    await expect(page.locator('.restore-receipt')).toContainText(await recent.getAttribute('title'))
+    await page.getByRole('dialog', { name: '备份管理' }).getByRole('button', { name: '关闭', exact: true }).click()
     const data = await snapshot(page)
     expect(data.projects[0].name).toBe('浏览器验收项目')
     expect(data.players[0].id).toBe(playerId)
     expect(data.certificates[0].certNumber).toBe(certificateNumber)
     expect(data.certificates[0].sessionId).toBe(sessionId)
     expect(data.certificates[0].projectId).toBe(projectId)
+  })
+
+  await test.step('导入部分 JSON 时先预览并保留未提供的数据，取消不会改写本机', async () => {
+    const before = await snapshot(page)
+    const projects = before.projects.map(p => ({ ...p, name: '导入预览项目' }))
+    const chooseFile = async () => {
+      const picker = page.waitForEvent('filechooser')
+      await page.getByRole('button', { name: '导入数据', exact: true }).click()
+      await (await picker).setFiles({ name: '部分项目.json', mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify({ projects })) })
+    }
+    const preview = page.getByRole('dialog', { name: '核对恢复范围' })
+    await chooseFile()
+    await expect(preview.getByRole('row', { name: '项目 0 1 0' })).toBeVisible()
+    await preview.getByText('其他数据范围').click()
+    await expect(preview.locator('details')).toContainText('证书')
+    await preview.getByRole('button', { name: '取消' }).click()
+    expect((await snapshot(page)).projects[0].name).toBe('浏览器验收项目')
+    await chooseFile()
+    const imported = page.waitForResponse(r => r.url().endsWith('/api/data/import'))
+    const reloaded = page.waitForEvent('load')
+    await preview.getByRole('button', { name: '确认恢复' }).click()
+    expect((await imported).request().postDataJSON().previewVersion).toBeTruthy()
+    await reloaded
+    await expect(page.locator('.restore-receipt')).toContainText('pre_restore_json_')
+    const after = await snapshot(page)
+    expect(after.projects[0].name).toBe('导入预览项目')
+    expect(after.certificates).toEqual(before.certificates)
+    // Leave the shared E2E fixture in its original state, exercising the rollback shortcut.
+    await page.getByRole('button', { name: '查看恢复前备份' }).click()
+    await page.locator('.backup-item.recent').getByRole('button', { name: '恢复', exact: true }).click()
+    const rolledBack = page.waitForEvent('load')
+    await preview.getByRole('button', { name: '确认恢复' }).click()
+    await rolledBack
+    expect((await snapshot(page)).projects[0].name).toBe('浏览器验收项目')
   })
 
   await test.step('退出登录后首页清空业务展示且不再请求受保护数据', async () => {

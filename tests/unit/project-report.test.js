@@ -28,7 +28,7 @@ describe('项目看板', () => {
     assert.ok(tasks.slice(0, 3).every(t => t.attention))
     assert.equal(task('待打包'), undefined)
     assert.deepEqual(task('已到场待记分').target, {
-      path: '/events', query: { project: project.id, stage: '决赛', tab: 'scores' }
+      path: '/events', query: { project: project.id, stage: '决赛', tab: 'scores', task: 'unscored' }
     })
     assert.deepEqual(task('缺收件机构').target, {
       path: '/certificates', query: { projectId: project.id, sessionId: 'b&2', reportIssue: 'org' }

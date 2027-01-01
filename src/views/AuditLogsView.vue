@@ -1,6 +1,6 @@
 <script setup>
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import { ref, computed, onMounted, onActivated } from 'vue'
+import { ref, computed, onMounted, onActivated, watch } from 'vue'
 import { useAuditLogStore, useUserStore } from '../stores'
 import { useToast } from '../composables/useToast'
 import PageHeader from '../components/PageHeader.vue'
@@ -25,6 +25,8 @@ const actionTypes = [
   { value: 'all', label: '全部操作' },
   { value: 'create', label: '创建' },
   { value: 'update', label: '更新' },
+  { value: 'correct_event_score', label: '更正成绩' },
+  { value: 'delivery', label: '证书交付' },
   { value: 'delete', label: '删除' },
   { value: 'login', label: '登录' },
   { value: 'logout', label: '登出' }
@@ -32,12 +34,14 @@ const actionTypes = [
 
 const logs = computed(() => auditLogStore.logs)
 const loading = computed(() => auditLogStore.loading)
+watch([filterType, searchKeyword], () => { currentPage.value = 1 })
 
 const filteredLogs = computed(() => {
   let result = logs.value
 
   if (filterType.value !== 'all') {
-    result = result.filter(l => l.actionType === filterType.value)
+    result = result.filter(l => filterType.value === 'correct_event_score'
+      ? l.action === 'correct_event_score' : l.actionType === filterType.value)
   }
 
   if (searchKeyword.value) {
@@ -70,16 +74,9 @@ const getActionBadgeClass = (type) => {
   return classes[type] || 'action-default'
 }
 
-const getActionLabel = (type) => {
-  const labels = {
-    create: '创建',
-    update: '更新',
-    delete: '删除',
-    login: '登录',
-    logout: '登出'
-  }
-  return labels[type] || type
-}
+const getActionLabel = log => actionTypes.find(t => t.value === (
+  log.action === 'correct_event_score' ? log.action : log.actionType
+))?.label || log.actionType
 
 const formatDateTime = (dateStr) => {
   if (!dateStr) return '-'
@@ -207,7 +204,7 @@ onActivated(() => {
             <td class="time-cell">{{ formatDateTime(log.createdAt) }}</td>
             <td>
               <span class="action-badge" :class="getActionBadgeClass(log.actionType)">
-                {{ getActionLabel(log.actionType) }}
+                {{ getActionLabel(log) }}
               </span>
             </td>
             <td>{{ log.userName || '-' }}</td>

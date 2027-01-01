@@ -1,5 +1,5 @@
 """Per-project stage schedules, attendance, scores and transactional promotions."""
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import hashlib
 import json
 from uuid import uuid4
@@ -85,6 +85,14 @@ def _roster(conn, project, stage):
     return rows, revision
 
 
+def _entry_version(row):
+    # Include identity and placement as well as attendance and score. Reassigning
+    # a registration must invalidate drafts, even when its score is unchanged.
+    values = [row[key] for key in ('run_id', 'id', 'player_id', 'position', 'name', 'org_id', 'org_name',
+                                   'category', 'level', 'attendance', 'checked_at', 'score', 'advanced_to')]
+    return hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
+
+
 def _detail(conn, project, stage):
     roster, revision = _roster(conn, project, stage)
     row = conn.execute('SELECT * FROM event_runs WHERE project_id=? AND stage=?', (project, stage)).fetchone()
@@ -93,8 +101,10 @@ def _detail(conn, project, stage):
         run = data_store.event_runs._convert_from_db(dict(row))
         result['run'] = run
         entries = result['entries']
+        result['entryVersions'] = {}
         current = {p['playerId']: p for p in roster}
         for r in conn.execute('SELECT * FROM event_entries WHERE run_id=? ORDER BY position', (run['id'],)):
+            result['entryVersions'][r['id']] = _entry_version(r)
             entry = data_store.event_entries._convert_from_db(dict(r))
             player = current.get(entry['playerId'])
             entry['changed'] = not entry['advancedTo'] and (
@@ -144,9 +154,13 @@ def _program_players(conn, project, stage, run):
     return players
 
 
-def _run(conn, data):
+def _run(conn, data, *, check_entries=False):
     run = conn.execute('SELECT * FROM event_runs WHERE id=?', (_text(data, 'runId'),)).fetchone()
-    _check(run and data.get('revision') == run['revision'], '场次已变化，请刷新后重新核对', 409)
+    if check_entries:
+        _text(data, 'revision')
+    _check(run and (check_entries or data.get('revision') == run['revision'])
+           and data.get('projectId', run['project_id']) == run['project_id']
+           and data.get('stage', run['stage']) == run['stage'], '场次已变化，请刷新后重新核对', 409)
     return run
 
 
@@ -218,8 +232,20 @@ def _participant(conn, run, entry_id):
             AND COALESCE(p.category,'')=e.category AND COALESCE(p.level,'')=e.level
         WHERE e.id=? AND e.run_id=? AND p.project_id=? AND p.stage=?""",
                        (entry_id, run['id'], run['project_id'], run['stage'])).fetchone()
-    _check(row and not row['advanced_to'], '选手已晋级或报名信息已变化，请刷新核对', 409)
+    _check(row and not row['advanced_to'], '选手已晋级或报名已变更。请刷新赛事现场，点击「核对报名」处理。', 409)
     return row
+
+
+def _checked_entries(conn, run, data, ids):
+    versions = data.get('entryVersions')
+    if 'entryVersions' in data:
+        _check(isinstance(versions, dict) and versions.keys() == set(ids), '请提供所选出场记录的完整版本')
+    for key in ids:
+        row = _participant(conn, run, key)
+        if versions is not None:
+            _check(versions[key] == _entry_version(row),
+                   f"{row['position']:03d} 号记录已变化，本次未保存，请核对最新记录", 409)
+        yield row
 
 
 def _attendance(conn, run, data):
@@ -227,28 +253,53 @@ def _attendance(conn, run, data):
     state = data.get('attendance')
     _check(state in ('pending', 'present', 'absent'), '签到状态无效')
     now = datetime.now().isoformat(timespec='seconds') if state == 'present' else ''
-    for key in ids:
-        row = _participant(conn, run, key)
+    versions = {}
+    for row in _checked_entries(conn, run, data, ids):
         _check(row['score'] is None, '已有成绩，请先清空成绩再变更签到状态', 409)
         _check(row['attendance'] != state, '签到状态未变化，请刷新后核对', 409)
         _check(len(ids) == 1 or row['attendance'] == 'pending', '批量操作仅限待签到选手', 409)
-        conn.execute('UPDATE event_entries SET attendance=?, checked_at=? WHERE id=?', (state, now, key))
-    return {'checkedAt': now, 'count': len(ids)}
+        conn.execute('UPDATE event_entries SET attendance=?, checked_at=? WHERE id=?', (state, now, row['id']))
+        versions[row['id']] = _entry_version(dict(row, attendance=state, checked_at=now))
+    return {'checkedAt': now, 'count': len(ids), 'entryVersions': versions}
 
 
-def _scores(conn, run, data):
+def _scores(conn, run, data, ctx):
     changes = data.get('changes')
     _check(isinstance(changes, list) and all(isinstance(item, dict) for item in changes), '成绩格式无效')
-    _ids([item.get('id') for item in changes])
-    for item in changes:
-        row = _participant(conn, run, item['id'])
+    ids = _ids([item.get('id') for item in changes])
+    versions, corrections = {}, []
+    for row, item in zip(_checked_entries(conn, run, data, ids), changes):
         _check(row['attendance'] == 'present', '仅已签到的选手可以录入成绩', 409)
         _check('score' in item, '缺少成绩')
         # One unit is 0.01 point. Zero is a score, NULL is an explicit correction.
         if item['score'] is not None:
             _number(item, 'score', 0, 10000)
-        conn.execute('UPDATE event_entries SET score=? WHERE id=?', (item['score'], item['id']))
-    return {'count': len(changes)}
+        versions[row['id']] = _entry_version(dict(row, score=item['score']))
+        if row['score'] is not None and row['score'] != item['score']:
+            value = '清空' if item['score'] is None else f"{item['score'] / 100:.2f}"
+            corrections.append((row['id'], f"更正成绩 · {run['project_name']} · {run['stage']} · {row['position']:03d} 号 "
+                                f"{row['score'] / 100:.2f} → {value}"))
+    # Older clients have no review UI and still require the exact run revision.
+    if data['action'] == 'scorePreview' or 'entryVersions' in data or 'impactVersion' in data:
+        from server.resources.issued_review import score_impacts
+        impacts = score_impacts(conn, run, changes)
+        fingerprint = json.dumps([run['id'], versions, impacts], sort_keys=True, ensure_ascii=False)
+        token = hashlib.sha256(fingerprint.encode()).hexdigest()
+        if data['action'] == 'scorePreview':
+            return {'impacts': impacts, 'impactVersion': token}
+        if impacts or 'impactVersion' in data:
+            _check(data.get('impactVersion') == token, '制证影响已变化，本次未保存，请重新核对后保存成绩', 409)
+    conn.executemany('UPDATE event_entries SET score=? WHERE id=?',
+                     ((item['score'], item['id']) for item in changes))
+    if corrections:
+        user = ctx['user']
+        now = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+        conn.executemany("""INSERT INTO audit_logs
+            (id,user_id,username,action,resource_type,resource_id,details,ip_address,created_at)
+            VALUES (?,?,?,'correct_event_score','update',?,?,?,?)""",
+            ((uuid4().hex, user.get('user_id') or user.get('id'), user.get('username'), key, note,
+              ctx.get('client_address', ('',))[0], now) for key, note in corrections))
+    return {'count': len(changes), 'entryVersions': versions}
 
 
 def _history(value):
@@ -312,17 +363,30 @@ def _undo(conn, run, data):
     return {'count': len(rows)}
 
 
-def _write(conn, data):
+def _write(conn, data, ctx):
     action = data.get('action')
     revision = uuid4().hex
     if action in ('plan', 'append'):
         result = _plan(conn, data, revision, action == 'append')
     else:
-        actions = {'attendance': _attendance, 'scores': _scores, 'advance': _advance, 'undo': _undo}
-        _check(isinstance(action, str) and action in actions, '不支持的赛事操作')
-        run = _run(conn, data)
-        result = actions[action](conn, run, data)
+        actions = {'attendance': _attendance, 'advance': _advance, 'undo': _undo}
+        check_entries = action in ('attendance', 'scores', 'scorePreview') and 'entryVersions' in data
+        if action == 'resolveRegistration':
+            from server.resources.event_recovery import resolve
+            run = _run(conn, data)
+            result = resolve(conn, run, data, ctx)
+        elif action in ('scorePreview', 'scores'):
+            run = _run(conn, data, check_entries=check_entries)
+            result = _scores(conn, run, data, ctx)
+            if action == 'scorePreview':
+                return result
+        else:
+            _check(isinstance(action, str) and action in actions, '不支持的赛事操作')
+            run = _run(conn, data, check_entries=check_entries)
+            result = actions[action](conn, run, data)
         conn.execute('UPDATE event_runs SET revision=? WHERE id=?', (revision, run['id']))
+        if check_entries and run['revision'] != data['revision']:
+            result['detail'] = _detail(conn, run['project_id'], run['stage'])
     return {**result, 'revision': revision}
 
 
@@ -336,7 +400,11 @@ def events(ctx):
             if writing:
                 data = _json_body(ctx)
                 _check(isinstance(data, dict), '请提交有效的现场记录')
-                result = _write(conn, data)
+                result = _write(conn, data, ctx)
+            elif _qp(ctx, 'view') == 'registration':
+                from server.resources.event_recovery import review
+                params = {k: _qp(ctx, k) for k in ('runId', 'revision', 'entryId')}
+                result = review(conn, _run(conn, params), _text(params, 'entryId'), role)
             elif _qp(ctx, 'playerId'):
                 result = _player_records(conn, _qp(ctx, 'playerId'))
             elif _qp(ctx, 'projectId'):
@@ -346,7 +414,7 @@ def events(ctx):
                     result['players'] = _program_players(conn, project, stage, result['run'])
             else:
                 result = _overview(conn, program=_qp(ctx, 'view') == 'program')
-        if writing and data['action'] in ('undo', 'advance'):
+        if writing and data['action'] in ('undo', 'advance', 'resolveRegistration'):
             data_store._daily_backup()
         return _ok({'success': True, 'canEdit': editable, **result})
     except EventError as exc:

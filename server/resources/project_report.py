@@ -15,6 +15,7 @@ SPACE = ' \t\r\n\v\f\u00a0\u3000'
 PARTICIPATION = ('registered', 'unscheduled', 'scheduled', 'pending', 'present',
                  'absent', 'scored', 'unscored', 'advanced', 'changed')
 CERTIFICATES = ('active', 'withdrawn', 'missingWork', 'missingOrg', 'unpacked', 'ready', 'sent', 'received')
+WITHDRAWN_SQL = "coalesce(c.is_withdrawn,0) NOT IN (0,'0','') OR c.award LIKE '%退赛%'"
 
 
 def _participation(conn, project):
@@ -76,11 +77,11 @@ def _certificates(conn, project):
     settings = data_store._load_cert_settings()
     batches, awards = {}, Counter()
     totals = dict.fromkeys(CERTIFICATES, 0)
-    for row in conn.execute("""
+    for row in conn.execute(f"""
         WITH scoped AS (
             SELECT coalesce(nullif(c.session_id,''),?) AS session, c.created_at, c.award,
                    c.missing_work_name AS missing,
-                   CASE WHEN coalesce(c.is_withdrawn,0) NOT IN (0,'0','') OR c.award LIKE '%退赛%' THEN 'withdrawn'
+                   CASE WHEN {WITHDRAWN_SQL} THEN 'withdrawn'
                         WHEN d.status IN ('received','sent') THEN d.status
                         WHEN trim(coalesce(nullif(c.receiving_org,''), c.org_name, ''),?)='' THEN 'missingOrg'
                         WHEN c.packed='已打包' THEN 'ready' ELSE 'unpacked' END AS state

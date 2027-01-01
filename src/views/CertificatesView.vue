@@ -10,11 +10,11 @@
     <div v-if="isFileDragOver" class="page-drop-mask">松开鼠标即可导入台账（支持 .xlsx / .xls）</div>
     <PageHeader title="证书管理" description="勾选证书交给批印坊，未勾选时使用当前筛选的全部分页。排版和打印在批印坊完成。">
       <template #actions>
-        <button class="btn-secondary" :disabled="!!quickDraft || saving"
+        <button class="btn-secondary" :disabled="!!quickDraft || saving || wrongBatch"
           @click="router.push({ path: '/delivery', query: { sessionId: activeSessionId || undefined, projectId: activeSessionId && ctxProjectId || undefined } })"><WorkspaceIcon name="parcel" :size="16" />证书交付</button>
         <CertificateActions :selected="selectedCount" :filtered="filtered.length" :total="visibleCertificates.length"
           :press-ready="pressReady" @handoff="openHandoff"
-          :disabled="!!quickDraft || saving || !!editing || syncing || importing"
+          :disabled="!!quickDraft || saving || !!editing || syncing || importing || wrongBatch"
           @sync="openSync" @import="triggerFile" @rules="openRules"
           :can-number="canEditCertificates && certStore.loaded && !syncing && !certStore.loading"
           @bulk-edit="openBulkEdit" @bulk-delete="bulkDelete"
@@ -132,7 +132,7 @@
       <div class="session-chips">
         <div v-for="s in sessions" :key="s.id" class="session-chip" :class="{ active: s.id === activeSessionId }">
           <button class="session-switch" :aria-pressed="s.id === activeSessionId"
-            :disabled="!!quickDraft" @click="switchSession(s.id)">
+            :disabled="!!quickDraft" @click="chooseSession(s.id)">
             <span class="session-name">{{ s.name }}</span>
             <span class="session-count">{{ s.count }}</span>
           </button>
@@ -282,7 +282,10 @@
       </div>
     </div>
 
-    <div v-if="certificates.length === 0" class="empty-state">
+    <div v-if="wrongBatch && certStore.loaded" class="empty-state" role="alert">
+      未能打开待办指定的证书批次，请返回项目核对或重新选择批次。
+    </div>
+    <div v-else-if="certificates.length === 0" class="empty-state">
       暂无证书数据。可点击上方「导入台账」导入既有 Excel，或用「从选手同步」由系统中已录入的选手自动生成。
     </div>
     <div v-else-if="visibleCertificates.length === 0" class="empty-state">
@@ -357,7 +360,7 @@
           </div>
         </div>
         <div class="drawer-foot">
-          <button class="btn-primary" :disabled="saving || !canEditCertificates" @click="saveEdit">
+          <button class="btn-primary" :disabled="saving || !canEditCertificates" @click="saveLedgerEdit">
             {{ saving ? '保存中…' : handoff ? '保存并返回名单' : '保存' }}
           </button>
         </div>
@@ -405,7 +408,7 @@ import { chartPalette, useChartTheme, applyChartTheme } from '../composables/use
 import DeskMetric from '../components/DeskMetric.vue'
 import PageHeader from '../components/PageHeader.vue'
 import WorkspaceIcon from '../components/WorkspaceIcon.vue'
-import { ref, computed, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
+import { ref, computed, inject, onMounted, onActivated, onBeforeUnmount, watch, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useToast } from '../composables/useToast'
 import { useConfirmDialog } from '../composables/useConfirmDialog'
@@ -439,10 +442,17 @@ const playerStore = usePlayerStore()
 const userStore = useUserStore()
 const canEditCertificates = computed(() => userStore.can('projects', 'edit'))
 
+const route = useRoute()
+const router = useRouter()
+const finishTask = inject('finishProjectTask', () => {})
 const certificates = computed(() => certStore.certificates)
-const visibleCertificates = computed(() => certStore.visibleCertificates)
 const sessions = computed(() => certStore.sessions)
 const activeSessionId = computed(() => certStore.activeSessionId)
+const wrongBatch = computed(() => !!route.query.reportIssue && (
+  typeof route.query.projectId !== 'string' || !route.query.projectId.trim() ||
+  !route.query.sessionId || route.query.sessionId !== activeSessionId.value
+))
+const visibleCertificates = computed(() => wrongBatch.value ? [] : certStore.visibleCertificates)
 const pressReady = ref(false)
 const detectPrintPress = async () => {
   try {
@@ -499,13 +509,12 @@ function openSync() {
   return toggleSync()
 }
 
-const route = useRoute()
-const router = useRouter()
 const {
   filterAward, filterRound, filterPacked, keyword, ctxProjectId, ctxMissing, ctxActive, ctxLabel, reportIssue,
   awardOptions, roundOptions, awardOptionsAll, currentPage, pageSize, pagedRows,
   onPageSizeChange, setQuery, clearScope, candidates, filtered
 } = useCertificateLedger({ visibleCertificates, activeSessionId, projectOptions })
+if (route.query.reportIssue) setQuery(route.query)
 const {
   certKey, selectedKeys, selectedCount, selectedList, toggleSelect, toggleSelectPage, allPagedSelected
 } = useCertificateSelection(visibleCertificates, pagedRows)
@@ -576,13 +585,17 @@ const beginQuickEdit = async (record, column) => {
   if (beginQuick(record, column, filtered.value)) await focusQuickEdit()
 }
 const saveQuickEdit = async advance => {
+  const source = router.currentRoute.value
   if (await commitQuickEdit(advance)) {
     if (quickDraft.value) await focusQuickEdit()
-    else success('已保存')
+    else {
+      success('已保存')
+      finishLedgerTask(source)
+    }
   }
 }
 const leaveQuickEdit = async () => {
-  if (quickBusy.value) { warning('正在保存，请稍候再离开'); return false }
+  if (quickBusy.value || saving.value || bulkEditBusy.value) { warning('正在保存，请稍候再离开'); return false }
   if (!quickDraft.value) return true
   if (quickDraft.value.value !== quickDraft.value.original) {
     const discard = await confirm({ title: '补录内容尚未保存', message: '离开会丢弃当前输入，已保存的内容不受影响。',
@@ -617,6 +630,16 @@ const {
   certificates, activeSessionId, selectedList, filtered, canEditCertificates,
   updateCert: certStore.updateCert, warning, toastError, success
 })
+function finishLedgerTask(source) {
+  if (router.currentRoute.value !== source || !reportIssue.value || wrongBatch.value ||
+      handoff.value || editing.value || quickDraft.value || candidates.value.length) return
+  finishTask()
+}
+async function saveLedgerEdit() {
+  const source = router.currentRoute.value
+  await saveEdit()
+  finishLedgerTask(source)
+}
 const removeCert = async (c) => {
   const ok = await confirm({
     title: '删除证书',
@@ -673,6 +696,7 @@ const openBulkEdit = () => {
 }
 
 const applyBulkEdit = async () => {
+  const source = router.currentRoute.value
   const list = selectedList.value
   if (!list.length || bulkEditBusy.value) return
   const patch = { [bulkEditField.value]: bulkEditValue.value }
@@ -682,6 +706,7 @@ const applyBulkEdit = async () => {
       list.map(c => ({ certNumber: c.certNumber, sessionId: c.sessionId || '' })), patch)
     success(`已把 ${n} 份证书的「${bulkEditFieldLabel.value}」改为「${bulkEditValue.value || '（空）'}」`)
     showBulkEdit.value = false
+    finishLedgerTask(source)
   } catch (err) {
     toastError('批量修改失败：' + (err.message || err))
   } finally {
@@ -711,6 +736,12 @@ const bulkDelete = async () => {
 }
 
 // 切换证书批次（仅改变可视范围）
+function chooseSession(id) {
+  if (reportIssue.value && id !== route.query.sessionId) {
+    return router.replace({ path: '/certificates', query: { projectId: ctxProjectId.value, sessionId: id } })
+  }
+  return switchSession(id)
+}
 const switchSession = async (id) => {
   if (quickDraft.value) return
   try {

@@ -1,7 +1,8 @@
-"""Project preflight. Only counts and source stage labels leave the query layer."""
-from collections import Counter
+"""Project preflight. Return only counts and stage labels unless comparing registrations."""
+from collections import Counter, defaultdict
 from itertools import groupby
 import json
+import re
 from unicodedata import category, normalize
 
 from server.database.store import data_store
@@ -9,27 +10,73 @@ from server.resources.events import can_view_events
 from server.resources.http import _ok, _qp
 
 
-def _registration_counts(conn, project):
-    """Report candidate groups, never collapse records or infer a person's identity."""
+_PAGE_SIZE = 60
+
+
+def _duplicate_page(conn, project, groups, page):
+    """Keep comparisons together unless a single group exceeds the page limit."""
+    pages, used = [[]], 0
+    for index, (kind, ids) in enumerate(groups, 1):
+        for offset in range(0, len(ids), _PAGE_SIZE):
+            size = min(len(ids) - offset, _PAGE_SIZE)
+            if used + size > _PAGE_SIZE:
+                pages.append([])
+                used = 0
+            pages[-1].append((index, kind, ids, offset))
+            used += size
+    page = min(page, len(pages))
+    visible = [{'index': index, 'kind': kind, 'count': len(ids), 'offset': offset,
+                'members': ids[offset:offset + _PAGE_SIZE]}
+               for index, kind, ids, offset in pages[page - 1]]
+    selected = {pid for group in visible for pid, _ in group['members']}
+    if selected:
+        placeholders = ','.join('?' for _ in selected)
+        rows = conn.execute(f"""
+            SELECT p.id AS playerId, p.name, COALESCE(o.name, '') AS orgName,
+                   COALESCE(p.category, '') AS category, COALESCE(p.level, '') AS level,
+                   COALESCE(p.stage, '') AS stage
+            FROM players p LEFT JOIN organizations o ON o.id=p.org_id
+            WHERE p.project_id=? AND p.id IN ({placeholders})
+        """, (project, *selected))
+        players = {row['playerId']: dict(row) for row in rows}
+        for group in visible:
+            group['members'] = [{**players[pid], 'hasCard': has_card} for pid, has_card in group['members']]
+    return {'page': page, 'pages': len(pages), 'groups': visible}
+
+
+def _registrations(conn, project, page):
+    """Use identical grouping rules for counts and comparisons. Never infer identity."""
     cards, names, incomplete = Counter(), Counter(), set()
+    members = defaultdict(list) if page else None
     registered = 0
-    for name, org, card in conn.execute(
-            'SELECT name, org_id, id_card FROM players WHERE project_id=?', (project,)):
+    sql = 'SELECT id, name, org_id, id_card FROM players WHERE project_id=?'
+    if page:
+        sql += ' ORDER BY id'
+    for pid, name, org, card in conn.execute(sql, (project,)):
         registered += 1
         card = normalize('NFKC', card or '').strip().upper()
         if card:
             cards[card] += 1
+            if members is not None:
+                members[card].append((pid, True))
         name = normalize('NFKC', name).strip().lower()
         if org and name:
             key = (org, name)
             names[key] += 1
+            if members is not None:
+                members[key].append((pid, bool(card)))
             if not card:
                 incomplete.add(key)
-    return {
+    result = {
         'registered': registered,
         'duplicateCardGroups': sum(n > 1 for n in cards.values()),
         'sameNameGroups': sum(names[key] > 1 for key in incomplete),
     }
+    if members is not None:
+        groups = [('card', members[key]) for key, n in cards.items() if n > 1]
+        groups.extend(('name', members[key]) for key, n in names.items() if key in incomplete and n > 1)
+        result.update(_duplicate_page(conn, project, groups, page))
+    return result
 
 
 def _promotion_history(raw):
@@ -90,13 +137,21 @@ def project_risks(ctx):
         return _ok({'success': False, 'message': '无权核对本项目报名与现场记录'}, 403)
     query = ctx.get('query_params') or {}
     project = _qp(ctx, 'projectId')
-    if (set(query) != {'projectId'} or
-            (isinstance(query['projectId'], list) and len(query['projectId']) != 1) or
+    if (any(isinstance(v, list) and len(v) != 1 for v in query.values()) or
             not isinstance(project, str) or not project.strip() or len(project) > 500 or
             any(category(char) in ('Cc', 'Cs') for char in project)):
         return _ok({'success': False, 'message': '请提供唯一的项目编号'}, 400)
+    page = None
+    if set(query) != {'projectId'}:
+        raw = _qp(ctx, 'page', '1')
+        if (set(query) - {'projectId', 'view', 'page'} or _qp(ctx, 'view') != 'duplicates' or
+                not isinstance(raw, str) or not re.fullmatch(r'[1-9][0-9]{0,6}', raw)):
+            return _ok({'success': False, 'message': '请检查重复报名视图和页码'}, 400)
+        page = int(raw)
     with data_store.db.transaction() as conn:
         if not conn.execute('SELECT 1 FROM projects WHERE id=?', (project,)).fetchone():
             return _ok({'success': False, 'message': '项目不存在，请重新选择'}, 404)
-        return _ok({'success': True, 'projectId': project, **_registration_counts(conn, project),
-                    **_event_counts(conn, project)})
+        result = {'success': True, 'projectId': project, **_registrations(conn, project, page)}
+        if page is None:
+            result.update(_event_counts(conn, project))
+        return _ok(result)

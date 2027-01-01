@@ -1,4 +1,4 @@
-import { applyPacked, deliverySheets, matchesDelivery, packState, packingBoard, scanCertificate } from '../../src/utils/delivery.js'
+import { applyPacked, deliverySheets, matchesDelivery, packState, packingBoard, scanCertificate, reconcileScans } from '../../src/utils/delivery.js'
 
 describe('证书交付', () => {
   const example = (code, more = {}) => ({ certNumber: code, receivingOrg: '青禾', packed: false, ...more })
@@ -42,6 +42,26 @@ describe('证书交付', () => {
     assert.equal(matchesDelivery(record, 'changed', '周'), true)
     assert.equal(matchesDelivery(record, 'received', '001'), false)
     assert.equal(matchesDelivery({ ...record, manifest: [] }, 'changed', ''), false)
+  })
+  it('only retries identical, unsaved scans after checking the current ledger', () => {
+    const originals = Array.from('1234567', n => example(n, { version: 'v1', groupName: '青年组' }))
+    const items = originals.map(original => ({ code: original.certNumber, packed: true, original }))
+    const group = packingBoard([{ ...originals[0], packed: true, version: 'v2' }, originals[1],
+      { ...originals[2], receivingOrg: '新机构' }, { ...originals[3], groupName: '少年组' },
+      { ...originals[4], resultReview: 'check' }, { ...originals[5], version: 'v3' }])
+    const result = reconcileScans(group, { org: '青禾', items })
+    assert.deepEqual(result.done, ['1'])
+    assert.deepEqual(result.retry, [items[1]])
+    assert.deepEqual(result.check, ['3', '4', '5', '6', '7'])
+  })
+  it('keeps missing historical fields distinct from blanks and reports the original and current group', () => {
+    const cert = example('01', { groupName: '少年组', level: '', differences: { groupName: '青年组' },
+      changed: true, reviewedResult: 'hidden-version' })
+    const [head, item] = deliverySheets({ name: '展演' }, [], [{ status: 'sent', manifest: [cert] }])[2][1]
+    assert.equal(item[head.indexOf('专业等级')], '')
+    assert.equal(item[head.indexOf('艺术类别')], '未留存')
+    assert.match(item.join(' '), /少年组 → 青年组/)
+    assert.doesNotMatch(item.join(' '), /hidden-version/)
   })
   it('exports old and current names separately and omits internal identifiers and identity data', () => {
     const cert = example('0001', { playerName: '原名', changed: true, phone: 'secret', idCard: 'secret', version: 'secret' })

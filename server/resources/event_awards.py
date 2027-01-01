@@ -1,5 +1,4 @@
 """Preview event awards from saved scores and publish a new certificate session."""
-from collections import defaultdict
 from datetime import date, datetime, timezone
 import hashlib
 import json
@@ -11,6 +10,7 @@ from server.database.certificate_fields import DIMENSIONS, legacy_snapshots, ran
 from server.database.stages import DEFAULT_STAGES, valid_stage
 from server.resources.events import EventError, _check, _fields, _run, can_view_events
 from server.resources.http import _json_body, _ok
+from server.resources.issued_review import event_ranks
 from server.utils.permissions import has_permission
 
 
@@ -156,22 +156,10 @@ def _entries(conn, run):
                COALESCE(p.level,'') AS live_level, p.custom_fields AS registration, p.extra_fields
         FROM event_entries e LEFT JOIN players p ON e.player_id=p.id
         WHERE e.run_id=? ORDER BY e.position""", (run['id'],))]
-    groups = defaultdict(list)
+    ranks = event_ranks(rows, run['group_mode'])
     for r in rows:
-        key = () if run['group_mode'] == 'all' else (r['category'],)
-        if run['group_mode'] == 'categoryLevel':
-            key += (r['level'],)
         r['group'] = rank_group(r['category'], r['level'], run['group_mode'])
-        r['rank'] = None
-        if r['score'] is not None:
-            groups[key].append(r)
-    for group in groups.values():
-        last = None
-        for i, row in enumerate(sorted(group, key=lambda r: -r['score']), 1):
-            if row['score'] != last:
-                rank = i
-                last = row['score']
-            row['rank'] = rank
+        r['rank'] = ranks.get(r['id'])
     return rows
 
 

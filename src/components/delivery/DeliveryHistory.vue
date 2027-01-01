@@ -38,9 +38,25 @@
             <thead><tr><th>证书号</th><th>姓名</th><th>选送机构</th><th>阶段 / 奖项</th><th>作品</th><th>台账核对</th></tr></thead>
             <tbody>
               <tr v-for="c in r.manifest.slice((detailPage - 1) * 30, detailPage * 30)" :key="c.certNumber">
-                <td>{{ c.certNumber }}</td><td>{{ c.playerName }}</td><td>{{ c.orgName }}</td>
+                <td>{{ c.certNumber }}
+                  <details>
+                    <summary>交付时的证书</summary>
+                    <div v-for="key in certificateKeys" :key="key" class="dl-field">
+                      <small>{{ fieldLabel(key) }}</small>{{ (c[key] ?? '未留存') || '空白' }}
+                    </div>
+                  </details>
+                </td><td>{{ c.playerName }}</td><td>{{ c.orgName }}</td>
                 <td>{{ c.certRound }} · {{ c.award }}</td><td>{{ c.workName || '—' }}</td>
-                <td><span v-if="c.changed" class="dl-warning">台账有变化</span>{{ r.status === 'cancelled' ? '已作废' : c.changed ? '' : '一致' }}</td>
+                <td class="dl-compare">
+                  <template v-if="r.status === 'cancelled'">已作废</template>
+                  <template v-else>
+                    <span v-if="c.changed" class="dl-warning">台账有变化</span>
+                    <span v-else>{{ unrecordedFields(c).length ? '已留存字段一致' : '一致' }}</span>
+                    <small v-for="line in deliveryDifferences(c, r.receivingOrg)" :key="line">{{ line }}</small>
+                    <small v-if="unrecordedFields(c).length">旧单未留存{{ unrecordedFields(c).map(fieldLabel).join('、') }}</small>
+                  </template>
+                  <small v-if="c.reviewedResult">交付时已核对原证</small>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -56,7 +72,8 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import PageStrip from '../intake/PageStrip.vue'
-import { matchesDelivery, deliveryStates, localTime } from '../../utils/delivery.js'
+import { matchesDelivery, deliveryStates, localTime, fieldLabel, unrecordedFields, deliveryDifferences } from '../../utils/delivery.js'
+import { certificateKeys } from '../../utils/certificateFields.js'
 
 const props = defineProps({ records: Array, status: String, editable: Boolean, disabled: Boolean })
 const emit = defineEmits(['update', 'update:status'])

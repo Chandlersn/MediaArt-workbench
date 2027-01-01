@@ -1,7 +1,7 @@
 // Opening a delivery task preserves both project and batch, even for a shared batch.
-export function stageTarget(project, stage, tab = 'attendance') {
+export function stageTarget(project, stage, tab = 'attendance', task) {
   return stage
-    ? { path: '/events', query: { project, stage, tab } }
+    ? { path: '/events', query: { project, stage, tab, ...(task && { task }) } }
     : { path: '/players', query: { project, missingStage: '1' } }
 }
 
@@ -13,27 +13,26 @@ export function reportTasks(project, report) {
     if (value > 0) tasks.push({ type, scope, name, value, unit, label, target, attention })
   }
   for (const stage of report.participation?.stages || []) {
-    const event = tab => stageTarget(project, stage.name, tab)
+    const event = (tab, task) => stageTarget(project, stage.name, tab, task)
     if (!stage.name) {
       add('报名', '未填赛段', '补充当前赛段', stage.unscheduled, '人', '查看选手', event(), true)
       continue
     }
     const scope = stage.name
-    add('赛段', scope, '报名信息有变化', stage.changed, '人次', '核对名单', event('plan'), true)
-    add('赛段', scope, '待编排', stage.unscheduled, '人', '出场编排', event('plan'))
-    add('赛段', scope, '待确认出勤', stage.pending, '人次', '现场签到', event('attendance'))
-    add('赛段', scope, '已到场待记分', stage.unscored, '人次', '成绩录入', event('scores'))
+    add('赛段', scope, '报名信息有变化', stage.changed, '人次', '核对名单', event('plan', 'changed'), true)
+    add('赛段', scope, '待编排', stage.unscheduled, '人', '出场编排', event('plan', 'unscheduled'))
+    add('赛段', scope, '待确认出勤', stage.pending, '人次', '现场签到', event('attendance', 'pending'))
+    add('赛段', scope, '已到场待记分', stage.unscored, '人次', '成绩录入', event('scores', 'unscored'))
   }
   for (const batch of report.certificates.batches) {
     const sessionId = batch.id
     const ledger = reportIssue => ({ path: '/certificates', query: { projectId: project, sessionId, reportIssue } })
-    const delivery = { path: '/delivery', query: { projectId: project, sessionId } }
+    const delivery = filter => ({ path: '/delivery', query: { projectId: project, sessionId, ...filter } })
     add('证书', batch.name, '缺作品名', batch.missingWork, '份', '补作品名', ledger('work'), true)
     add('证书', batch.name, '缺收件机构', batch.missingOrg, '份', '补收件机构', ledger('org'), true)
-    add('交付', batch.name, '待打包', batch.unpacked, '份', '打包', delivery)
-    add('交付', batch.name, '已打包待交付', batch.ready, '份', '交付', delivery)
-    add('交付', batch.name, '待签收', batch.sent, '份', '签收记录',
-      { path: '/delivery', query: { ...delivery.query, pending: '1' } })
+    add('交付', batch.name, '待打包', batch.unpacked, '份', '打包', delivery({ task: 'waiting' }))
+    add('交付', batch.name, '已打包待交付', batch.ready, '份', '交付', delivery({ task: 'ready' }))
+    add('交付', batch.name, '待签收', batch.sent, '份', '签收记录', delivery({ pending: '1' }))
   }
   return tasks.sort((a, b) => Number(b.attention) - Number(a.attention))
 }

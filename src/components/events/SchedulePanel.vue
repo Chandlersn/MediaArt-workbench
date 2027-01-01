@@ -1,12 +1,12 @@
 <template>
   <div>
     <div class="ev-line">
-      <h3>{{ appending ? '追加新报名选手' : editing ? '编排出场顺序' : '出场表' }}</h3>
+      <h3>{{ appending ? '追加新报名选手' : editing ? '编排出场顺序' : task ? task.name + '名单' : '出场表' }}</h3>
       <span class="ev-sub">{{ summary }}</span>
       <div class="ev-line ev-right" v-if="editable">
         <template v-if="!editing && run">
-          <button v-if="canReplace" class="btn-secondary" :disabled="busy" @click="start(false)">重新编排</button>
-          <button v-if="extra.length" class="btn-primary" :disabled="busy" @click="start(true)">追加 {{ extra.length }} 人</button>
+          <button v-if="!task && canReplace" class="btn-secondary" :disabled="busy" @click="start(false)">重新编排</button>
+          <button v-if="extra.length && (!task || task.id === 'unscheduled')" class="btn-primary" :disabled="busy" @click="start(true)">追加 {{ extra.length }} 人</button>
         </template>
         <template v-if="editing">
           <button v-if="run" class="btn-secondary" :disabled="busy" @click="reset">取消编辑</button>
@@ -15,7 +15,7 @@
       </div>
     </div>
     <p v-if="!editable && !run" class="ev-sub">本赛段还未编排，请联系项目负责人。</p>
-    <template v-else>
+    <template v-if="editable || run || task">
       <div v-if="editing" class="ev-settings">
         <label>开场日期和时间<input type="datetime-local" v-model="form.startsAt" :disabled="appending || busy"></label>
         <label>场地<input v-model.trim="form.venue" maxlength="100" placeholder="如 一楼音乐厅" :disabled="appending || busy"></label>
@@ -39,7 +39,7 @@
       <p v-if="editing" class="ev-sub">
         {{ appending ? '追加到原出场表末尾，保持已有编号和现场记录。' : '更改分组或组内顺序会重新排序。每几人休息填 0 表示不休息。开始签到后只允许追加选手。' }}
       </p>
-      <p v-else class="ev-sub">{{ groupNames[run.groupMode] }} · 每人 {{ run.slotMinutes }} 分钟
+      <p v-else-if="run && !task" class="ev-sub">{{ groupNames[run.groupMode] }} · 每人 {{ run.slotMinutes }} 分钟
         <span v-if="run.breakEvery && run.breakMinutes"> · 每 {{ run.breakEvery }} 人休息 {{ run.breakMinutes }} 分钟</span>
         <span v-if="!canReplace"> · 已有现场记录，出场号已固定</span>
       </p>
@@ -49,7 +49,7 @@
           <thead><tr><th>出场号</th><th>预计时间</th><th>艺术类别</th><th>专业等级</th><th>姓名</th><th>机构</th><th v-if="editing">调整顺序</th></tr></thead>
           <tbody>
             <tr v-for="r in visible" :key="r.playerId">
-              <td class="ev-no">{{ r.number }}</td><td>{{ r.time }}</td><td>{{ r.category || '—' }}</td><td>{{ r.level || '—' }}</td><td>{{ r.name }}</td><td>{{ r.orgName || '—' }}</td>
+              <td class="ev-no">{{ r.number || '待编排' }}</td><td>{{ r.time || '—' }}</td><td>{{ r.category || '—' }}</td><td>{{ r.level || '—' }}</td><td>{{ r.name }}<button v-if="!editing && r.changed" :disabled="busy" type="button" class="ev-link ev-review" :aria-label="'核对 ' + r.number + ' 号报名'" @click="emit('review', r.id)">核对报名</button></td><td>{{ r.orgName || '—' }}</td>
               <td v-if="editing">
                 <button class="ev-link" :disabled="busy || r.position === offset + 1" @click="move(r, -1)">上移</button>
                 <button class="ev-link" :disabled="busy || r.position === offset + rows.length" @click="move(r, 1)">下移</button>
@@ -71,9 +71,9 @@ import { useToast } from '../../composables/useToast.js'
 import PageStrip from '../intake/PageStrip.vue'
 
 const props = defineProps({
-  detail: Object, extra: Array, project: Object, stage: String, today: String, submit: Function, busy: Boolean, editable: Boolean
+  detail: Object, extra: Array, task: Object, project: Object, stage: String, today: String, submit: Function, busy: Boolean, editable: Boolean
 })
-const emit = defineEmits(['dirty'])
+const emit = defineEmits(['dirty', 'review'])
 const { confirm } = useConfirmDialog()
 const toast = useToast()
 const run = props.detail.run
@@ -86,10 +86,10 @@ const page = ref(1)
 const size = 30
 const offset = computed(() => appending.value ? (props.detail.entries.at(-1)?.position || 0) : 0)
 const canReplace = computed(() => props.detail.entries.every(r => r.attendance === 'pending'))
-const rows = computed(() => editing.value ? timetable(order.value, form, offset.value) : props.detail.entries)
+const rows = computed(() => editing.value ? timetable(order.value, form, offset.value) : props.task?.rows ?? props.detail.entries)
 const visible = computed(() => rows.value.slice((page.value - 1) * size, page.value * size))
 const summary = computed(() => {
-  const end = finishTime(editing.value ? form : run || form, rows.value.at(-1)?.position || 0)
+  const end = !editing.value && props.task ? '' : finishTime(editing.value ? form : run || form, rows.value.at(-1)?.position || 0)
   return rows.value.length + ' 人' + (end ? ' · 预计结束 ' + end : '')
 })
 const within = (number, min, max) => Number.isInteger(number) && number >= min && number <= max

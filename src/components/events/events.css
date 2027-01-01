@@ -63,6 +63,9 @@
 .events .ev-warn,.events .ev-hint { border-radius:7px; padding:11px 14px; margin:12px 0; overflow-wrap:anywhere; }
 .events .ev-warn { background:var(--warning-light); color:var(--warning); }
 .events .ev-hint, .events .ev-toolbar { background:var(--ev-tint); border-radius:8px; padding:12px; margin:14px 0; }
+.events .ev-issue { display: grid; gap: 2px; }
+.events .ev-issue span { font-size: 13px; }
+.events .ev-table .ev-review { display: block; padding: 3px 0; margin: 0; font-size: 13px; }
 .events .ev-caution { color:var(--warning-text,#ab6406); }
 .events .ev-empty { padding:24px; color:var(--ev-muted); text-align:center; }
 .events .strip { justify-content:flex-end; margin-top:12px; }

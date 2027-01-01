@@ -24,7 +24,7 @@ test('现场评奖、手工补录、核对表、生成新批次、跳转证书�
       extraFields: [{ name: '参赛组别', type: 'text', value: '少年组' }],
       customFields: i === 0 ? { workName: '晨曦', instructor: '夏老师', registrationScope: scope } : {}
     })),
-    finances: [], eventEntries: [], eventRuns: [],
+    finances: [], eventEntries: [], eventRuns: [], deliveries: [],
     certificates: [{ sessionId: 'preserved', certNumber: 'ZS-0008', playerName: '保留原记录', award: '已复核' }],
     certSettings: { templates: { province: 'ZS-{seq:4}' } }
   }
@@ -200,6 +200,26 @@ test('现场评奖、手工补录、核对表、生成新批次、跳转证书�
     const handed = dialog.locator('tbody tr').filter({ hasText: 'ZS-0009' })
     await expect(handed.locator('td')).toHaveText(ledger[1].slice(8))
     await expect(dialog).not.toContainText('钢琴 · 五级')
+    const confirmResult = dialog.getByLabel('已核对 1 份现场记录，确认沿用台账')
+    const download = dialog.getByRole('button', { name: '下载 Excel 单表' })
+    await expect(download).toBeDisabled()
+    await dialog.getByLabel('仅查看需复核的证书').check()
+    await expect(dialog.locator('tbody tr')).toHaveCount(1)
+    await expect(handed).toBeVisible()
+    await confirmResult.check()
+    // A new correction does not change the eleven printable values but does invalidate consent.
+    await update({ action: 'scores', changes: [{ id: ids[0], score: 9500 }] })
+    await download.click()
+    await expect(dialog).toContainText('现场复核信息有变化')
+    await expect(confirmResult).not.toBeChecked()
+    await expect(download).toBeDisabled()
+    await confirmResult.check()
+    const [list] = await Promise.all([page.waitForEvent('download'), download.click()])
+    const handedBook = XLSX.read(await readFile(await list.path()), { type: 'buffer' })
+    const exported = XLSX.utils.sheet_to_json(handedBook.Sheets['证书名单'], { header: 1, defval: '' })
+    expect(exported[0]).toEqual(shared)
+    expect(exported).toHaveLength(3)
+    expect(exported.find(row => row[0] === 'ZS-0009')).toEqual(ledger[1].slice(8))
     await dialog.getByRole('button', { name: '关闭批印坊名单' }).click()
     await page.getByRole('link', { name: '返回省赛评奖名单' }).click()
     await field('003', '奖项').selectOption('auto')
@@ -226,6 +246,23 @@ test('现场评奖、手工补录、核对表、生成新批次、跳转证书�
     await expect(page.locator('.cert-table tbody tr')).toHaveCount(1)
     await expect(page.locator('.cert-table tbody tr')).toContainText('ZS-0011')
     expect(writes).toBe(1)
+    await page.goto('/#/delivery?sessionId=' + encodeURIComponent(cert.sessionId))
+    const affected = page.locator('.dl-table tr').filter({ hasText: 'ZS-0009' })
+    await expect(affected).toContainText('制证后有变化')
+    await affected.getByRole('button', { name: '打包' }).click()
+    await button('暂不打包').click()
+    await expect(affected).toContainText('待打包')
+    await affected.getByRole('button', { name: '打包' }).click()
+    await button('已核对，按原证打包').click()
+    await button('登记交付 · 1 份').click()
+    await page.getByLabel('交付方式').selectOption('pickup')
+    await page.getByLabel('领取人').fill('周老师')
+    await expect(button('核对交付')).toBeDisabled()
+    await page.getByLabel('已核对以上证书，仍按原证交付').check()
+    await button('核对交付').click()
+    await button('确认交付').click()
+    await button('查看明细').click()
+    await expect(affected).toContainText('交付时已核对原证')
     expect(errors).toEqual([])
   } finally {
     await send('/api/data/import', { data: Object.fromEntries(Object.keys(sample).map(key => [key, saved[key]])) })

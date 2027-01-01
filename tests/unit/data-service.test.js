@@ -96,6 +96,33 @@ describe('数据保存与冲突保护', () => {
     nodeAssert.equal(service.getData('projects')[0].name, 'Edited')
   })
 
+  it('自动测算仅提交财务，排队期间保留取数版本和其他页面的待保存项', async () => {
+    const data = snapshot()
+    data.finances = []
+    data._revisions.finances = 'f1'
+    const sent = []
+    const service = createService(async () => ({ data }), async (_, payload) => {
+      sent.push(payload)
+      return { success: true }
+    })
+    await service.load()
+    service.setData('projects', [{ id: 'p1', name: '调整名称' }])
+    const guard = { projectId: 'p1', sourceVersion: 'original' }
+    await nodeAssert.rejects(service.save(undefined, guard))
+    service.setData('finances', [{ id: 'meal' }])
+    const pending = service.save(undefined, guard)
+    guard.sourceVersion = 'changed'
+    await pending
+    await service.save()
+    nodeAssert.deepEqual(sent[0], {
+      _snapshot: true, _revisions: { finances: 'f1' }, finances: [{ id: 'meal' }],
+      _costEstimate: { projectId: 'p1', sourceVersion: 'original' }
+    })
+    nodeAssert.deepEqual(sent[1], {
+      _snapshot: true, _revisions: { projects: 'p-v1' }, projects: [{ id: 'p1', name: '调整名称' }]
+    })
+  })
+
   it('其他页面刷新快照后仍提交调用方原先保存的版本', async () => {
     let server = snapshot()
     let sent

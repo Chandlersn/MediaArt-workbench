@@ -33,6 +33,7 @@ const busy = ref(false)
 const error = ref('')
 const notice = ref('')
 const access = ref('')
+const canEstimate = ref(false)
 const gearSearch = ref('')
 const picker = ref(null)
 const table = ref(null)
@@ -70,12 +71,15 @@ onBeforeUnmount(() => {
 async function load() {
   if (busy.value || loading.value) return
   loading.value = true
+  canEstimate.value = false
   catalog.value = null
   access.value = error.value = notice.value = ''
   try {
     const { permissions } = await get('/api/permissions/me')
     if (!current()) return
     const rights = permissions?.knowledge || []
+    canEstimate.value = ['view', 'edit'].every(right => permissions?.finances?.includes(right)) &&
+      !!permissions?.projects?.includes('view') && rights.includes('view')
     if (!rights.includes('view')) {
       access.value = '当前账号可临时整理和导出。读取、保存清单需要业务资料库权限。'
       return
@@ -312,6 +316,9 @@ async function downloadTemplate() {
       <button class="btn-text refresh" :disabled="loading || busy" @click="load">
         <WorkspaceIcon name="refresh" :size="14" />{{ loading ? '读取中…' : '刷新资料' }}
       </button>
+      <RouterLink v-if="original && projectId && canEstimate && !unavailable && !dirty()"
+        class="btn-secondary btn-sm" :to="{ path: '/finance/costs', query: { project: projectId,
+          estimate: 'supply', list: original.id } }">测算物料成本</RouterLink>
       <div v-if="catalog?.canEdit" class="bar push">
         <button
           v-if="original"

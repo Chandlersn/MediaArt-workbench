@@ -29,7 +29,7 @@ describe('上手模式', () => {
     assert.equal(tasks[0].name, '未分配机构')
     assert.deepEqual(suggestedTask(tasks, '筹备中').target, {
       path: '/events',
-      query: { project: 'pr&1', stage: '公开赛', tab: 'plan' }
+      query: { project: 'pr&1', stage: '公开赛', tab: 'plan', task: 'unscheduled' }
     })
     assert.equal(suggestedTask(tasks, '已归档'), null)
     assert.equal(suggestedTask([tasks[0]], '进行中'), null)

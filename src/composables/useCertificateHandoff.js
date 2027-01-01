@@ -23,7 +23,8 @@ export function canSendDirect(request, scope, preview, hidden) {
     !request.ready ||
     hidden ||
     preview.withdrawn.length ||
-    preview.reviewGroups?.length
+    preview.reviewGroups?.length ||
+    preview.reviewResults?.length
   )
     return false
   const records = request[scope]

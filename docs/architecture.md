@@ -14,7 +14,8 @@
 | 现场节目单 | [赛事现场](../src/views/EventsView.vue)、[出场编排](../src/components/events/SchedulePanel.vue)、[只读预览](../src/components/ProgramSheet.vue) | [场次接口](../server/resources/events.py)、[编排时间](../src/utils/eventDay.js)、[场次与报名资料](../src/utils/programSheet.js)、[报名字段匹配](../src/utils/certificateSync.js) | [字段范围及权限](../tests/python/test_program_sheet.py)、[节目单](../tests/unit/program-sheet.test.js)、[现场节目单验收](../tests/e2e/program-sheet.spec.js) |
 | 物料清单 | [项目与通用清单选择](../src/views/SheetsView.vue)、[清单明细](../src/components/SupplySheet.vue) | [物料导入、分单位汇总和保存](../src/utils/supplySheet.js) | [物料清单](../tests/unit/supply-sheet.test.js)、[清单验收](../tests/e2e/supply-sheet.spec.js) |
 | 表格导出与交接 | [输出用途与操作](../src/components/SheetActions.vue) | [列选择、Excel 和交接数据](../src/utils/activitySheets.js) | [七种用途与批印坊列映射](../tests/unit/activity-sheets.test.js) |
-| 调整报名和成绩预检 | [ProjectRiskCheck](../src/components/ProjectRiskCheck.vue) | [project_risks.py](../server/resources/project_risks.py) 统一统计口径，首页和外部助手共用 | [预检规则](../tests/python/test_project_risks.py)、[首页](../tests/e2e/project-desk.spec.js) |
+| 待办定位与返回 | [TaskNavigation](../src/components/TaskNavigation.vue)、[项目看板](../src/components/reports/ReportTable.vue)、[首页](../src/components/ProjectDesk.vue) | [taskNavigation.js](../src/utils/taskNavigation.js) 只识别固定来源与筛选条件。下一项和完成返回都重新读取当前项目的待办，按目标路径和查询字段匹配 | [导航规则](../tests/unit/task-navigation.test.js)、[现场筛选](../tests/unit/event-tasks.test.js)、[交付筛选](../tests/unit/delivery-task.test.js) |
+| 调整报名和成绩预检 | [ProjectRiskCheck](../src/components/ProjectRiskCheck.vue)、[重复报名分组](../src/components/DuplicateRegistrations.vue) | [project_risks.py](../server/resources/project_risks.py) 复用分组口径，外部助手只读取汇总，对比名单按需分页 | [预检规则](../tests/python/test_project_risks.py)、[对比与权限](../tests/python/test_duplicate_review.py)、[首页](../tests/e2e/project-desk.spec.js) |
 | 修改保存逻辑 | [dataService](../src/services/dataService.js) 管理能力与版本，[选手](../src/stores/player.js)和[证书](../src/stores/certificate.js)各自串行更新 | [snapshots.py](../server/resources/snapshots.py) 负责访问控制与协议，[row_commands.py](../server/database/row_commands.py) 负责验证和事务 | [单条保存](../tests/python/test_row_commands.py)、[证书状态](../tests/unit/certificate-workflow.test.js) |
 
 ## 一次请求经过哪些模块
@@ -35,6 +36,13 @@
 - 2.31.0 起，`/events?tab=program` 只读展示已保存场次。节目单请求在 `GET /api/data/events` 的项目和赛段参数上添加 `view=program`，由服务端校验项目、选手和机构的查看权限，按允许字段返回报名资料。出场顺序、出场号和时间均来自「出场编排」。按项目、选手和赛段匹配报名资料，排除缺席与报名有变的条目，筛选分组后仍保留原号和原时间。旧链接 `/sheets?tab=program` 保留查询参数跳转到赛事现场。
 - `/sheets` 专用于物料清单，旧地址 `/templates` 和 `/print` 仍重定向至此。项目清单和常用清单共用业务资料库 `lib_supply_lists`，按资料库权限及版本保存。读取旧清单时忽略价格列，数量按单位以百分之一为最小精度汇总。项目清单可带备注，常用清单不带项目关联和备注。
 - [表格操作](../src/components/SheetActions.vue)按「输出用途」选取字段，Excel 和批印坊共用同一组列和明细。完整节目单将现场艺术类别、专业等级与报名组别分列，沿用现场排名分组筛选。观众节目单仅保留出场号、节目名称、表演者和选送机构。备货和领用表省略备注并追加空白核对栏。
+
+## 现场更正与恢复
+
+- [场次接口](../server/resources/events.py)的签到、记分请求带目标行的 `entryVersions`。每条都须通过报名与现场状态校验，若场次版本已变化但目标行一致，写入后随响应返回全场最新详情。旧客户端仍校验整场版本。前端按登录会话、项目、赛段、场次[暂存成绩](../src/composables/useScoreDraft.js)，保留原行版本供冲突核对。
+- [改分影响和发证快照](../server/resources/issued_review.py)与评奖共用排名逻辑。新版保存时复核 `scorePreview` 返回的 `impactVersion`。交接和交付按批次、证书号和原现场记录核对，返回需确认的版本，不传递成绩。仅仅改变同场其他人的签到不会使单证确认过期。
+- [交付](../server/resources/delivery.py)沿用批印坊印制字段和历史兼容投影。快照存进 `manifest`，只有确认过的证书额外记录当时核对的版本。差异和缺失字段在读取时计算。重试打包请求前先重新载入批次，逐张核对版本与原证内容。
+- [恢复预览](../server/resources/backups.py)按业务段核对差异。确认时在同一写事务内校验预览、发布恢复前副本、替换业务数据。副本是业务 JSON，按实际备份范围回退，不包含附件和提交链接。完整 SQLite 恢复沿用单独的校验和回滚流程。
 
 ## 归档管理
 
@@ -71,6 +79,10 @@
 前端 `src/utils/stages.js` 和后端 `server/database/stages.py` 负责校验与默认值。导入时按项目建立首阶段索引，表格明确填写的名称优先。现场列表只显示有选手或场次的阶段，按项目顺序展示并保留历史项。
 
 ## 成本与结算
+
+`CostEstimate.vue` 同时读取财务段和 `GET /api/data/cost-sources`。项目和财务查看权限控制日期与证书总数，资料库查看权限控制项目清单。工资人员取自当前财务段。每项的计算依据与首次金额保存在 `costDetail.estimate`，物料按清单 ID、名称、规格和单位定位。为支持小数数量，物料在账内用数量 1 乘以合并数量，导出时还原实际数量和单位。
+
+自动测算保存单独提交 `finances`，附带 `_revisions.finances` 和 `_costEstimate`。写事务中再次读取项目来源，比对版本，再由 `server/database/estimates.py` 核对数量、首次金额、来源唯一性与转单关联。普通保存可以转单，不能改写来源。恢复备份时检查明细内部一致性，保留当时的测算依据。
 
 `costCatalog` 使用独立的快照版本和财务权限。财务表单按需与 `finances` 合并读取。首次录入的可复用字段由 `costCatalog.js` 提取，新增资料与明细同一事务提交。资料没有变化时只提交财务明细。历史条目使用稳定键，手工维护和停用优先于自动建议。旧备份未提供该段时保留本地资料。
 

@@ -21,6 +21,7 @@ from server.config import BASE_DIR
 from server.database import certificate_fields, extra_fields, libraries
 from server.database.stages import validate_stages
 from server.database.costs import validate_catalog, validate_cost
+from server.database.estimates import validate_estimate, check_estimate_changes
 from server.database.request_connections import RequestConnections
 from server.utils.validators import project_budget
 DATA_DIR = os.path.join(BASE_DIR, 'data')
@@ -52,6 +53,10 @@ class SnapshotConflictError(Exception):
     def __init__(self, sections):
         self.sections = sorted(sections)
         super().__init__('数据已被其他操作修改，请重新加载：' + ', '.join(self.sections))
+
+
+class SnapshotBackupError(Exception):
+    """The original business data could not be protected prior to a restore."""
 
 
 class Database:
@@ -830,10 +835,11 @@ class DataStore:
         if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
             raise ValueError(f'{section} 必须是记录对象数组')
         seen = set()
-        plans, conversions = set(), set()
+        plans, conversions, estimates = set(), set(), set()
         for row in rows:
             if section == 'finances':
                 validate_cost(row, plans, conversions)
+                validate_estimate(row, estimates)
             if section == 'projects':
                 if 'stageNames' in row and 'stage_names' in row:
                     raise ValueError('赛事阶段重复提交')
@@ -891,7 +897,8 @@ class DataStore:
         return edit_player(self, before, changes)
 
     def save_all_data(self, data: Dict, revision_result: Optional[Dict] = None, *,
-                      import_revisions=None, ledger=False) -> bool:
+                      import_revisions=None, ledger=False, before_restore=None, exact_restore=False,
+                      estimate_sources=None) -> bool:
         """原子保存出现的数据段。HTTP 必须提供 _revisions；内部迁移可省略。"""
         conn = self.db.get_connection()
         if conn.in_transaction:
@@ -906,6 +913,15 @@ class DataStore:
             if check_links:
                 conn.execute('PRAGMA foreign_keys = OFF')
             with self.db.transaction(immediate=True):
+                # Keep the preview check, durable backup and replacement under the
+                # same write lock. A second writer cannot slip in between them.
+                if before_restore is not None:
+                    try:
+                        before_restore(self.load_all_data())
+                    except SnapshotConflictError:
+                        raise
+                    except Exception as exc:
+                        raise SnapshotBackupError() from exc
                 if check_links:
                     old_violations = self._foreign_key_violations(conn)
                 if '_revisions' in data:
@@ -920,6 +936,9 @@ class DataStore:
                                  if expected.get(key) != current[key]]
                     if conflicts:
                         raise SnapshotConflictError(conflicts)
+                    if 'finances' in original:
+                        sources = estimate_sources(conn) if estimate_sources else None
+                        check_estimate_changes(original['finances'], data['finances'], sources)
                     if legacy:
                         data = {**data, 'certificates': certificate_fields.preserve_legacy(
                             data['certificates'], legacy)}
@@ -970,6 +989,11 @@ class DataStore:
                     if key == 'deliveries':
                         # 含项目等数据的整库恢复期间，外键级联临时关闭。
                         conn.execute('DELETE FROM delivery_claims')
+                    if key == 'knowledge' and exact_restore and 'libraries' not in payload:
+                        # A local rollback copy records the pre-library state exactly.
+                        # Old user-supplied exports still preserve custom libraries.
+                        conn.execute('DELETE FROM settings WHERE key=?', (libraries.SETTINGS_KEY,))
+                        conn.execute('DELETE FROM knowledge')
                     if clear_table:
                         conn.execute(f"DELETE FROM {clear_table}")
                     if save_fn(payload, conn) is False:
@@ -986,7 +1010,7 @@ class DataStore:
                                         for key in touched_sections})
             self._daily_backup()
             return True
-        except SnapshotConflictError:
+        except (SnapshotConflictError, SnapshotBackupError):
             raise
         except Exception as e:
             print(f"保存数据失败，全部修改已回滚: {e}")

@@ -61,6 +61,24 @@ Finance cards use finance permissions. Open the relevant card to search and main
 
 ## Project costs and payments
 
+### Project estimates
+
+Open **运营管理 → 成本与结算 → 自动测算** and choose a project. Each save applies to the current tab.
+
+| Cost | Calculation | What to check |
+| --- | --- | --- |
+| Staff meals | People × days × meals per day × price per meal. Both project dates count. | Payroll IDs identify people across roles. Enter headcount manually if payroll is missing, an ID is absent or a line covers multiple people. You can also override the days. |
+| Certificates | Active certificates across all project batches plus reprints, multiplied by the unit price. | Withdrawals are excluded. Count each reprint once. |
+| Supplies | Quantities with the same name, specification and unit are combined within one project list. | Click **测算物料成本** on a saved list. Enter prices or pick catalog rates. The app ignores prices in older lists. Check for duplicate purchases across lists. |
+
+Choose **核对差额** to compare the formulas and amounts. For three days at two meals per day and ¥35 per meal, raising headcount from 20 to 25 changes the estimate from ¥4,200 to ¥5,250. Use **返回调整** to revise the inputs or **确认保存测算** to save.
+
+![Reviewing the ¥1,050 increase in staff meal costs](images/cost-estimate.png)
+
+**重新测算** updates the same record and keeps its original amount. If the inputs change during review, select **重新取数** and check again. Converted estimates are locked. Manual entries and older estimates for removed or renamed supplies remain in the ledger. The review lists other estimates with an identical title. Check differently named entries separately for duplicates.
+
+Estimates leave cash transactions unchanged. The review compares the new amount with the last save. Workbook and finance CSV exports include the source, formula, first amount, difference from that first amount and retrieval time.
+
 ### People, expenses and vendors
 
 Open **运营管理 → 成本与结算 → 人才与费用库**. Create profiles ahead of time or enter costs as usual. New entries save reusable names, expense categories and vendors with the transaction. Older entries are searchable and can be completed in the library. Finance permissions apply across projects. Keep identity documents, bank details and passwords out of profile labels and notes.
@@ -137,9 +155,19 @@ Both participant import screens use the selected project and its first stage for
 3. Click 核对资料 to check files against stage and organization requirements. Missing rules, ambiguous legacy files and failed scans appear separately. Recheck after changing files. Refreshing or switching projects clears the previous check.
 4. The [daily priorities prompt](external-tools.en.md) can request both checks from an external assistant.
 
+### Working through tasks
+
+Open a task from 项目待办 on Home or 待处理 on the project dashboard. The app selects the correct project and stage or certificate batch. Scheduling shows the unscheduled participants. Registration review shows entries that differ from the running order. Check-in shows pending participants. Scoring shows only people who attended and still need a score. Review any registration changes before recording attendance or scores.
+
+![Eight pending scores in a preliminary round with 100 scheduled participants](images/task-focus.png)
+
+In this example 78 people attended and 70 have scores. Each save moves the cursor to the next eligible performer. After the final save, the app checks the counts again and returns to the source page if the task is complete. Opening the scoring page directly from the sidebar keeps it open after saving.
+
+Choose 处理下一项 to check the latest queue and continue within the same project and selected Home category. This button does not save edits. Use 返回项目待办 or 返回项目看板 to review the latest counts. Local file checks still require a separate click.
+
 ### Registration and score checks
 
-Choose a project and click 报名与成绩预检. Use 查看项目名单 to review possible duplicates. The two group counts can overlap. The check is read-only. Collapse the results and reopen them to refresh after edits.
+Choose a project and click 报名与成绩预检 → 对比重复报名. Review matching ID numbers and matching names within an organization where at least one ID is missing. The groups can overlap. The comparison shows whether an ID is on file and hides the number itself. Select a name to inspect the participant, then return to the same comparison page. If an edit affects the running order, review the scheduled entry first. The check never merges or removes entries.
 
 Select 补录 for the relevant stage to enter scores or 核实 to review advancement records. Zero is a valid score. Later advancement does not invalidate a matching earlier batch. You can also [ask an assistant for a summary](external-tools.en.md#registration-and-score-checks).
 
@@ -176,6 +204,20 @@ Record the reply and a follow-up date to see a reminder on your home page. Each 
 3. Under 现场签到, enter a participant’s running number and press `Enter`. Check the organization and running number when names match. The bulk absence action covers pending check-ins on **all pages of the filtered results**. It skips entries with changed registration details.
 4. You can rearrange the schedule until the first check-in or absence. After that, append late entries under 出场编排 to keep existing numbers unchanged.
 
+### Review registration changes
+
+![Compare the original running order with the current registration](images/event-recovery.png)
+
+Open the original project and round under 赛事现场 and select **核对报名** in the banner or the affected row. Choose the running number if several registrations need review. Save outstanding edits first. Check the project, round, name, organization, category and level, then select an available action.
+
+- **恢复原报名** restores the changed registration fields from the saved running order.
+- **更新本场信息** adopts a correction in the same round. Review rankings if the group changes. Existing promotions or certificates can prevent regrouping.
+- **保留两边的报名** creates a separate registration for the original event. Only the work and instructor explicitly attributed to this round can carry over. Contacts, ID documents, notes and advancement history stay on the existing record.
+- **撤回误转** restores the original entry and removes a mistaken slot from the other round. It requires a second confirmation and delete permissions for projects and entrants. Only an untouched final slot in an unstarted schedule with other entrants can qualify. Linked certificates and advancement records can prevent removal.
+- **补回已移除的报名** rebuilds a missing basic record from the saved entry under the original participant ID.
+
+After confirmation the current tab refreshes with the original running number, attendance and score intact. Certificates remain unchanged. If either schedule changes during review, check the latest details before retrying. Viewers can inspect differences. Saving requires project and participant edit permissions. Check 操作日志 for the audit record.
+
 ### Event program
 
 ![Preview saved running numbers, times and program details for a group](images/program-sheet.png)
@@ -202,7 +244,11 @@ If the registration for the current round has no title, add a [custom field](#cu
 - **Undo a batch** under 已晋级批次 → 撤销本批晋级. The entire batch stays in place if anyone in it has already been scheduled for the next round, had their advancement history edited or changed rounds. The original session retains its attendance and scores.
 - **Export saved results** to get group rankings and advancement status. The separate running order and check-in sheet omits scores, phone numbers and ID numbers. Both exports use saved data.
 
-If another window saves changes first, the app may reject your submission. Keep a copy of your draft before refreshing and reviewing the changes.
+**Recover a score draft.** Return to the same event in the same tab and login session and select 恢复成绩草稿. Manual entries and rows loaded from the paste area are retained, including zeros and cleared values. Save before closing the tab or signing out. Unloaded clipboard text is discarded.
+
+Check-ins and scores for other participants can be saved independently. If the same entry has changed, compare the original score, current score and your draft. Resolve each conflict and save again. If a correction affects issued certificates, review the changes to scores and group ranks, including those of other participants. The app records corrections in the audit log and preserves the issued certificates.
+
+![Changing the second participant's score from 92 to 99 affects both issued certificates](images/score-impact.png)
 
 ## Supply lists
 
@@ -274,6 +320,8 @@ An event can rank performers under “Piano · Grade 8” and print “Piano”,
 
 ### PrintPress handoff
 
+When results have changed or the original record is unavailable, review the affected certificates before transferring or downloading the list. The review filter leaves the output selection intact. A further change requires a fresh confirmation.
+
 **Check the local installation first.** On Windows, select 批印坊 next to the date on Home. 已检测 means that Workbench found the executable, package metadata and CLI. Verify its origin before use. Automatic discovery checks the last known location, desktop and Start menu shortcuts, common installation folders and the Windows registry. Select 重新检测 to check system locations first after installing or moving PrintPress.
 
 - For a custom installation, use 选择程序 to select a trusted `批印坊.exe`. The choice is local to the Windows user. If a pinned path breaks, choose the new executable or select 恢复自动检测 to resume discovery.
@@ -311,14 +359,20 @@ If PrintPress has its database open, close it and retry or download the single-s
 
 Opening delivery from Project tasks or the project dashboard keeps both project and batch filters. Certificates for the same recipient in other projects remain separate. To receive or void a mixed delivery, use 查看完整批次 and review the full order. The global delivery shortcut still opens the entire batch.
 
+待打包 and 已打包待交付 open the first recipient with matching certificates. After scanning the last item, check the physical package before choosing 下一个机构. Recording a dispatch selects the next recipient with packed certificates. Completing the task returns you to the source page.
+
 ![Certificate numbers and packing status grouped by recipient organization](images/delivery.png)
 
 1. Choose a batch in 证书管理 and open 证书交付. When the recipient is blank, the app uses the organization that submitted the entry. If both are blank, click the certificate number to correct the record. Viewing deliveries requires project view permission. Recording changes requires project edit permission.
 2. Enter the full certificate number and press `Enter`, or use a keyboard-style scanner configured to send Enter after each scan. You can also pack or unpack individual rows. Check any warnings about withdrawals, duplicates, previous deliveries or mismatched recipients. The batch distinguishes certificates with the same number.
-3. Open 登记交付 and verify the manifest. It includes **every packed certificate awaiting dispatch for this recipient in this batch**, across all pages and projects, including certificates marked packed in older records. Withdrawn entries are excluded. Unpacked certificates can go in a later delivery.
+3. Open 登记交付 and verify the manifest. It includes **every packed certificate awaiting dispatch for this recipient in the current scope**, across all pages, including certificates marked packed in older records. Only the full batch can include multiple projects. Withdrawn entries are excluded. Unpacked certificates can go in a later delivery.
 4. For courier shipments, enter the carrier and tracking number. Record receipt manually once the recipient confirms delivery. For pickup, enter the collector’s name. The app marks the certificates received immediately. Staff arrange shipments, send notifications and track parcels separately.
 5. To correct a mistake, open 查看明细 and void the delivery. The original record stays in the history, and the certificates become available for another delivery. Handle any parcels already in transit separately.
 6. Search by organization, participant name, certificate number or tracking number. If the certificate records change, the original manifest remains available and the app flags differences. A data restore rebuilds links to active deliveries. Restoring an older backup that omits deliveries preserves the existing delivery history.
+
+If a scan request fails, compare the refreshed ledger with the pending numbers. Retry only unsaved scans. Duplicate scans and recipient mismatches remain listed with the reason. Check each exception, then choose 已核对 to resume scanning. The queue lasts until you close the page.
+
+Confirm affected certificates separately when packing and dispatching. If a reprint is required, undo packing first. Open 查看明细 → 交付时的证书 to compare the 11 original print fields with current values. Older manifests label fields they did not capture as 未留存.
 
 > **Check the export before sharing.** The full batch workbook (导出本批清单) includes packing progress, delivery records, itemized manifests and voided deliveries, regardless of filters. It may contain names, tracking numbers and notes. For a progress update, use the dashboard’s Copy brief (复制简报) option.
 

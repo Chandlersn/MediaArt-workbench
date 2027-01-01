@@ -1,5 +1,6 @@
 import { utils, writeFile } from 'xlsx'
-import { summarize, today, cash, byPerson, chargeUnitName } from '../utils/costs.js'
+import { summarize, today, cash, byPerson } from '../utils/costs.js'
+import { estimateCells, estimateColumns, exportFactors } from '../utils/costEstimates.js'
 
 export function costWorkbook(records, projects, project, scope = '') {
   const book = utils.book_new()
@@ -38,6 +39,7 @@ export function costWorkbook(records, projects, project, scope = '') {
       [36, 18, 18, 18, 18, 24]
     )
   for (const kind of ['测算', '报销', '工资']) {
+    const withSources = kind === '测算' && records.some(r => r.costDetail?.estimate)
     const data = [
       [
         '项目',
@@ -63,13 +65,15 @@ export function costWorkbook(records, projects, project, scope = '') {
         '数量来源',
         '次数来源',
         '人员识别标签',
-        '计费单位'
+        '计费单位',
+        ...(withSources ? estimateColumns : [])
       ]
     ]
     for (const row of records) {
       const d = row.costDetail
       if (d?.kind !== kind) continue
       const name = projects.get(row.projectId) || ''
+      const factors = exportFactors(d)
       data.push([
         name,
         d.stage,
@@ -78,8 +82,8 @@ export function costWorkbook(records, projects, project, scope = '') {
         row.title,
         d.person,
         d.vendor,
-        d.qty,
-        d.times,
+        factors.qty,
+        factors.times,
         d.unit,
         d.extra,
         row.amount,
@@ -94,7 +98,8 @@ export function costWorkbook(records, projects, project, scope = '') {
         d.qtyBasis || '',
         d.timesBasis || '',
         d.personLabel || '',
-        chargeUnitName(d)
+        factors.label,
+        ...(withSources ? estimateCells(row) : [])
       ])
     }
     if (!scope || data.length > 1)
@@ -103,7 +108,7 @@ export function costWorkbook(records, projects, project, scope = '') {
         data,
         [
           24, 16, 15, 18, 30, 18, 20, 10, 10, 12, 12, 16, 12, 15, 28, 40, 40, 15, 12, 36, 18, 16,
-          18, 12
+          18, 12, ...(withSources ? [38, 44, 18, 22, 28] : [])
         ]
       )
   }

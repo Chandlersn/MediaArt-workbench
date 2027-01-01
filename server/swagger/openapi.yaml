@@ -5,7 +5,7 @@ info:
     工作台常用本机接口。本文列出认证、业务数据及部分文件操作，完整路由见 server/api/router.py。
     登录获得 access_token，后续请求携带 Authorization 请求头，值为 Bearer 后接空格和 access_token。
     角色的具体权限以当前服务端配置为准。外部助手请使用受限的本地 MCP 接口，避免传递工作台凭据。
-  version: 2.32.0
+  version: 2.35.0
 
 servers:
   - url: http://localhost:8080
@@ -276,20 +276,134 @@ paths:
         view=program 时包含未填赛段。指定项目和赛段后在同一事务读取原场次和报名资料，
         players 只提供当前项目的报名及该场次对应的选手信息、作品、老师和节目相关自定义字段。
         不含电话、证件号或其他自定义字段。节目单使用已保存的出场号、时间和分组。
+        view=registration 配合 runId、revision、entryId 对比本场原编排与当前报名。
+        返回 changes、original、current、others、methods、reviewVersion 和可选的 retractEntryId。
+        只读用户可核对，提交前须检查 canEdit。
       security:
         - BearerAuth: []
       parameters:
-        - {name: view, in: query, schema: {type: string, enum: [program]}}
+        - {name: view, in: query, schema: {type: string, enum: [program, registration]}}
+        - {name: runId, in: query, schema: {type: string}}
+        - {name: revision, in: query, schema: {type: string}}
+        - {name: entryId, in: query, schema: {type: string}}
         - {name: projectId, in: query, schema: {type: string}}
         - {name: stage, in: query, schema: {type: string}, allowEmptyValue: true}
         - {name: playerId, in: query, schema: {type: string}, description: 单独查询选手的历史场次。}
       responses:
         '200':
-          description: 项目与赛段列表，或 roster、run、entries 以及可选的 players。
+          description: 项目与赛段列表，或 roster、run、entries 以及可选的 players。已编排场次的 entryVersions 按出场记录 ID 返回版本。
         '401':
           description: 请先登录。
         '403':
           description: 没有赛事数据查看权限。
+        '409':
+          description: 出场记录、场次版本或报名状态已变化，需重新核对。
+    post:
+      tags: [数据管理]
+      summary: 现场编排、签到、成绩、晋级及报名冲突处理
+      security:
+        - BearerAuth: []
+      description: |
+        需要项目和选手编辑权限。resolveRegistration 仅允许本次核对返回的处理方式。
+        原报名恢复、更新编排、分开报名、补回档案、撤回误排分别为 restore、adopt、separate、recreate、retract。
+        处理时提交 runId、revision、entryId、reviewVersion 及 method，字段值由服务器按原记录计算。
+        retract 还要求项目和选手删除权限及明确确认的 retractEntryId，仅限未开始的另一场末位。
+        attendance、scorePreview 和 scores 可提交仅含目标行的 entryVersions。其他行已变化时可合并，
+        未提供行版本的旧请求仍要求场次版本一致。成绩用百分之一分表示，null 表示明确清空。
+        新客户端先用 scorePreview 查询已制证选手的分数及排名影响，确认后将 impactVersion 连同原 changes 提交给 scores。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [plan, append, attendance, scorePreview, scores, advance, undo, resolveRegistration]}
+                runId: {type: string}
+                revision: {type: string}
+                ids: {type: array, items: {type: string}, uniqueItems: true}
+                attendance: {type: string, enum: [pending, present, absent]}
+                entryVersions: {type: object, additionalProperties: {type: string}}
+                changes:
+                  type: array
+                  items:
+                    type: object
+                    required: [id, score]
+                    properties:
+                      id: {type: string}
+                      score: {type: integer, nullable: true, minimum: 0, maximum: 10000}
+                impactVersion: {type: string}
+                entryId: {type: string}
+                reviewVersion: {type: string}
+                method: {type: string, enum: [restore, adopt, separate, recreate, retract]}
+                retractEntryId: {type: string}
+      responses:
+        '200':
+          description: 写入成功后返回新场次版本。签到、记分返回新 entryVersions，跨版本合并另带最新 detail。scorePreview 只读，返回 impactVersion、impacts（含出场号、姓名、原分和新分、原名次和新名次、奖项、证书号与批次）。
+        '400':
+          description: 请求参数无效。
+        '401':
+          description: 请先登录。
+        '403':
+          description: 无权修改赛事信息。
+        '409':
+          description: 场次、选手或关联场次已变化，未写入任何修改。
+  /api/data/delivery:
+    get:
+      tags: [数据管理]
+      summary: 查询批次证书及交付时的清单
+      security:
+        - BearerAuth: []
+      parameters:
+        - {name: sessionId, in: query, schema: {type: string}}
+        - {name: projectId, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: |
+            certificates 返回印制字段和 version，现场记录需核对时另带 resultReview。
+            deliveries 中有效清单的 manifest 逐项包含 changed、differences（有变化字段的当前值）、
+            unrecorded（未留存字段）和 issues（状态差异）。交付时确认沿用原证的记录有 reviewedResult。
+        '409':
+          description: 指定项目或批次不可用。
+    post:
+      tags: [数据管理]
+      summary: 打包、登记交付、签收或作废
+      security:
+        - BearerAuth: []
+      description: |
+        pack 逐份校验 version，dispatch 核对当前范围内该机构全部已打包待交付证书的 versions。
+        打包和登记交付须分别核对现场变化，并在 reviewedResults 提交本次受影响证书号及相应 resultReview。
+        撤回打包无需确认。receive 与 cancel 按交付单 id、revision 核对。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, sessionId]
+              properties:
+                action: {type: string, enum: [pack, dispatch, receive, cancel]}
+                sessionId: {type: string}
+                projectId: {type: string}
+                certNumber: {type: string}
+                packed: {type: boolean}
+                receivingOrg: {type: string}
+                version: {type: string}
+                versions: {type: object, additionalProperties: {type: string}}
+                reviewedResults: {type: object, additionalProperties: {type: string}}
+                method: {type: string, enum: [courier, pickup]}
+                contact: {type: string}
+                carrier: {type: string}
+                tracking: {type: string}
+                note: {type: string}
+                id: {type: string}
+                revision: {type: string}
+      responses:
+        '200':
+          description: 返回更新后的 certificate 或交付单 id。
+        '409':
+          description: 现场记录、证书或交付范围已变化，请刷新后重新核对。
   /api/data/project-report:
     get:
       tags:
@@ -628,6 +742,15 @@ paths:
                       items: {type: string}
                   withdrawn: {type: array, items: {type: string}}
                   reviewGroups: {type: array, items: {type: string}}
+                  reviewResults:
+                    description: 制证后现场信息发生变化或缺少发证快照的选中证书。再次核对时如版本变化，须重新确认。
+                    type: array
+                    items:
+                      type: object
+                      required: [certNumber, version]
+                      properties:
+                        certNumber: {type: string}
+                        version: {type: string}
         '400':
           description: 批次或证书号无效
         '409':
@@ -637,6 +760,10 @@ paths:
     get:
       tags: [数据管理]
       summary: 按项目只读预检疑似重复报名、漏分和晋级历史
+      description: |
+        默认仅返回报名与赛事汇总。指定 view=duplicates 时返回重复报名组和参与对比的选手，省略赛事统计。
+        同一个人可能出现在两类疑似重复组中。每页最多 60 条成员记录，超大组跨页保留原组序号。
+        列表只标明是否填写证件号，两个视图均不返回证件号码。
       security:
         - BearerAuth: []
       parameters:
@@ -644,9 +771,16 @@ paths:
           name: projectId
           required: true
           schema: {type: string, minLength: 1, maxLength: 500}
+        - in: query
+          name: view
+          schema: {type: string, enum: [duplicates]}
+        - in: query
+          name: page
+          description: 仅适用于重复报名对比，超出范围时返回末页。
+          schema: {type: integer, minimum: 1, maximum: 9999999, default: 1}
       responses:
         '200':
-          description: 返回报名人数、疑似重复组数、按赛段汇总的出场人次及风险数。不会返回证件号或选手明细。
+          description: 报名人数、疑似重复组数及所选视图的汇总或对比结果。
           content:
             application/json:
               schema:
@@ -665,9 +799,86 @@ paths:
                   stages:
                     type: array
                     items: {type: object}
-        '400': {description: 需要唯一项目编号}
+                  page: {type: integer, minimum: 1}
+                  pages: {type: integer, minimum: 1}
+                  groups:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        index: {type: integer, minimum: 1}
+                        kind: {type: string, enum: [card, name]}
+                        count: {type: integer, description: 本组总人数}
+                        offset: {type: integer, minimum: 0, description: 本页之前已列出的组内人数}
+                        members:
+                          type: array
+                          maxItems: 60
+                          items:
+                            type: object
+                            properties:
+                              playerId: {type: string}
+                              name: {type: string}
+                              orgName: {type: string}
+                              category: {type: string}
+                              level: {type: string}
+                              stage: {type: string}
+                              hasCard: {type: boolean}
+        '400': {description: 项目编号、视图或页码不正确}
         '401': {description: 需要登录}
         '403': {description: 需要项目、选手和机构查看权限}
+        '404': {description: 项目不存在}
+
+  /api/data/cost-sources:
+    get:
+      tags: [数据管理]
+      summary: 读取单个项目的自动测算依据
+      description: |
+        需要项目和财务查看权限。证书仅提供全项目有效数与退赛数，工资从财务段按人员编号统计。
+        有资料库查看权限时返回仅关联该项目的项目清单，包含原始清单文本。无权限时 supplies 为 null。
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: query
+          name: projectId
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 500}
+      responses:
+        '200':
+          description: 当前项目取数结果
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, projectId, startDate, endDate, certificates, supplies, sourceVersion, generatedAt]
+                properties:
+                  success: {type: boolean}
+                  projectId: {type: string}
+                  startDate: {type: string}
+                  endDate: {type: string}
+                  generatedAt: {type: string, format: date-time}
+                  sourceVersion: {type: string, pattern: '^[0-9a-f]{64}$'}
+                  certificates:
+                    type: object
+                    required: [active, withdrawn]
+                    properties:
+                      active: {type: integer, minimum: 0}
+                      withdrawn: {type: integer, minimum: 0}
+                  supplies:
+                    type: array
+                    nullable: true
+                    items:
+                      type: object
+                      properties:
+                        id: {type: string}
+                        title: {type: string}
+                        fields:
+                          type: object
+                          properties:
+                            scope: {type: string, enum: [项目清单]}
+                            items: {type: string, description: 已保存的物料 CSV}
+                        links: {type: array, items: {type: object}}
+        '400': {description: 需要唯一有效的项目编号}
+        '403': {description: 缺少查看权限}
         '404': {description: 项目不存在}
 
   /api/data/save:
@@ -686,6 +897,8 @@ paths:
         costCatalog 为跨项目财务资料，包含人才及岗位报价、费用、商户和常用组合。写入需要财务查看和编辑权限。移除已有 ID 另需删除权限。
         保存前先加载整个资料库，按 ID 更新并保留其他条目。停用时保留 ID 并设置 archived 为 true。修改报价或组合不改写现有单据。
         资料和费用明细一起保存时，携带 costCatalog 和 finances 各自的加载版本。冲突时整个批次回滚，须重新读取。
+        自动测算仅提交 finances 整段、_snapshot、_revisions.finances 与 _costEstimate，不能与其他数据段混用。
+        服务端复核当前项目的来源版本和计算依据。新增或更新须保持首次测算金额，不允许改动已转单测算或其他单据。
         业务资料库沿用 knowledge 数据段和权限键。提交整个 knowledge 和 _revisions.knowledge，需查看与编辑权限。
         按记录 ID 判断是否删除，移动记录保留原 ID。删除资料或空库均需要删除权限。库定义、顺序和记录共用一个版本。
         新建资料和修改字段时按定义验证文本值。数字支持正负小数，日期使用 YYYY-MM-DD，链接限 HTTP 或 HTTPS。
@@ -763,6 +976,13 @@ paths:
                   additionalProperties: {type: string}
                 _snapshot:
                   type: boolean
+                _costEstimate:
+                  type: object
+                  additionalProperties: false
+                  required: [projectId, sourceVersion]
+                  properties:
+                    projectId: {type: string}
+                    sourceVersion: {type: string, description: 从 cost-sources 获取的来源版本}
                 projectFieldDefaults:
                   $ref: '#/components/schemas/FieldDefaults'
                 organizationFieldDefaults:
@@ -816,7 +1036,7 @@ paths:
                     description: 整段保存成功后返回的版本
                     additionalProperties: {type: string}
         '409':
-          description: 原始行或数据段已变化，需重新加载并核对
+          description: 原始行、数据段或测算来源已变化，需重新加载并核对
         '400':
           description: 数据校验失败
           content:
@@ -987,6 +1207,56 @@ paths:
                           type: boolean
                           example: true
 
+  /api/data/restore-preview:
+    post:
+      tags: [数据管理]
+      summary: 管理员预览业务 JSON 恢复范围
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              oneOf:
+                - required: [data]
+                - required: [backup_name]
+              properties:
+                data: {type: object}
+                backup_name: {type: string}
+                scope: {type: string, enum: [business]}
+      responses:
+        '200':
+          description: 只读对比。返回 previewVersion、保留的数据段 preservedSections 和按段统计的 sections（key、added、updated、removed）。
+        '400':
+          description: 数据无效或选择了整库备份。
+  /api/data/import:
+    post:
+      tags: [数据管理]
+      summary: 管理员从 JSON 对象恢复业务数据
+      description: 仅替换提供的数据段。新版界面须先预览并提交 previewVersion，旧请求同样创建恢复前快照。
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data: {type: object}
+                previewVersion: {type: string}
+      responses:
+        '200':
+          description: 恢复成功，返回恢复前快照名称 rollbackBackup 及 restoredSections。
+        '400':
+          description: 格式或关联数据无效。
+        '409':
+          description: 预览后数据发生变化，请重新核对。
+        '500':
+          description: 恢复前快照创建失败，已停止恢复。
   /api/data/restore:
     post:
       tags:
@@ -1012,6 +1282,9 @@ paths:
                   type: string
                   description: 备份名称
                   example: "2026-03-06_17-20-00"
+                previewVersion:
+                  type: string
+                  description: 仅适用于业务 JSON，提交预览返回的版本。
       responses:
         '200':
           description: 备份恢复成功
@@ -1029,8 +1302,13 @@ paths:
                   scope:
                     type: string
                     enum: [business, database]
+                  rollbackBackup:
+                    type: string
+                    description: 业务 JSON 恢复前自动保存的快照名称。
         '409':
-          description: 恢复范围已变化
+          description: 恢复范围、备份或当前数据已变化，请重新预览。
+        '500':
+          description: 无法创建恢复前快照或数据库恢复失败。
         '404':
           description: 备份不存在
           content:
@@ -2215,6 +2493,18 @@ components:
                       - required: [chargeUnit]
           properties:
             kind: {type: string, enum: [测算, 报销, 工资]}
+            estimate:
+              type: object
+              description: |
+                仅用于自动测算。工作餐保存 staffBasis、staff、daysBasis、days、meals。
+                证书保存 active、withdrawn、reprints。物料保存 sourceId、sourceTitle、name、model、measure、quantity。
+                物料以 qty 为 1、times 为合并数量计算金额，导出时按原计量单位还原数量。
+              required: [kind, initialCents, sourceVersion, capturedAt]
+              properties:
+                kind: {type: string, enum: [meal, certificate, supply]}
+                initialCents: {type: integer, minimum: 1}
+                capturedAt: {type: string, format: date-time}
+                sourceVersion: {type: string}
             status: {type: string, enum: [测算, 待核对, 待付款, 已付款]}
             person: {type: string}
             personId: {type: string, maxLength: 100, description: 选择人才时保存的资料 ID}

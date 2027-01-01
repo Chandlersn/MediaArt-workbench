@@ -18,6 +18,7 @@ OPERATIONS = {
     ('GET', '/api/data/project-risks'): Operation('server.resources.project_risks', 'project_risks', project_view=True),
     ('GET', '/api/data/material-check'): Operation('server.resources.project_tasks', 'material_check', project_view=True),
     ('GET', '/api/data/project-report'): Operation('server.resources.project_report', 'project_report', project_view=True),
+    ('GET', '/api/data/cost-sources'): Operation('server.resources.cost_sources', 'cost_sources', project_view=True),
     ('POST', '/api/data/event-awards'): Operation('server.resources.event_awards', 'event_awards'),
     ('POST', '/api/data/archive-record'): Operation('server.resources.library_archive', 'archive_record'),
     ('POST', '/api/data/intake-file'): Operation('server.materials.intake', 'intake'),

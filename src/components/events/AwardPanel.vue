@@ -148,7 +148,8 @@
                 {{ stale && canIssue(r) ? '待预览' : r.award || '—' }}
               </td>
               <td>
-                <span class="ev-tag" :class="{ present: r.state === 'issued' && !r.review, absent: r.review || r.state === 'ambiguous' }">
+                <button v-if="changedIds.has(r.id)" :disabled="busy" type="button" class="ev-link ev-review" :aria-label="'核对 ' + r.number + ' 号报名'" @click="emit('review', r.id)">核对报名</button>
+                <span v-else class="ev-tag" :class="{ present: r.state === 'issued' && !r.review, absent: r.review || r.state === 'ambiguous' }">
                   {{ r.review ? '生成后有变化' : stale && canIssue(r) ? '待预览' : awardStates[r.state] }}
                 </span>
               </td>
@@ -182,8 +183,9 @@ import {
 import { useConfirmDialog } from '../../composables/useConfirmDialog.js'
 import { useToast } from '../../composables/useToast.js'
 
-const props = defineProps({ run: Object, editable: Boolean, stageNames: Array })
-const emit = defineEmits(['busy', 'dirty'])
+const props = defineProps({ run: Object, editable: Boolean, stageNames: Array, changedEntries: Array })
+const changedIds = computed(() => new Set(props.changedEntries.map(row => row.id)))
+const emit = defineEmits(['busy', 'dirty', 'review'])
 const { confirm } = useConfirmDialog()
 const toast = useToast()
 const busy = ref(false)

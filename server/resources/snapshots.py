@@ -221,7 +221,24 @@ class BusinessData:
                 return _ok({'success': False, 'message': '单条写入不能混用其他保存参数'}, 400)
             command, = commands
             return self._save_row(request_context, command, payload[command])
-        keys = set(payload) - {'_snapshot', '_revisions', '_version'}
+        keys = set(payload) - {'_snapshot', '_revisions', '_version', '_costEstimate'}
+        estimate_sources = None
+        if '_costEstimate' in payload:
+            guard = payload.pop('_costEstimate')
+            if (keys != {'finances'} or '_version' in payload or not isinstance(guard, dict)
+                    or set(guard) != {'projectId', 'sourceVersion'}
+                    or not all(isinstance(v, str) and v.strip() for v in guard.values())):
+                return _ok({'success': False, 'message': '自动测算必须单独保存并提供项目及来源版本'}, 400)
+            for module in ('finances', 'projects'):
+                if (denied := self.deny(request_context, module, 'view')):
+                    return denied
+
+            def estimate_sources(conn):
+                from server.resources.cost_sources import fetch_sources
+                source = fetch_sources(conn, guard['projectId'], request_context['user'].get('role', 'viewer'))
+                if not source or source['sourceVersion'] != guard['sourceVersion']:
+                    raise SnapshotConflictError(['costSources'])
+                return source
         if not keys:
             return _ok({'success': False, 'message': '没有要保存的数据'}, 400)
         if keys - SECTION_MODULES.keys():
@@ -247,8 +264,11 @@ class BusinessData:
                     return denied
         saved_revisions = {}
         try:
-            if self.store.save_all_data(payload, revision_result=saved_revisions, ledger=True):
+            if self.store.save_all_data(payload, revision_result=saved_revisions, ledger=True,
+                                        estimate_sources=estimate_sources):
                 return _ok({'success': True, 'message': '数据保存成功', '_revisions': saved_revisions})
-        except SnapshotConflictError:
+        except SnapshotConflictError as exc:
+            if 'costSources' in exc.sections:
+                return _ok({'success': False, 'message': '测算来源已变化，请重新取数并核对差额，本次未保存'}, 409)
             return _ok({'success': False, 'message': '数据已被其他操作修改，请刷新页面后重试；本次未保存'}, 409)
         return _ok({'success': False, 'message': '字段或关联数据校验失败，本次修改已全部撤销'}, 400)

@@ -289,7 +289,7 @@
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="finance" :size="18" /> 成本与结算</div>
-            <div class="feature-desc">测算可带入报名人数、到场人次、有效证书数和项目天数。粘贴姓名后统一填单价，或粘贴事项和金额后统一填报销人。按人点选待办金额即可批量处理。实际付款后登记一次即可同步流水。</div>
+            <div class="feature-desc">「自动测算」按项目核算工作餐、证书和物料。先核对数量、单价和差额，再保存测算。普通测算可带入报名人数、到场人次和项目天数。报销和工资可以批量核对，实际付款后登记一次即可同步流水。</div>
           </div>
           <div class="feature-card">
             <div class="feature-title"><WorkspaceIcon name="chart" :size="18" /> 统计图表</div>

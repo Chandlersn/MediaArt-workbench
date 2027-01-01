@@ -55,7 +55,7 @@
         :key="player.id"
         class="player-card"
         :class="{ 'missing-materials': !loading && player.missingMaterials, 'selected': selectedIds.has(player.id) }"
-        @click="$router.push('/players/' + encodeURIComponent(player.id))"
+        @click="$router.push(playerTarget(player.id, route.query))"
       >
         <div class="player-card-header">
           <div class="player-header-left">
@@ -65,7 +65,7 @@
               :checked="selectedIds.has(player.id)"
               @click.stop="toggleSelect(player.id)"
             />
-            <h3 class="player-name"><RouterLink :to="'/players/' + encodeURIComponent(player.id)" @click.stop>{{ player.name }}</RouterLink></h3>
+            <h3 class="player-name"><RouterLink :to="playerTarget(player.id, route.query)" @click.stop>{{ player.name }}</RouterLink></h3>
           </div>
           <span :class="['player-gender', `gender-${player.gender}`]">{{ player.gender }}</span>
         </div>
@@ -111,6 +111,7 @@ import WorkspaceIcon from '../components/WorkspaceIcon.vue'
 import { ref, shallowRef, computed, toRaw, onMounted, onBeforeUnmount, watch } from 'vue'
 import BulkImportModal from '../components/BulkImportModal.vue'
 import { artCategories, categoryKey, cleanCategory } from '../utils/artCategories.js'
+import { playerTarget } from '../utils/playerTasks.js'
 import { usePlayerStore } from '../stores'
 import * as dataService from '../services/dataService.js'
 import Pagination from '../components/Pagination.vue'

@@ -53,17 +53,18 @@ test('切换项目后建议、常用操作与实际阶段同步，非比赛项�
   const next = page.locator('.next-step')
   const shortcuts = page.locator('#quick-actions')
   const quick = name => shortcuts.getByRole('link', { name, exact: true })
-  const target = (path, id, tab) =>
-    '#/' + path + '?project=' + id + '&stage=' + encodeURIComponent(stages[id].name) + '&tab=' + tab
+  const target = (path, id, tab, task) =>
+    '#/' + path + '?project=' + id + '&stage=' + encodeURIComponent(stages[id].name) + '&tab=' + tab +
+    (task ? '&task=' + task + '&origin=desk' : '')
   await expect(next).toContainText('培训活动')
-  await expect(next.locator('a')).toHaveAttribute('href', target('events', 'class', 'attendance'))
+  await expect(next.locator('a')).toHaveAttribute('href', target('events', 'class', 'attendance', 'pending'))
   await expect(quick('学员名单')).toHaveAttribute('href', '#/players?project=class')
   await expect(quick('结业证书')).toHaveAttribute('href', '#/certificates?projectId=class')
   await expect(shortcuts).not.toContainText('记分')
   await page.screenshot({ path: info.outputPath('home-training.png'), animations: 'disabled' })
   await selector.selectOption('show')
   await expect(next).toContainText('安排出场')
-  await expect(next.locator('a')).toHaveAttribute('href', target('events', 'show', 'plan'))
+  await expect(next.locator('a')).toHaveAttribute('href', target('events', 'show', 'plan', 'unscheduled'))
   await expect(quick('排演与签到')).toHaveAttribute(
     'href',
     '#/events?stage=' + encodeURIComponent(stages.show.name) + '&project=show'
@@ -73,7 +74,7 @@ test('切换项目后建议、常用操作与实际阶段同步，非比赛项�
   await expect(next.locator('a')).toHaveAttribute('href', target('intake', 'gallery', 'reminders'))
   await selector.selectOption('match')
   await expect(next).toContainText('成绩录入')
-  await expect(next.locator('a')).toHaveAttribute('href', target('events', 'match', 'scores'))
+  await expect(next.locator('a')).toHaveAttribute('href', target('events', 'match', 'scores', 'unscored'))
   await selector.selectOption('ended')
   await expect(next).toContainText('项目已结束')
   await expect(shortcuts).not.toContainText('课堂考勤')

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { ref, shallowRef, computed, watch, reactive } from 'vue'
 import { blankField, fieldError, fieldScopes } from '../../src/utils/extraFields.js'
 import { stageError, stagesFor, withHistory } from '../../src/utils/stages.js'
+import { playerTaskReturn } from '../../src/utils/playerTasks.js'
 import { today, categories } from '../../src/utils/costs.js'
 import * as libraryUtils from '../../src/utils/businessLibraries.js'
 import { artCategories, resolveCategory } from '../../src/utils/artCategories.js'
@@ -370,16 +371,17 @@ describe('Frontend data-loss regressions', () => {
   })
 })
 
-function loadForm(file, stores, params = {}) {
+function loadForm(file, stores, params = {}, query = {}) {
   let mounted
   const messages = []
   const toast = { success() {}, warning() {}, error: message => messages.push(message) }
   const env = {
     ...scenes, ref, computed, watch, useExtraFields: stores.useExtraFields, dataService: stores.dataService, stageError, stagesFor, withHistory,
     onMounted: fn => { mounted = fn },
-    useRouter: () => ({ push() {}, options: {history: {state: {}}} }),
+    useRouter: () => ({ push: stores.push || (() => {}), options: {history: {state: {}}} }),
+    useConfirmDialog: () => ({ confirm: stores.confirm || (() => assert.fail('unexpected confirmation')) }),
     today, categories, artCategories, resolveCategory, getAuthSession: () => 'test-session',
-    useRoute: () => ({ params, query: {} }),
+    playerTaskReturn, useRoute: () => ({ params, query }),
     useUserStore: () => ({ can: () => true, loadPermissions: async () => {} }),
     useProjectStore: () => stores.project,
     usePlayerStore: () => stores.player,
@@ -420,13 +422,18 @@ describe('Production form regressions', () => {
       return { ...before, ...changes }
     }
     const stores = formStores(service)
-    const form = loadForm('Player', stores, { id: 'a' })
+    const query = { project: 'p', missingOrg: '1', origin: 'desk', category: '报名' }
+    const navigation = []
+    stores.push = target => navigation.push(target)
+    const form = loadForm('Player', stores, { id: 'a' }, query)
     await form.mount()
     assert.ok(form.formReady.value)
     assert.equal(stores.player.loaded, false)
     stores.player.players = [{ ...original, note: '另一页已刷新' }]
     form.formData.value.name = '修改姓名'
     await form.handleSave()
+    assert.deepEqual(form.messages, [])
+    assert.deepEqual(navigation, [{ path: '/players', query }])
     assert.equal(edited.length, 1)
     assert.deepEqual(edited[0].before, original)
     assert.equal(edited[0].changes.category, original.category)
@@ -434,6 +441,37 @@ describe('Production form regressions', () => {
     assert.equal(service.saves, 0)
     await assert.rejects(stores.player.savePlayer({ name: '缺少编号' }, undefined, original), /编号/)
     assert.equal(edited.length, 1)
+  })
+
+  it('cancelling a scheduled player change keeps the draft and only confirmation leads to the original entry', async () => {
+    setActivePinia(createPinia())
+    const { service } = fixture()
+    const player = { id: 'a', projectId: 'p', stage: '国赛', name: '选手', category: '美术' }
+    const entry = { ...player, id: 'entry-11', position: 11, projectName: '活动' }
+    service.loadPlayerView = async () => ({ projects: [], organizations: [], player, scheduledEntries: [entry] })
+    service.supportsPlayerCreate = () => true
+    const writes = []
+    service.savePlayerEdit = async (before, changes) => {
+      writes.push(changes)
+      return { ...before, ...changes }
+    }
+    const routes = []
+    const prompts = []
+    const stores = formStores(service)
+    stores.push = target => routes.push(target)
+    stores.confirm = async options => prompts.push(options) === 2
+    const form = loadForm('Player', stores, { id: 'a' })
+    await form.mount()
+    form.formData.value.category = '音乐'
+    await form.handleSave()
+    assert.equal(writes.length, 0)
+    assert.equal(routes.length, 0)
+    assert.match(prompts[0].message, /国赛.*011/)
+    assert.equal(form.formData.value.category, '音乐')
+    await form.handleSave()
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].category, '音乐')
+    assert.deepEqual(routes, [{ path: '/events', query: { project: 'p', stage: '国赛', review: 'entry-11' } }])
   })
 
   it('does not convert a missing or mismatched player edit to a creation', async () => {

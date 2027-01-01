@@ -24,7 +24,7 @@ async function withSample({ page, request }, data, run) {
   page.on('pageerror', e => errors.push(e.message))
   try {
     await save(sample)
-    await run({ save })
+    await run({ save, headers })
     expect(errors).toEqual([])
   } finally {
     await save(Object.fromEntries(Object.keys(sample).map(k => [k, backup[k]])))
@@ -65,6 +65,10 @@ test('项目待办直达赛段、缺件和本项目交付，保留选择并阻�
     expect(scans).toBe(0)
     await task('未分配机构').click()
     await expect(page.locator('.players-page .wb-count')).toHaveText('1')
+    await page.locator('.player-name a').click()
+    await page.getByRole('button', { name: '返回列表', exact: true }).click()
+    await expect(page.locator('.players-page .wb-count')).toHaveText('1')
+    await expect(page.locator('.task-nav')).toContainText('返回项目待办')
     await home()
     await button('赛段').click()
     await task('初赛').click()
@@ -114,6 +118,189 @@ test('项目待办直达赛段、缺件和本项目交付，保留选择并阻�
     await page.setViewportSize({ width: 390, height: 840 })
     await page.screenshot({ path: info.outputPath('desk-mobile.png'), animations: 'disabled' })
     expect(await desk.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  })
+})
+
+test('重复报名逐组对比，查看选手后回到原项目，切换项目收起对比', async ({ page, request }) => {
+  const projects = [{ id: 'art', name: '夏季展演', status: '进行中' }, { id: 'other', name: '秋季展演' }]
+  const organizations = [{ id: 'org', name: '青禾' }]
+  const players = ['方晨', '方辰', '叶茜', '叶茜', '林青', '林青', '其他项目'].map((name, i) => ({
+    id: 'dup' + i, name, projectId: i === 6 ? 'other' : 'art', stage: '初赛', orgId: 'org',
+    idCard: i < 2 || i === 6 ? 'PRIVATE-ONE' : i < 4 ? '' : 'PRIVATE-TWO'
+  }))
+  await withSample({ page, request }, { projects, players, organizations }, async () => {
+    const button = name => page.getByRole('button', { name, exact: true })
+    await page.goto('/#/')
+    await button('报名与成绩预检').click()
+    const details = page.waitForResponse(r => r.url().includes('project-risks?') && r.url().includes('view=duplicates'))
+    await button('对比重复报名').click()
+    expect(JSON.stringify(await (await details).json())).not.toMatch(/PRIVATE-|其他项目/)
+    const groups = page.locator('.duplicate-review .duplicate-group')
+    await expect(groups).toHaveCount(3)
+    await expect(groups.locator('a')).toHaveCount(6)
+    await groups.getByRole('link', { name: '方晨' }).click()
+    await button('返回重复报名').click()
+    await expect(groups).toHaveCount(3)
+    await page.getByLabel('当前办赛项目').selectOption('other')
+    await expect(groups).toHaveCount(0)
+    await expect(page).not.toHaveURL(/duplicatePage/)
+  })
+})
+
+test('待编排从新场次到追加选手，原出场号不变', async ({ page, request }) => {
+  const projectId = 'show'
+  const projects = [{ id: projectId, name: '春季器乐展演' }]
+  const players = ['张宁', '季飞'].map((name, i) => ({ id: 's' + i, name, projectId, stage: '初赛' }))
+  await withSample({ page, request }, { projects, players }, async ({ save }) => {
+    const button = name => page.getByRole('button', { name, exact: true })
+    const task = name => page.locator('.project-desk .task').filter({ hasText: name })
+    await page.goto('/#/?project=show')
+    await task('待编排').click()
+    await expect(page.locator('.ev-table tbody tr')).toHaveCount(2)
+    await page.getByLabel('场地', { exact: true }).fill('音乐厅')
+    await button('保存编排').click()
+    await button('确认保存').click()
+    await expect(task('待确认出勤')).toContainText('2 人次')
+    await save({ players: [...players, { ...players[0], name: '程澄', id: 's2' }] })
+    await page.locator('.project-desk').getByRole('button', { name: '刷新' }).click()
+    await expect(task('待编排')).toContainText('1 人')
+    await task('待编排').click()
+    await expect(page.locator('.ev-table tbody tr')).toHaveCount(1)
+    await expect(page.locator('.ev-table tbody tr')).toContainText('程澄')
+    await button('追加 1 人').click()
+    await button('确认追加').click()
+    await button('确认保存').click()
+    await expect(task('待确认出勤')).toContainText('3 人次')
+    await task('待确认出勤').click()
+    const last = page.locator('.ev-table tbody tr').last()
+    await expect(last).toContainText('003')
+    await expect(last).toContainText('程澄')
+  })
+})
+
+test('待签到切到待记分，保留未提交修改，最后一人保存后返回原分类', async ({ page, request }) => {
+  const projectId = 'live', stage = '初赛'
+  const projects = [{ id: projectId, name: '夏季展演' }, { id: 'other', name: '另一场' }]
+  const players = ['方晨', '李珊', '林青', '黄心', '张晴', '其他项目'].map((name, i) => ({
+    id: 'live' + i, name, stage, projectId: i === 5 ? 'other' : projectId
+  }))
+  await withSample({ page, request }, { projects, players }, async ({ headers }) => {
+    const path = '/api/data/events'
+    const state = async () => (await request.get(path, { headers, params: { projectId, stage } })).json()
+    const send = async data => {
+      const response = await request.post(path, { headers, data })
+      expect(response.status()).toBe(200)
+      return response.json()
+    }
+    const plan = await send({ action: 'plan', projectId, stage, rosterRevision: (await state()).rosterRevision,
+      order: players.slice(0, 5).map(p => p.id), startsAt: '2027-01-01T09:30', venue: '剧场',
+      groupMode: 'all', slotMinutes: 3, breakEvery: 0, breakMinutes: 0 })
+    const ids = (await state()).entries.map(e => e.id)
+    const { revision } = await send({ ...plan, action: 'attendance', attendance: 'present', ids: ids.slice(0, 3) })
+    await send({ runId: plan.runId, revision, action: 'scores', changes: [{ id: ids[0], score: 0 }] })
+    const button = name => page.getByRole('button', { name, exact: true })
+    const task = name => page.locator('.project-desk .task').filter({ hasText: name })
+    await page.goto('/#/?project=live')
+    await button('赛段').click()
+    await task('待确认出勤').click()
+    await expect(page.getByLabel('筛选签到状态')).toHaveValue('pending')
+    await expect(page.locator('.ev-table tbody tr')).toHaveCount(2)
+    await button('签到').first().click()
+    await expect(page.locator('.ev-task')).toContainText('剩余 1 人')
+    await page.route('**/project-tasks?*', route => route.fulfill({
+      json: { success: true, projectId: 'other', report: { certificates: { batches: [] } } }
+    }), { times: 1 })
+    await button('处理下一项').click()
+    await expect(page.getByText(/暂时无法核对项目进度/)).toBeVisible()
+    await expect(page.getByLabel('筛选签到状态')).toHaveValue('pending')
+    await button('处理下一项').click()
+    await expect(page.locator('.ev-task')).toContainText('剩余 3 人')
+    await expect(page.locator('.ev-table tbody tr')).toHaveCount(3)
+    const score = n => page.getByLabel('00' + n + ' 号成绩')
+    await expect(score(1)).toHaveCount(0)
+    await score(2).fill('99.5')
+    await button('处理下一项').click()
+    await expect(page.locator('.confirm-dialog')).toContainText('成绩尚未保存')
+    await page.keyboard.press('Escape')
+    await expect(score(2)).toHaveValue('99.5')
+    await button('保存成绩（1）').click()
+    await expect(page.locator('.ev-task')).toContainText('剩余 2 人')
+    await score(3).fill('0')
+    await score(4).fill('98.25')
+    await button('保存成绩（2）').click()
+    await expect(button('赛段')).toHaveAttribute('aria-pressed', 'true')
+    await expect(task('待确认出勤')).toContainText('1 人次')
+    await expect(task('已到场待记分')).toHaveCount(0)
+    expect((await state()).entries.map(e => e.score)).toEqual([0, 9950, 0, 9825, null])
+  })
+})
+
+test('同批次不同项目只处理本项目待交付机构，登记清零后回看板', async ({ page, request }) => {
+  const projects = [{ id: 'stage', name: '夏季展演' }, { id: 'other', name: '秋季展演' }]
+  const certificates = ['青禾', '青禾', '艺星', '飞鸟', '青禾'].map((orgName, i) => ({
+    projectId: i === 4 ? 'other' : 'stage', certNumber: 'ART-' + i, orgName,
+    sessionId: 'shared', playerName: '测试' + i, workName: '飞鸟', award: '金奖',
+    packed: i === 1 || i === 3 ? '未打包' : '已打包'
+  }))
+  await withSample({ page, request }, { projects, players: [], certificates }, async () => {
+    const button = name => page.getByRole('button', { name, exact: true })
+    const table = page.locator('.dl-table tbody')
+    const summary = page.locator('.dl-task')
+    await page.goto('/#/reports?project=stage')
+    await page.locator('.tasks').getByRole('link', { name: '打包', exact: true }).click()
+    await expect(page.getByLabel('打包筛选')).toHaveValue('waiting')
+    await expect(table).toContainText(/ART-(1|3)/)
+    await button('处理下一项').click()
+    await expect(page.getByLabel('打包筛选')).toHaveValue('ready')
+    await expect(summary).toContainText('剩余 2 份，涉及 2 家机构')
+    await expect(page.locator('.dl-groups button')).toHaveCount(2)
+    await expect(table.locator('tr')).toHaveCount(1)
+    await expect(table).toContainText(/ART-(0|2)/)
+    const first = await table.locator('a').innerText()
+    await button('下一个机构').click()
+    await expect(table).not.toContainText(first)
+    for (let i = 2; i > 0; i--) {
+      await expect(summary).toContainText('剩余 ' + i + ' 份')
+      await expect(table).toContainText(/ART-(0|2)/)
+      await button('登记交付 · 1 份').click()
+      await page.getByLabel('快递公司').fill('邮政')
+      await page.getByLabel('运单号').fill('TEST' + i)
+      await button('核对交付').click()
+      await button('确认交付').click()
+    }
+    await expect(page.locator('.tasks')).toContainText('待签收')
+    await expect(page.locator('.tasks')).not.toContainText('已打包待交付')
+    await expect(page.locator('.tasks')).toContainText('待打包')
+    await expect(page.getByLabel('选择项目', { exact: true })).toHaveValue('stage')
+    await page.locator('.tasks').getByRole('link', { name: '签收记录' }).click()
+    for (let i = 2; i > 0; i--) {
+      await expect(page.locator('.dl-record')).toHaveCount(i)
+      await button('登记签收').first().click()
+      await button('确认签收').click()
+    }
+    await expect(page.locator('.tasks')).toContainText('待打包')
+    await expect(page.locator('.tasks')).not.toContainText('待签收')
+  })
+})
+
+test('补录证书待办后回到项目，批次失效时不会显示其他批次的记录', async ({ page, request }) => {
+  const projects = [{ id: 'art', name: '迎新画展' }]
+  const certificates = ['one', 'two'].map((sessionId, i) => ({
+    sessionId, certNumber: 'W' + i, playerName: '选手' + i, projectId: 'art', orgName: '青禾',
+    workName: '', missingWorkName: 1, award: '金奖'
+  }))
+  await withSample({ page, request }, { projects, players: [], certificates }, async () => {
+    await page.goto('/#/?project=art')
+    await page.locator('.project-desk .task[href*="sessionId=one"]').filter({ hasText: '缺作品名' }).click()
+    await page.getByRole('button', { name: '填写选手0的作品名称' }).click()
+    const input = page.getByLabel('选手0的作品名称', { exact: true })
+    await input.fill('沐光')
+    await input.press('Enter')
+    await expect(page.locator('.project-desk .task').filter({ hasText: '缺作品名' })).toHaveCount(1)
+    await page.goto('/#/certificates?projectId=art&sessionId=missing&reportIssue=work&origin=desk')
+    await expect(page.locator('.certificates-page .empty-state')).toContainText('未能打开待办指定的证书批次')
+    await expect(page.locator('.quick-value')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: '证书交付', exact: true })).toBeDisabled()
   })
 })
 
@@ -183,5 +370,72 @@ test('精简名单避免误删隐藏选手，未展示的备注有变化时整�
     await removeAndWait(200)
     await expect(page.locator('.players-page .wb-count')).toHaveText('1')
     await expect(page.locator('.player-name')).toHaveText('李珊')
+  })
+})
+
+test('连续记分跨页保存后聚焦下一人，末行保存后回到遗漏的第一人', async ({ page, request }) => {
+  const scope = { projectId: 'keys', stage: '决赛' }
+  const projects = [{ id: scope.projectId, name: '新年音乐会' }]
+  const players = Array.from({ length: 32 }, (_, i) => ({ ...scope, id: 'k' + i, name: '演奏者' + i }))
+  await withSample({ page, request }, { projects, players }, async ({ headers }) => {
+    const path = '/api/data/events'
+    const state = async () => (await request.get(path, { headers, params: scope })).json()
+    const plan = await (await request.post(path, { headers, data: {
+      action: 'plan', ...scope, rosterRevision: (await state()).rosterRevision, order: players.map(p => p.id),
+      venue: '音乐厅', startsAt: '2027-01-01T10:00', groupMode: 'all', slotMinutes: 3, breakEvery: 0, breakMinutes: 0
+    }})).json()
+    const ids = (await state()).entries.map(e => e.id)
+    const here = await request.post(path, { headers, data: { ...plan, action: 'attendance', attendance: 'present', ids } })
+    expect(here.status()).toBe(200)
+    await page.goto('/#/reports?project=keys')
+    await page.locator('.tasks').getByRole('link', { name: '成绩录入' }).click()
+    const score = number => page.getByLabel(number + ' 号成绩')
+    await score('030').fill('88')
+    await score('030').press('Enter')
+    await expect(score('031')).toBeFocused()
+    await score('031').fill('89')
+    await score('031').press('Control+Enter')
+    await expect(page.locator('.ev-task')).toContainText('剩余 30 人')
+    await expect(score('032')).toBeFocused()
+    await score('032').fill('90')
+    await score('032').press('Control+Enter')
+    await expect(score('001')).toBeFocused()
+    expect((await state()).entries.slice(-3).map(e => e.score)).toEqual([8800, 8900, 9000])
+  })
+})
+
+test('扫码打包清零后停在当前机构，手动切换后继续并可撤回', async ({ page, request }) => {
+  const projects = [{ id: 'scan', name: '新年音乐会' }]
+  const certificates = ['青禾艺术', '艺星画室'].map((orgName, i) => ({
+    projectId: 'scan', sessionId: 'shared', orgName, playerName: '演奏者' + i, certNumber: 'M-' + i,
+    award: '金奖', workName: '初春', packed: '未打包'
+  }))
+  await withSample({ page, request }, { projects, players: [], certificates }, async () => {
+    await page.goto('/#/?project=scan')
+    await page.locator('.project-desk .task').filter({ hasText: '待打包' }).click()
+    const button = name => page.getByRole('button', { name, exact: true })
+    const field = page.getByLabel('证书号', { exact: true })
+    const scan = async () => {
+      await field.fill(await page.locator('.dl-table tbody a').innerText())
+      await field.press('Enter')
+    }
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(page.locator('.dl-task')).toContainText('剩余 2 份')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await scan()
+    await expect(page.locator('.dl-task')).toContainText('剩余 1 份')
+    await expect(page.locator('.dl-layout')).toContainText('请切换到下一个机构')
+    await expect(field).toHaveCount(0)
+    await button('下一个机构').click()
+    await expect(field).toBeFocused()
+    await scan()
+    await expect(page.locator('.dl-task')).toContainText('本批次的待打包证书已处理完毕')
+    await button('撤回上次打包').click()
+    await expect(page.locator('.dl-task')).toContainText('剩余 1 份')
+    await scan()
+    await expect(page.locator('.dl-task')).toContainText('本批次的待打包证书已处理完毕')
+    await button('处理下一项').click()
+    await expect(page.locator('.dl-task')).toContainText('待交付 · 剩余 2 份')
+    await expect(field).toHaveCount(0)
   })
 })

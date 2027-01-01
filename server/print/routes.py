@@ -5,6 +5,7 @@ from server.database.store import data_store
 from server.database.certificate_fields import PRINT_COLUMNS, legacy_snapshots, print_values
 from server.resources.access import authenticate, authorize
 from server.resources.http import _ok, _json_body
+from server.resources.issued_review import issued_reviews
 
 logger = logging.getLogger(__name__)
 MAX_PRINT_RECORDS = 10000
@@ -65,6 +66,7 @@ class PrintRouter:
         requested = set(numbers)
         found = {}
         review_groups = set()
+        event_numbers = set()
         with data_store.db.transaction() as conn:
             if 'guard' in packet:
                 self._check_external_scope(conn, sid, numbers, packet['guard'])
@@ -83,8 +85,11 @@ class PrintRouter:
                     found[number] = None
                 else:
                     found[number], review_group = print_values(row, legacy)
+                    if (row['import_id'] or '').startswith('event:'):
+                        event_numbers.add(number)
                     if review_group:
                         review_groups.add(number)
+            results = issued_reviews(conn, sid, event_numbers)
         if len(found) != len(numbers):
             raise PrintRequestError('本次名单中有证书已删除或换批，请刷新证书管理后重试', 409)
         response = {'success': True, 'columns': list(PRINT_COLUMNS.values()),
@@ -92,4 +97,6 @@ class PrintRouter:
                     'withdrawn': [n for n in numbers if found[n] is None]}
         if review_groups:
             response['reviewGroups'] = [n for n in numbers if n in review_groups]
+        if results:
+            response['reviewResults'] = [{'certNumber': n, 'version': results[n]} for n in numbers if n in results]
         return _ok(response, headers={'Cache-Control': 'no-store'})

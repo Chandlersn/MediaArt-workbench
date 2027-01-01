@@ -2,7 +2,9 @@
   <div class="player-detail-page desk-page">
     <PageHeader :title="player?.name || '选手详情'">
       <template #actions>
-        <button class="btn-secondary" @click="$router.push('/players')"><WorkspaceIcon name="back" :size="16" />返回列表</button>
+        <button class="btn-secondary" @click="$router.push(taskReturn || '/players')">
+          <WorkspaceIcon name="back" :size="16" />{{ taskReturn?.path === '/' ? '返回重复报名' : '返回列表' }}
+        </button>
       </template>
     </PageHeader>
 
@@ -177,7 +179,7 @@
       <div class="detail-section">
         <h3>操作</h3>
         <div class="detail-actions">
-          <button class="btn-primary" @click="$router.push(`/players/${player.id}/edit`)">
+          <button class="btn-primary" @click="$router.push(playerTarget(player.id, route.query, true))">
             编辑选手
           </button>
           <button class="btn-secondary" @click="openAdvance">
@@ -255,6 +257,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { usePlayerStore, useProjectStore, useOrganizationStore, useUserStore } from '../stores'
 import { fetchWithAuth, getBlob } from '../services/http.js'
 import { libraryEntryRoute } from '../utils/dataHelpers'
+import { playerTarget, playerTaskReturn } from '../utils/playerTasks.js'
 import * as dataService from '../services/dataService.js'
 import { stageError, stagesFor, withHistory, nextStage } from '../utils/stages.js'
 import CustomSelect from '../components/CustomSelect.vue'
@@ -268,6 +271,7 @@ const { confirm } = useConfirmDialog()
 
 const route = useRoute()
 const router = useRouter()
+const taskReturn = computed(() => playerTaskReturn(route.query))
 const playerStore = usePlayerStore()
 const user = useUserStore()
 user.loadPermissions()
@@ -457,7 +461,7 @@ const confirmDelete = async () => {
   if (confirmed) {
     await playerStore.deletePlayer(player.value.id)
     success('删除成功')
-    router.push('/players')
+    router.push(taskReturn.value || '/players')
   }
 }
 

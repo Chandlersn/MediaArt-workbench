@@ -29,18 +29,29 @@ const preview = shallowRef(null)
 const rows = computed(() => preview.value?.rows || [])
 const reviewGroups = computed(() => new Set(preview.value?.reviewGroups || []))
 const groupsConfirmed = ref(false)
-const pendingGroups = computed(() => reviewGroups.value.size > 0 && !groupsConfirmed.value)
+const reviewResults = computed(() => new Set(preview.value?.reviewResults?.map(item => item.certNumber) || []))
+const resultsConfirmed = ref(false)
+const pendingReview = computed(() => (reviewGroups.value.size > 0 && !groupsConfirmed.value) ||
+  (reviewResults.value.size > 0 && !resultsConfirmed.value))
 const missingName = computed(() => rows.value.filter(row => !row[1].trim()).length)
 const missingWork = computed(() => rows.value.filter(row => !row[5].trim()))
 const missingTeachers = computed(() => rows.value.filter(row => !row[6].trim()).length)
 const emptyColumns = computed(() => columns.filter((_, i) => !rows.value.some(row => row[i].trim())))
 const page = ref(1)
 const pageSize = 8
-const showMissing = ref(false)
-const sample = computed(() => showMissing.value ? missingWork.value : rows.value)
+const sampleFilter = ref('')
+const sample = computed(() => {
+  if (sampleFilter.value === 'missing') return missingWork.value
+  if (sampleFilter.value === 'results') return rows.value.filter(row => reviewResults.value.has(row[0]))
+  return rows.value
+})
 const visible = computed(() => sample.value.slice((page.value - 1) * pageSize, page.value * pageSize))
-watch(preview, () => { groupsConfirmed.value = false; showMissing.value = false; page.value = 1 }, { flush: 'sync' })
-watch(showMissing, () => { page.value = 1 })
+watch(preview, () => {
+  groupsConfirmed.value = resultsConfirmed.value = false
+  sampleFilter.value = ''
+  page.value = 1
+}, { flush: 'sync' })
+watch(sampleFilter, () => { page.value = 1 })
 const loading = ref(false)
 const working = ref('')
 const notice = ref('')
@@ -116,7 +127,7 @@ async function download(data, id) {
 }
 
 async function proceed(action) {
-  if (blocked.value || (action !== 'history' && pendingGroups.value)) return
+  if (blocked.value || (action !== 'history' && pendingReview.value)) return
   const id = revision
   working.value = action
   notice.value = ''
@@ -125,10 +136,11 @@ async function proceed(action) {
   try {
     const latest = await review()
     if (id !== revision) return
-    if (JSON.stringify([latest.rows, latest.withdrawn, latest.reviewGroups]) !== JSON.stringify([rows.value, preview.value.withdrawn, preview.value.reviewGroups])) {
+    const resultsChanged = JSON.stringify(latest.reviewResults) !== JSON.stringify(preview.value.reviewResults)
+    if (resultsChanged || JSON.stringify([latest.rows, latest.withdrawn, latest.reviewGroups]) !== JSON.stringify([rows.value, preview.value.withdrawn, preview.value.reviewGroups])) {
       result.value = null
       preview.value = latest
-      notice.value = '核对期间台账有变化，已更新预览。请重新确认后继续。'
+      notice.value = resultsChanged ? '现场复核信息有变化，已更新预览。请重新确认后继续。' : '核对期间台账有变化，已更新预览。请重新确认后继续。'
       return
     }
     if (action === 'download') {
@@ -196,10 +208,15 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
         <div class="counts">
           <strong>本次 {{ rows.length }} 份</strong>
           <span v-if="preview.withdrawn.length">已排除退赛 {{ preview.withdrawn.length }} 份</span>
-          <label v-if="missingWork.length"><input v-model="showMissing" type="checkbox">仅查看 {{ missingWork.length }} 份缺作品名的证书</label>
+          <label v-if="missingWork.length"><input v-model="sampleFilter" true-value="missing" false-value="" type="checkbox">仅查看 {{ missingWork.length }} 份缺作品名的证书</label>
           <span v-if="missingName" role="alert">请先补齐 {{ missingName }} 份姓名</span>
           <span v-if="missingTeachers">未填指导老师 {{ missingTeachers }} 份（选填）</span>
           <span v-if="!rows.length">当前范围没有可交接的证书。</span>
+        </div>
+        <div v-if="reviewResults.size" class="review">
+          <p role="alert">有 {{ reviewResults.size }} 份证书与现场记录不一致或无法核实。请在「赛事现场 → 评奖与制证」核对成绩、名次和奖项。交接和下载均沿用台账内容。</p>
+          <label><input v-model="sampleFilter" true-value="results" false-value="" type="checkbox">仅查看需复核的证书</label>
+          <label><input v-model="resultsConfirmed" type="checkbox" :disabled="!!working">已核对 {{ reviewResults.size }} 份现场记录，确认沿用台账</label>
         </div>
         <div v-if="rows.length" class="mapping">
           <strong>{{ columns.length }} 个独立字段</strong>
@@ -213,9 +230,10 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
         </div>
         <div v-if="rows.length" class="samples" tabindex="0" aria-label="按列核对交接内容">
           <table>
-            <caption>{{ showMissing ? '仅筛选预览，交接范围不变' : '名单预览' }}</caption>
+            <caption>{{ sampleFilter ? '仅筛选预览，交接范围不变' : '名单预览' }}</caption>
             <thead><tr><th v-for="label in columns" :key="label">{{ label }}</th></tr></thead>
-            <tbody><tr v-for="row in visible" :key="row[0]">
+            <tbody><tr v-for="row in visible" :key="row[0]" :class="{ affected: reviewResults.has(row[0]) }"
+              :title="reviewResults.has(row[0]) ? '需复核现场记录' : undefined">
               <td v-for="(cell, i) in row" :key="i">
                 <template v-if="certificateKeys[i] === 'groupName' && reviewGroups.has(row[0])">
                   {{ cell }} <button v-if="editable && !guard" :disabled="!!working" class="fix"
@@ -239,8 +257,8 @@ onBeforeUnmount(() => { ++revision; dialog.value?.close() })
       </div>
       <footer>
         <button v-if="!preview && !loading" @click="refresh">重新核对</button>
-        <button :class="{ primary: !ready }" :disabled="blocked || pendingGroups" @click="proceed('download')">{{ working === 'download' ? '准备中…' : '下载 Excel 单表' }}</button>
-        <button v-if="ready" class="primary" :disabled="blocked || pendingGroups || ['partial', 'check', 'conflict'].includes(result?.state)" @click="proceed('send')">
+        <button :class="{ primary: !ready }" :disabled="blocked || pendingReview" @click="proceed('download')">{{ working === 'download' ? '准备中…' : '下载 Excel 单表' }}</button>
+        <button v-if="ready" class="primary" :disabled="blocked || pendingReview || ['partial', 'check', 'conflict'].includes(result?.state)" @click="proceed('send')">
           {{ working === 'send' ? '正在交接…' : '交接并打开批印坊' }}
         </button>
       </footer>
@@ -267,6 +285,9 @@ label { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; }
 .counts, .success, .notice { padding: 12px 16px; margin: 14px 0; background: var(--bg-secondary); border-radius: 10px; }
 .strip { display: flex; justify-content: end; align-items: center; gap: 12px; margin: 12px 0; }
 .counts strong { font-size: 16px; }
+.review { margin: 12px 0; padding: 12px 16px; border-left: 3px solid var(--warning, #c68215); background: var(--bg-secondary); border-radius: 8px; }
+.review label { margin: 5px 18px 0 0; }
+.samples tr.affected td:first-child { border-left: 3px solid var(--warning, #c68215); font-weight: 600; }
 .mapping { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; margin-bottom:8px; }
 .mapping strong { color:var(--accent); }
 .mapping p { flex-basis:100%; font-size:13px; }

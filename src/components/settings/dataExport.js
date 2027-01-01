@@ -1,5 +1,5 @@
 import { extraHeader, extraPrefix, fieldKey } from '../../utils/extraFields.js'
-import { chargeUnitName } from '../../utils/costs.js'
+import { estimateCells, estimateColumns, exportFactors } from '../../utils/costEstimates.js'
 import { normalizeLibraries } from '../../utils/businessLibraries.js'
 
 // 字段中文名映射（未收录的字段回退显示原始键名，保证新字段不会被静默漏掉）
@@ -98,12 +98,16 @@ export async function exportCSV(dataService, selected, fields = {}) {
       const orgs = names.organizations ?? nameMap(dataService.getData('organizations'))
       const projects = names.projects ?? nameMap(dataService.getData('projects'))
       const extended = finances.some(f => f.costDetail)
-      output.push('=== 财务数据 ===', 'ID,类型,分类,金额,日期,关联机构,关联项目,摘要,备注' + (extended ? ',单据,状态,人员,阶段,商户,凭证索引,数量,次数,单价,加班费,登记日期,消费日期,来源测算,分摊序号,明细备注,数量来源,次数来源,人员识别标签,计费单位' : ''))
+      const withSources = finances.some(f => f.costDetail?.estimate)
+      output.push('=== 财务数据 ===', 'ID,类型,分类,金额,日期,关联机构,关联项目,摘要,备注' + (extended ? ',单据,状态,人员,阶段,商户,凭证索引,数量,次数,单价,加班费,登记日期,消费日期,来源测算,分摊序号,明细备注,数量来源,次数来源,人员识别标签,计费单位' : '') +
+        (withSources ? ',' + estimateColumns.join(',') : ''))
       for (const f of finances) {
         const d = f.costDetail || {}
+        const factors = exportFactors(d)
         output.push(line([f.id, f.type, f.category, f.amount, f.date,
           orgs.get(f.orgId), projects.get(f.projectId), f.title, f.note,
-          ...(extended ? [d.kind,d.status,d.person,d.stage,d.vendor,d.receipt,d.qty,d.times,d.unit,d.extra,d.submitted || f.date,d.occurred,d.planId,d.planId ? d.part || 1 : '',d.memo,d.qtyBasis,d.timesBasis,d.personLabel,chargeUnitName(d)] : [])]))
+          ...(extended ? [d.kind,d.status,d.person,d.stage,d.vendor,d.receipt,factors.qty,factors.times,d.unit,d.extra,d.submitted || f.date,d.occurred,d.planId,d.planId ? d.part || 1 : '',d.memo,d.qtyBasis,d.timesBasis,d.personLabel,factors.label] : []),
+          ...(withSources ? estimateCells(f) : [])]))
       }
       output.push('')
     }
